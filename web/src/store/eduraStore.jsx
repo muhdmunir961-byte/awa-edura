@@ -43,7 +43,6 @@ const INITIAL_AI_AGENTS = [
     baseUrl: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
     token: "",
-    protocol: "openai",
     enabled: true,
     priority: 1,
     temperature: 0.2,
@@ -63,7 +62,6 @@ const INITIAL_AI_AGENTS = [
     baseUrl: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
     token: "",
-    protocol: "openai",
     enabled: true,
     priority: 2,
     temperature: 0.4,
@@ -83,7 +81,6 @@ const INITIAL_AI_AGENTS = [
     baseUrl: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
     token: "",
-    protocol: "openai",
     enabled: true,
     priority: 3,
     temperature: 0.5,
@@ -103,7 +100,6 @@ const INITIAL_AI_AGENTS = [
     baseUrl: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
     token: "",
-    protocol: "openai",
     enabled: true,
     priority: 4,
     temperature: 0.2,
@@ -1564,7 +1560,6 @@ export function EduraProvider({ children }) {
           baseUrl: agent.baseUrl,
           model: agent.model,
           token: agent.token || aiConfigRef.current?.apiKey || "",
-          protocol: agent.protocol || "openai",
         })
       );
       if (res.ok && res.data) {
@@ -1586,7 +1581,6 @@ export function EduraProvider({ children }) {
             baseUrl: agent.baseUrl,
             model: agent.model,
             token: agent.token,
-            protocol: agent.protocol,
             messages: [{ role: "user", content: "ping" }],
             timeout: 15000,
           })
@@ -1618,7 +1612,6 @@ export function EduraProvider({ children }) {
       baseUrl: "https://api.openai.com/v1",
       model: "gpt-4o-mini",
       token: "",
-      protocol: "openai",
       enabled: true,
       priority: (aiAgentsRef.current.length || 0) + 1,
       temperature: 0.3,
@@ -1718,7 +1711,6 @@ export function EduraProvider({ children }) {
             baseUrl: chosen?.baseUrl || aiConfigRef.current.baseUrl,
             model: chosen?.model || aiConfigRef.current.model,
             token: chosen?.token || aiConfigRef.current.apiKey || "",
-            protocol: chosen?.protocol || "openai",
             temperature: chosen?.temperature ?? 0.3,
           },
           messages: [{ role: "system", content: persona }, ...messages],
@@ -1741,7 +1733,6 @@ export function EduraProvider({ children }) {
                 baseUrl: chosen.baseUrl,
                 model: chosen.model,
                 token: chosen.token,
-                protocol: chosen.protocol,
                 messages: payload.messages,
                 temperature: chosen.temperature,
               })

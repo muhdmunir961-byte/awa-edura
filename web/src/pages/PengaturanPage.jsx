@@ -6,11 +6,6 @@ import { SkeletonList } from "../components/Skeleton";
 import { SYSTEM_TEMPLATES, THEMES, useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
 
-const PROTOCOLS = [
-  { value: "openai", label: "OpenAI-compatible (/chat/completions)" },
-  { value: "anthropic", label: "Anthropic Messages API" },
-];
-
 export default function PengaturanPage({ navigate }) {
   const {
     lang,
@@ -347,19 +342,14 @@ export default function PengaturanPage({ navigate }) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label htmlFor={`token-${agentForm.id}`} className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
-                      Token provider (opsional di browser)
-                    </label>
-                    <input id={`token-${agentForm.id}`} type="password" value={agentForm.token || ""} onChange={(e) => updateAgent(agentForm.id, { token: e.target.value })} placeholder="sk-… atau kosongkan bila ada di server" className="w-full glass-input rounded-xl px-3.5 py-2.5 t-200 mono" />
-                  </div>
-                  <div>
-                    <label htmlFor={`proto-${agentForm.id}`} className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
-                      Protokol
-                    </label>
-                    <GlassSelect id={`proto-${agentForm.id}`} value={agentForm.protocol || "openai"} onChange={(v) => updateAgent(agentForm.id, { protocol: v })} className="w-full" ariaLabel="Protokol" options={PROTOCOLS} />
-                  </div>
+                <div>
+                  <label htmlFor={`token-${agentForm.id}`} className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
+                    Token provider (opsional bila kunci sudah ada di server)
+                  </label>
+                  <input id={`token-${agentForm.id}`} type="password" value={agentForm.token || ""} onChange={(e) => updateAgent(agentForm.id, { token: e.target.value })} placeholder="sk-… · kirim sebagai Authorization: Bearer" className="w-full glass-input rounded-xl px-3.5 py-2.5 t-200 mono" />
+                  <p className="t-200 text-[var(--text-muted)] mt-1.5">
+                    Semua agen memakai <strong>OpenAI-compatible</strong> <code className="mono">POST {"{baseUrl}"}/chat/completions</code>.
+                  </p>
                 </div>
 
                 <div>

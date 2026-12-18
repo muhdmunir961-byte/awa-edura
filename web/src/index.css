@@ -622,6 +622,71 @@ a.glass-tile:active {
   }
 }
 
+/* QR viewfinder (banking style) */
+.corner {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  border: 3px solid var(--accent);
+  border-radius: 6px;
+}
+.corner.top-0.left-0 {
+  border-right-color: transparent;
+  border-bottom-color: transparent;
+  border-top-left-radius: 14px;
+}
+.corner.top-0.right-0 {
+  border-left-color: transparent;
+  border-bottom-color: transparent;
+  border-top-right-radius: 14px;
+}
+.corner.bottom-0.left-0 {
+  border-right-color: transparent;
+  border-top-color: transparent;
+  border-bottom-left-radius: 14px;
+}
+.corner.bottom-0.right-0 {
+  border-left-color: transparent;
+  border-top-color: transparent;
+  border-bottom-right-radius: 14px;
+}
+
+@keyframes edura-scanline {
+  0% {
+    top: 6%;
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    top: 94%;
+    opacity: 0;
+  }
+}
+
+.scanline {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 12px 2px color-mix(in srgb, var(--accent) 55%, transparent);
+  animation: edura-scanline 2.1s var(--ease-in-out) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scanline {
+    animation: none;
+    top: 50%;
+    opacity: 0.8;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .skeleton::after {
     animation: none;

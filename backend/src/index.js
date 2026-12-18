@@ -127,7 +127,6 @@ const AGENT_CATALOG = [
     envKey: "OPENAI_API_KEY",
     baseUrl: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
-    protocol: "openai",
     supportsVision: true,
     temperature: 0.4,
   },
@@ -139,7 +138,6 @@ const AGENT_CATALOG = [
     envKey: "OPENAI_API_KEY",
     baseUrl: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
-    protocol: "openai",
     supportsVision: true,
     temperature: 0.2,
   },
@@ -151,7 +149,6 @@ const AGENT_CATALOG = [
     envKey: "OPENAI_API_KEY",
     baseUrl: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
-    protocol: "openai",
     supportsVision: false,
     temperature: 0.5,
   },
@@ -163,19 +160,17 @@ const AGENT_CATALOG = [
     envKey: "OPENAI_API_KEY",
     baseUrl: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
-    protocol: "openai",
     supportsVision: false,
     temperature: 0.2,
   },
 ];
 
 const PROVIDER_PRESETS = [
-  { id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", envKey: "OPENAI_API_KEY", protocol: "openai" },
-  { id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", envKey: "GROQ_API_KEY", protocol: "openai" },
-  { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini", envKey: "OPENROUTER_API_KEY", protocol: "openai" },
-  { id: "anthropic", label: "Anthropic", baseUrl: "https://api.anthropic.com/v1", model: "claude-3-5-haiku-latest", envKey: "ANTHROPIC_API_KEY", protocol: "anthropic" },
-  { id: "gemini", label: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.0-flash", envKey: "GEMINI_API_KEY", protocol: "openai" },
-  { id: "ollama", label: "Ollama / self-hosted", baseUrl: "http://localhost:11434/v1", model: "llama3.1", envKey: "", protocol: "openai" },
+  { id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", envKey: "OPENAI_API_KEY" },
+  { id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", envKey: "GROQ_API_KEY" },
+  { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini", envKey: "OPENROUTER_API_KEY" },
+  { id: "gemini", label: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.0-flash", envKey: "GEMINI_API_KEY" },
+  { id: "ollama", label: "Ollama / self-hosted", baseUrl: "http://localhost:11434/v1", model: "llama3.1", envKey: "" },
 ];
 
 function serverAgents() {
@@ -205,7 +200,6 @@ function resolveAgent(req, agentId) {
   const base = catalog.find((a) => a.id === agentId) || catalog[0];
   const customAgent = custom.find((c) => c.id === agentId);
   const merged = { ...base, ...(customAgent || {}), ...body };
-  const protocol = merged.protocol || (preset?.protocol ?? "openai");
   const baseUrl = (merged.baseUrl || preset?.baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
   const model = merged.model || preset?.model || "gpt-4o-mini";
   const serverToken = base.envKey ? process.env[base.envKey] : undefined;
@@ -216,7 +210,6 @@ function resolveAgent(req, agentId) {
     persona: merged.persona || base.persona,
     baseUrl,
     model,
-    protocol,
     supportsVision: merged.supportsVision ?? base.supportsVision ?? false,
     temperature: Number.isFinite(merged.temperature) ? merged.temperature : base.temperature ?? 0.3,
     token,
@@ -228,31 +221,6 @@ async function callProvider(agent, messages, { maxTokens = 900, timeoutMs = 2500
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    if (agent.protocol === "anthropic") {
-      const sys = messages.filter((m) => m.role === "system").map((m) => contentToText(m.content)).join("\n\n");
-      const rest = messages.filter((m) => m.role !== "system");
-      const res = await fetch(`${agent.baseUrl}/messages`, {
-        method: "POST",
-        signal: controller.signal,
-        headers: {
-          "content-type": "application/json",
-          "x-api-key": agent.token,
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify({
-          model: agent.model,
-          max_tokens: maxTokens,
-          temperature: agent.temperature,
-          system: sys || undefined,
-          messages: rest.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: contentToText(m.content) })),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.error?.message || `Provider error ${res.status}`);
-      const text = (data.content || []).map((c) => c.text || "").join("").trim();
-      return { text, usage: data.usage || null, raw: null };
-    }
-
     const res = await fetch(`${agent.baseUrl}/chat/completions`, {
       method: "POST",
       signal: controller.signal,
@@ -274,12 +242,6 @@ async function callProvider(agent, messages, { maxTokens = 900, timeoutMs = 2500
   } finally {
     clearTimeout(timer);
   }
-}
-
-function contentToText(content) {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) return content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
-  return "";
 }
 
 /* ------------------------------------------------------------------ URL fetch */
@@ -612,16 +574,9 @@ app.post("/api/ai/test", async (req, res) => {
     let detail = "";
     let models = [];
     try {
-      const url = agent.protocol === "anthropic" ? `${agent.baseUrl}/models` : `${agent.baseUrl}/models`;
-      const r = await fetch(url, {
+      const r = await fetch(`${agent.baseUrl}/models`, {
         signal: controller.signal,
-        headers: {
-          ...(agent.protocol === "anthropic"
-            ? { "x-api-key": agent.token, "anthropic-version": "2023-06-01" }
-            : agent.token
-            ? { authorization: `Bearer ${agent.token}` }
-            : {}),
-        },
+        headers: agent.token ? { authorization: `Bearer ${agent.token}` } : {},
       });
       if (r.ok) {
         const data = await r.json().catch(() => ({}));
@@ -697,7 +652,7 @@ app.post("/api/ai/chat", async (req, res) => {
     res.json({
       ok: true,
       text: result.text,
-      agent: { id: agent.id, name: agent.name, model: agent.model, baseUrl: agent.baseUrl, protocol: agent.protocol },
+      agent: { id: agent.id, name: agent.name, model: agent.model, baseUrl: agent.baseUrl },
       usage,
       latencyMs,
       sources,

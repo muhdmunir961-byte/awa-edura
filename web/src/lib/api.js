@@ -110,31 +110,12 @@ export const api = {
   telegramSend: (chatId, text) => req("/api/telegram/send", { method: "POST", body: { chatId, text } }),
 };
 
-/** Direct browser → provider call, used when the server has no key configured. */
-export async function directChat({ baseUrl, model, token, protocol = "openai", messages, temperature = 0.3, timeout = 30000 }) {
+/** Direct browser → provider call (OpenAI-compatible /chat/completions only). */
+export async function directChat({ baseUrl, model, token, messages, temperature = 0.3, timeout = 30000 }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   const root = (baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
   try {
-    if (protocol === "anthropic") {
-      const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
-      const rest = messages.filter((m) => m.role !== "system");
-      const res = await fetch(`${root}/messages`, {
-        method: "POST",
-        signal: controller.signal,
-        headers: { "content-type": "application/json", "x-api-key": token, "anthropic-version": "2023-06-01" },
-        body: JSON.stringify({
-          model,
-          max_tokens: 900,
-          temperature,
-          system,
-          messages: rest.map((m) => ({ role: m.role, content: m.content })),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new ApiError(data?.error?.message || `Provider ${res.status}`, { status: res.status });
-      return { text: (data.content || []).map((c) => c.text || "").join("").trim(), usage: data.usage || null };
-    }
     const res = await fetch(`${root}/chat/completions`, {
       method: "POST",
       signal: controller.signal,

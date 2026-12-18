@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ROLE_ROUTES, THEMES, useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
 import Icon from "./Icon";
 import EduraAiBubble from "./EduraAiBubble";
 import SystemBroadcastModal from "./SystemBroadcastModal";
+import ScanSheet from "./ScanSheet";
 
 const NAV = [
   { path: "/dashboard/admin", key: "navAdmin", icon: "home" },
@@ -30,6 +31,8 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
     useEdura();
   const t = useT(lang);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
+  const closeScan = useCallback(() => setScanOpen(false), []);
   const [themeOpen, setThemeOpen] = useState(false);
   const themeRef = useRef(null);
 
@@ -51,7 +54,8 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
     };
   }, [themeOpen]);
 
-  const centreAction = allowed.includes("/scan") ? "/scan" : allowed.includes("/edura-canvas") ? "/edura-canvas" : allowed[0];
+  const canScan = allowed.includes("/scan");
+  const centreAction = canScan ? "/scan" : allowed.includes("/edura-canvas") ? "/edura-canvas" : allowed[0];
   const dock = navItems.filter((i) => i.path !== centreAction).slice(0, 4);
 
   const blocked = maintenance && !["owner", "edura_admin"].includes(user.role);
@@ -272,13 +276,14 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
         ))}
         <button
           type="button"
-          onClick={() => navigate(centreAction)}
-          aria-label={centreAction === "/scan" ? "Scan QR" : "Canvas"}
-          aria-current={route === centreAction ? "page" : undefined}
+          onClick={() => (canScan ? setScanOpen(true) : navigate(centreAction))}
+          aria-label={canScan ? "Scan kartu QR" : "Canvas"}
+          aria-haspopup={canScan ? "dialog" : undefined}
+          aria-current={!canScan && route === centreAction ? "page" : undefined}
           className="w-12 h-12 -mt-6 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] flex items-center justify-center shadow-2xl cursor-pointer transition active:scale-95 shrink-0"
           style={{ border: "4px solid var(--bg-page)" }}
         >
-          <Icon name={centreAction === "/scan" ? "scan" : "sparkles"} size={20} />
+          <Icon name={canScan ? "scan" : "sparkles"} size={20} />
         </button>
         {dock.slice(2, 4).map((item) => (
           <DockBtn key={item.path} active={route === item.path} onClick={() => navigate(item.path)} label={t(item.key)} icon={item.icon} />
@@ -286,13 +291,14 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
       </nav>
 
       <EduraAiBubble navigate={navigate} route={route} pageTitle={title} />
+      <ScanSheet open={scanOpen} onClose={closeScan} navigate={navigate} />
       <SystemBroadcastModal />
 
-      {toastMsg && (
+      {toastMsg && !scanOpen && (
         <div
           role="status"
           aria-live="polite"
-          className={`fixed left-1/2 -translate-x-1/2 px-4 py-3 rounded-full shadow-2xl z-[90] t-300 font-bold max-w-[calc(100vw-24px)] truncate anim-pop-in ${
+          className={`fixed left-1/2 -translate-x-1/2 px-4 py-3 rounded-full shadow-2xl z-[130] t-300 font-bold max-w-[calc(100vw-24px)] truncate anim-pop-in ${
             toastKind === "danger" ? "badge-danger" : toastKind === "warn" ? "badge-warn" : "badge-accent"
           }`}
           style={{ bottom: `calc(84px + env(safe-area-inset-bottom))` }}

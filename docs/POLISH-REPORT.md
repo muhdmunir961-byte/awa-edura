@@ -126,6 +126,27 @@ Deployed: Cloudflare Pages project `awa-edura`, deployment `ed62948c-7f56-46e1-9
 
 ---
 
+## 2b. Follow-up pass (after review)
+
+- **AI is OpenAI-compatible only.** The Anthropic protocol branch is gone from `lib/api.js`,
+  `backend/src/index.js` (provider presets, `callProvider`, `/api/ai/test`) and the settings form.
+  Every agent speaks `POST {baseUrl}/chat/completions` with `Authorization: Bearer`; the token
+  field in Pengaturan says so explicitly.
+- **Centre dock button now opens the scanner directly** (`components/ScanSheet.jsx`): a
+  mobile-banking style bottom sheet on top of the current page — grabber, class selector,
+  "mulai/selesai pulang" toggle, live viewfinder, result card with the student and status, inline
+  duplicate/unknown notice, manual code fallback, Escape to close, body scroll lock.
+  The full `/scan` page is still one tap away ("Buka halaman scan lengkap").
+- **Viewfinder restyled** (`components/CameraQrScanner.jsx`): dark mask around a square frame,
+  corner brackets in the accent colour, animated scan line (static under reduced motion), torch
+  toggle when the device exposes `torch`, and a 2.6 s debounce so one card in frame is reported once.
+- Global toast is suppressed while the sheet is open (feedback lives in the sheet), so nothing
+  overlaps the sheet controls.
+
+Verified again with Playwright at 360 / 390 / 1440: sheet opens from the dock button, no overflow,
+manual scan records or reports "sudah tercatat", Escape closes, zero console errors, settings show
+no protocol/Anthropic controls.
+
 ## 3. Open items (need a decision or a secret)
 
 1. **Backend redeploy.** `sdncb09-api.awatech.my.id` still runs the previous build (its `/health`
