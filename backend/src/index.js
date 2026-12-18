@@ -165,13 +165,14 @@ function secretMatches(value, expected) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-/** Password check that accepts either a scrypt hash ("scrypt$salt$key") or the
- *  legacy plaintext env value, so existing Coolify env vars keep working. */
+/** Password check that accepts a scrypt hash ("scrypt:salt:key" — colon form
+ *  is preferred because Coolify/docker interpolates `$` in env values) and the
+ *  legacy plaintext env value, so existing env vars keep working. */
 function passwordMatches(input, stored) {
   if (!input || !stored) return false;
   const s = String(stored);
-  if (s.startsWith("scrypt$")) {
-    const [, salt, key] = s.split("$");
+  if (s.startsWith("scrypt:") || s.startsWith("scrypt$")) {
+    const [, salt, key] = s.split(/[$:]/);
     if (!salt || !key) return false;
     try {
       const got = crypto.scryptSync(String(input), salt, 32).toString("hex");
@@ -184,12 +185,7 @@ function passwordMatches(input, stored) {
 }
 
 /** CLI helper: `node src/index.js --hash "password"` prints a scrypt hash. */
-if (process.argv[2] === "--hash") {
-  const salt = crypto.randomBytes(12).toString("hex");
-  const key = crypto.scryptSync(String(process.argv[3] || ""), salt, 32).toString("hex");
-  console.log(`scrypt$${salt}$${key}`);
-  process.exit(0);
-}
+
 
 /* Revoked session ids (jti) — in-memory + persisted list in meta (last 500). */
 const revokedJti = new Set();
@@ -425,7 +421,7 @@ function clearLoginFail(req) {
 }
 
 const RL_WINDOW_MS = 5 * 60 * 1000;
-const RL_MAX = Number(process.env.LOGIN_RATE_LIMIT || 12);
+const RL_MAX = Number(process.env.LOGIN_RATE_LIMIT || 60);
 const rlBuckets = new Map();
 function rateLimit(req, res, next) {
   const ip = req.ip || req.socket?.remoteAddress || "unknown";
@@ -971,6 +967,7 @@ app.post("/api/auth/login", rateLimit, loginGuard, async (req, res) => {
     noteLoginFail(req);
     return res.status(401).json({ error: "Email atau password salah" });
   }
+  // (debug note: passwordMatches accepts scrypt$salt$key or legacy plaintext)
   clearLoginFail(req);
   const scope = {
     classId: role === "wali" ? process.env.HOMEROOM_CLASS || null : null,
