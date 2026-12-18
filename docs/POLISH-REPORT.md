@@ -222,10 +222,11 @@ delete announcement, delete info post.
 
 ## 3. Open items (need a decision or a secret)
 
-1. **Backend redeploy.** `sdncb09-api.awatech.my.id` still runs the previous build (its `/health`
-   has no `version` and `/api/state/bundle` answers 400). Push to `main` and trigger the Coolify
-   deploy, or run `ssh`/Coolify "Deploy" for the `backend/` service. Until then the UI shows the
-   honest "Lokal" badge and resolves bundle → 400 → cache/seed (verified working).
+1. ~~**Backend redeploy.**~~ Done 2026-12-18: Coolify app `awa-edura-api`
+   (`cjmaysjtxjsdsgwxwmozj2o8`) deployed, `/health` → `{"ok":true,"database":"turso","version":"1.1.0"}`,
+   `/api/state/bundle` → 401 without token, 200 with a session, live dashboard makes 5 API calls with
+   0 console errors and shows no "Lokal"/"Sesi" badge. Coolify still does not auto-deploy on push:
+   run `node scripts/coolify-deploy.mjs` from `web/` with `~/.coolify.env` loaded.
 2. **AI keys.** Set `OPENAI_API_KEY` (or Groq / OpenRouter / Anthropic / Gemini) on the server, or
    paste a token per agent in Pengaturan. Without a key the assistant answers from the local
    fallback and the connection test reports the provider's real message.
