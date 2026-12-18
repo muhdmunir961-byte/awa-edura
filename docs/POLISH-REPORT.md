@@ -443,6 +443,26 @@ masuk, jadual 12.30 kekal), semua suite lain 0 gagal (pages 30, features 15, sys
 ai 9, akun 6, axe 6). Deploy: Coolify `finished` + `/health` v1.1.0 (status pulangStart 12.30 /
 pulangEnd 14.00), Pages `5cf7a33a` (bundle `index-DRaWk7Sk.js`).
 
+
+## 2k. Kunci AI disimpan di server dari web (tetap terhubung untuk semua)
+
+- `meta.ai_config` (JSON) menyimpan agen + token provider + fallback, ditulis melalui
+  `POST /api/ai/config` (hanya owner / EDURA admin) dan dibaca `GET /api/ai/config` (perlu sesi).
+  Token **tidak pernah dihantar balik** ke browser — hanya `hasToken` / `agentIdsWithKey` / `hasKey`.
+- `resolveAgent()` keutamaan token: token dari browser (jika ada) → token tersimpan di server →
+  kunci fallback dari web. Ini bermakna owner simpan sekali di Pengaturan → Agen AI, kemudian
+  semua peran & perangkat guna kunci yang sama melalui backend (`/api/ai/chat`,
+  `/api/ai/chat/stream`, `/api/ai/models`, `/api/ai/test`).
+- Keempat-empat laluan AI kini `requireRole` (termasuk `wali_murid`) — anonim 401, jadi kunci
+  server tidak boleh disalahgunakan.
+- Butang **"Simpan konfigurasi AI ke server"** + lencana `kunci aktif: <id>` dalam tab Agen AI;
+  store menghidrat `serverAiConfig` semasa refresh dan `agentHasTransport` mengira kunci server
+  sebagai pengangkutan sah untuk semua pengguna.
+- Ujian: `POST /api/ai/config` 200 (token disimpan, respons tanpa token), simpan semula dengan
+  token kosong mengekalkan token lama, peran `scan` 403, anon `/api/ai/chat` 401. Playwright:
+  ai 10/10 termasuk "simpan ke server → browser baharu (localStorage kosong) nampak kunci aktif".
+  Deploy: Coolify `finished`, Pages `4fb2e6bb` (bundle `index-C0Z3FFUO.js`).
+
 ## 3. Open items (need a decision or a secret)
 
 1. ~~**Backend redeploy.**~~ Done 2026-12-18: Coolify app `awa-edura-api`
