@@ -1,0 +1,271 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "Inter";
+  src: url("/assets/InterVariable.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --bg-page: #0B0D11;
+  --bg-glow-1: rgba(212, 232, 184, 0.22);
+  --bg-glow-2: rgba(147, 197, 253, 0.16);
+  --glass-bg: rgba(24, 27, 33, 0.72);
+  --glass-bg-strong: rgba(18, 20, 26, 0.88);
+  --glass-tile: rgba(255, 255, 255, 0.045);
+  --glass-tile-hover: rgba(255, 255, 255, 0.08);
+  --glass-border: rgba(255, 255, 255, 0.10);
+  --hero-gradient: linear-gradient(135deg, rgba(226, 240, 214, 0.92) 0%, rgba(219, 234, 254, 0.86) 52%, rgba(245, 238, 203, 0.90) 100%);
+  --hero-ink: #0B0F17;
+  --text-main: #F8FAFC;
+  --text-muted: #94A3B8;
+  --accent: #E2F0D6;
+  --accent-ink: #0B0F17;
+  --dock-bg: rgba(20, 23, 29, 0.84);
+}
+
+[data-theme="emerald"] {
+  --bg-page: #071311;
+  --bg-glow-1: rgba(45, 212, 191, 0.22);
+  --bg-glow-2: rgba(16, 185, 129, 0.16);
+  --glass-bg: rgba(13, 29, 26, 0.74);
+  --glass-bg-strong: rgba(9, 22, 19, 0.90);
+  --glass-tile: rgba(255, 255, 255, 0.05);
+  --glass-tile-hover: rgba(255, 255, 255, 0.09);
+  --glass-border: rgba(167, 243, 208, 0.14);
+  --hero-gradient: linear-gradient(135deg, rgba(204, 251, 241, 0.94) 0%, rgba(167, 243, 208, 0.88) 100%);
+  --hero-ink: #06231F;
+  --text-main: #F0FDF9;
+  --text-muted: #8DB5AC;
+  --accent: #5EEAD4;
+  --accent-ink: #06231F;
+  --dock-bg: rgba(9, 22, 19, 0.86);
+}
+
+[data-theme="sapphire"] {
+  --bg-page: #090E1A;
+  --bg-glow-1: rgba(96, 165, 250, 0.24);
+  --bg-glow-2: rgba(167, 139, 250, 0.18);
+  --glass-bg: rgba(17, 24, 42, 0.72);
+  --glass-bg-strong: rgba(13, 19, 34, 0.90);
+  --glass-tile: rgba(255, 255, 255, 0.05);
+  --glass-tile-hover: rgba(255, 255, 255, 0.09);
+  --glass-border: rgba(191, 219, 254, 0.14);
+  --hero-gradient: linear-gradient(135deg, rgba(219, 234, 254, 0.94) 0%, rgba(233, 213, 255, 0.88) 100%);
+  --hero-ink: #0F172A;
+  --text-main: #F8FAFC;
+  --text-muted: #93A7C8;
+  --accent: #BFDBFE;
+  --accent-ink: #0F172A;
+  --dock-bg: rgba(15, 23, 42, 0.86);
+}
+
+[data-theme="porcelain"] {
+  --bg-page: #E9EEF4;
+  --bg-glow-1: rgba(167, 243, 208, 0.35);
+  --bg-glow-2: rgba(191, 219, 254, 0.40);
+  --glass-bg: rgba(255, 255, 255, 0.72);
+  --glass-bg-strong: rgba(255, 255, 255, 0.92);
+  --glass-tile: rgba(15, 23, 42, 0.045);
+  --glass-tile-hover: rgba(15, 23, 42, 0.08);
+  --glass-border: rgba(15, 23, 42, 0.09);
+  --hero-gradient: linear-gradient(135deg, #0B0F17 0%, #1B2538 100%);
+  --hero-ink: #FFFFFF;
+  --text-main: #0B0F17;
+  --text-muted: #526073;
+  --accent: #0B0F17;
+  --accent-ink: #FFFFFF;
+  --dock-bg: rgba(255, 255, 255, 0.86);
+}
+
+@layer base {
+  *, *::before, *::after {
+    -webkit-tap-highlight-color: transparent !important;
+  }
+
+  html, body {
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-page);
+    color: var(--text-main);
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
+
+  button, a, input, textarea, [role="button"], [tabindex] {
+    -webkit-tap-highlight-color: transparent !important;
+    outline: none;
+  }
+
+  button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+}
+
+.ambient-canvas {
+  background-color: var(--bg-page);
+  background-image:
+    radial-gradient(900px 520px at 15% 8%, var(--bg-glow-1), transparent 65%),
+    radial-gradient(820px 540px at 88% 18%, var(--bg-glow-2), transparent 68%);
+  background-attachment: fixed;
+}
+
+.glass-card {
+  background: var(--glass-bg);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid var(--glass-border);
+  border-radius: 26px;
+  box-shadow: 0 20px 50px -26px rgba(0, 0, 0, 0.45);
+}
+
+.glass-card-strong {
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(26px) saturate(150%);
+  -webkit-backdrop-filter: blur(26px) saturate(150%);
+  border: 1px solid var(--glass-border);
+  border-radius: 26px;
+  box-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.55);
+}
+
+.glass-tile {
+  background: var(--glass-tile);
+  border: 1px solid var(--glass-border);
+  border-radius: 18px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.glass-tile:hover {
+  background: var(--glass-tile-hover);
+}
+
+.luminous-hero {
+  background: var(--hero-gradient);
+  color: var(--hero-ink);
+  border-radius: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 22px 54px -26px rgba(0, 0, 0, 0.45);
+}
+
+.glass-dock {
+  background: var(--dock-bg);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 20px 50px -18px rgba(0, 0, 0, 0.55);
+}
+
+.glass-input {
+  background: var(--glass-tile);
+  border: 1px solid var(--glass-border);
+  color: var(--text-main);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.glass-input:focus {
+  background: var(--glass-tile-hover);
+  border-color: var(--accent);
+}
+
+@keyframes edura-page-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .page-enter { animation: edura-page-in 280ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
+
+/* Motion system */
+@keyframes edura-fade-up {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes edura-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes edura-pop-in {
+  from { opacity: 0; transform: scale(.96) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes edura-slide-down {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .anim-fade-up { animation: edura-fade-up 340ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+  .anim-fade-in { animation: edura-fade-in 260ms ease-out both; }
+  .anim-pop-in { animation: edura-pop-in 300ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+  .anim-slide-down { animation: edura-slide-down 220ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+  .stagger > * { animation: edura-fade-up 340ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+  .stagger > *:nth-child(1) { animation-delay: 20ms; }
+  .stagger > *:nth-child(2) { animation-delay: 60ms; }
+  .stagger > *:nth-child(3) { animation-delay: 100ms; }
+  .stagger > *:nth-child(4) { animation-delay: 140ms; }
+  .stagger > *:nth-child(5) { animation-delay: 180ms; }
+  .stagger > *:nth-child(6) { animation-delay: 220ms; }
+  .stagger > *:nth-child(n+7) { animation-delay: 260ms; }
+}
+
+/* Slide-fill button effect */
+.btn-slide {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), border-color .15s ease, color .15s ease;
+}
+.btn-slide::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--slide-bg, var(--accent));
+  transform: translateX(-101%);
+  transition: transform 240ms cubic-bezier(0.23, 1, 0.32, 1);
+  z-index: -1;
+}
+.btn-slide:hover::before,
+.btn-slide:focus-visible::before { transform: translateX(0); }
+.btn-slide:active { transform: scale(0.97); }
+
+/* Print: only the card, clean A4 like the reference screenshot */
+@media print {
+  @page { size: A4 portrait; margin: 14mm; }
+  body { background: #fff !important; color: #0B0F17 !important; }
+  body * { visibility: hidden !important; }
+  .print-area, .print-area * { visibility: visible !important; }
+  .print-area {
+    position: absolute !important;
+    left: 0; top: 0;
+    width: 100%;
+    display: flex !important;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 8mm;
+    background: #fff !important;
+  }
+  .print-area .print-card {
+    box-shadow: none !important;
+    border: 1px solid #CBD5E1 !important;
+    width: 86mm !important;
+    max-width: none !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .no-print { display: none !important; }
+}
+
+/* Custom thin scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 999px;
+}

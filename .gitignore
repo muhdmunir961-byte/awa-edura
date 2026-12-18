@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.npmcache/
+.attachments/
+web/.v2-*.png

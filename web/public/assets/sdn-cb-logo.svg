@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1E1B6E"/>
+      <stop offset="65%" stop-color="#1D4ED8"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+  </defs>
+  <!-- Outer white badge -->
+  <circle cx="100" cy="100" r="94" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+  <!-- Inner shield circle -->
+  <circle cx="100" cy="102" r="66" fill="url(#sky)" stroke="#FDE047" stroke-width="3.5"/>
+  <!-- 3 Stars on top -->
+  <g fill="#FACC15" stroke="#0F172A" stroke-width="1.6" stroke-linejoin="round">
+    <polygon points="100,14 104,23 114,24 107,30 109,40 100,35 91,40 93,30 86,24 96,23"/>
+    <polygon points="73,24 76,31 84,32 78,37 80,45 73,41 66,45 68,37 62,32 70,31" transform="rotate(-12 73 35)"/>
+    <polygon points="127,24 130,31 138,32 132,37 134,45 127,41 120,45 122,37 116,32 124,31" transform="rotate(12 127 35)"/>
+  </g>
+  <!-- Wings -->
+  <g fill="#FFFFFF" stroke="#0F172A" stroke-width="1.2" stroke-linejoin="round">
+    <path d="M88,136 C65,132 48,116 46,92 C54,97 62,99 70,98 C57,91 52,82 52,72 C61,78 70,82 80,83 C70,74 66,64 67,54 C77,64 85,78 88,98 Z"/>
+    <path d="M112,136 C135,132 152,116 154,92 C146,97 138,99 130,98 C143,91 148,82 148,72 C139,78 130,82 120,83 C130,74 134,64 133,54 C123,64 115,78 112,98 Z"/>
+  </g>
+  <!-- Torch / Pen -->
+  <path d="M90,62 C90,52 95,46 100,43 C105,46 110,52 110,62 C106,59 103,60 100,56 C97,60 94,59 90,62 Z" fill="#EF4444" stroke="#0F172A" stroke-width="1.2"/>
+  <rect x="92" y="62" width="16" height="44" rx="3" fill="#FACC15" stroke="#0F172A" stroke-width="1.4"/>
+  <polygon points="92,106 108,106 100,124" fill="#FACC15" stroke="#0F172A" stroke-width="1.4"/>
+  <!-- Open Book -->
+  <path d="M76,128 Q88,122 100,129 Q112,122 124,128 L124,142 Q112,136 100,143 Q88,136 76,142 Z" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.4"/>
+  <line x1="100" y1="129" x2="100" y2="143" stroke="#0F172A" stroke-width="1.2"/>
+  <!-- Red Ribbon -->
+  <path d="M24,136 Q100,174 176,136 L182,152 Q100,194 18,152 Z" fill="#DC2626" stroke="#0F172A" stroke-width="1.6" stroke-linejoin="round"/>
+  <path id="ribbonArc" d="M 28,150 Q 100,185 172,150" fill="none"/>
+  <text font-family="Inter,system-ui,sans-serif" font-size="8.1" font-weight="800" fill="#FFFFFF" letter-spacing="0.25">
+    <textPath href="#ribbonArc" startOffset="50%" text-anchor="middle">SDN CENGKARENG BARAT 09 PAGI</textPath>
+  </text>
+</svg>

@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>AWA EDURA — Planning Final</title>
+<style>
+@font-face{font-family:Inter;src:url(".fonts/InterVariable.ttf") format("truetype");font-weight:100 900;font-style:normal}
+@font-face{font-family:Inter;src:url(".fonts/InterVariable-Italic.ttf") format("truetype");font-weight:100 900;font-style:italic}
+@page{size:A4;margin:0}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{font-family:Inter,"DejaVu Sans",sans-serif;color:#101828;font-size:9.4pt;line-height:1.5;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.page{width:210mm;height:297mm;padding:15mm 14mm 12mm;position:relative;overflow:hidden;page-break-after:always;background:#fff}
+.page:last-child{page-break-after:auto}
+.foot{position:absolute;left:14mm;right:14mm;bottom:7mm;display:flex;justify-content:space-between;align-items:center;font-size:7.4pt;color:#667085;border-top:.4pt solid #D0D5DD;padding-top:2.5mm;letter-spacing:.02em}
+.foot b{color:#0F766E;font-weight:600}
+.kicker{font-size:7.6pt;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#0F766E;margin-bottom:2mm}
+h1{font-size:23pt;line-height:1.12;letter-spacing:-.02em;font-weight:750;color:#0B1F1C}
+h2{font-size:15.5pt;line-height:1.2;letter-spacing:-.015em;font-weight:720;color:#0B1F1C;margin-bottom:1.5mm}
+h3{font-size:10.4pt;font-weight:680;color:#0B1F1C;margin-bottom:1mm}
+.sub{color:#475467;font-size:9.3pt;margin-bottom:4mm;max-width:165mm}
+.rule{height:1.2pt;background:linear-gradient(90deg,#0F766E 0 22%,#E7E5E4 22% 100%);margin:2.5mm 0 3.8mm}
+/* cover */
+.cover{padding:0;display:flex;flex-direction:column}
+.cover-top{background:#0B2B27;color:#fff;padding:14mm 16mm 11mm;flex:0 0 auto;position:relative;overflow:hidden}
+.cover-top:after{content:"";position:absolute;right:-32mm;top:-32mm;width:96mm;height:96mm;border-radius:50%;border:12mm solid rgba(45,212,191,.12)}
+.cover-top:before{content:"";position:absolute;right:12mm;bottom:-28mm;width:62mm;height:62mm;border-radius:50%;background:rgba(45,212,191,.10)}
+.brandmark{display:flex;align-items:center;gap:3mm;margin-bottom:10mm}
+.logo{width:9mm;height:9mm;border-radius:2.4mm;background:#2DD4BF;color:#0B2B27;font-weight:800;font-size:10pt;display:flex;align-items:center;justify-content:center;letter-spacing:-.03em}
+.brandmark span{font-size:8.2pt;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#99F6E4}
+.cover-top h1{color:#fff;font-size:32pt;letter-spacing:-.035em;margin-bottom:2.6mm;position:relative;z-index:1}
+.cover-top .tag{color:#CCFBF1;font-size:10.8pt;line-height:1.42;max-width:150mm;position:relative;z-index:1}
+.cover-meta{display:flex;gap:5mm;margin-top:6.5mm;position:relative;z-index:1;font-size:8.4pt;color:#99F6E4}
+.cover-meta div{border-left:1.5pt solid #2DD4BF;padding-left:2.5mm}
+.cover-meta b{display:block;color:#fff;font-size:9.4pt;font-weight:650;margin-top:.4mm}
+.cover-body{padding:8mm 16mm 0;flex:1}
+.cover-body h2{font-size:13pt;margin-bottom:2mm}
+.cover-body p{color:#344054;font-size:9.3pt;max-width:172mm}
+.stat-row{display:flex;gap:3mm;margin:4.5mm 0 4.5mm}
+.stat{flex:1;border:.6pt solid #D0D5DD;border-radius:2.5mm;padding:3mm 3.2mm;background:#F9FAFB}
+.stat b{display:block;font-size:16pt;font-weight:750;color:#0F766E;letter-spacing:-.02em;line-height:1.1}
+.stat span{font-size:7.6pt;color:#475467;font-weight:500}
+.honest{background:#FFF8EB;border:.7pt solid #F5D08A;border-left:2.4pt solid #D97706;border-radius:2mm;padding:3.2mm 4mm;margin-top:2mm}
+.honest h3{color:#92400E;font-size:9.6pt;margin-bottom:1mm}
+.honest p{color:#78350F;font-size:8.9pt}
+.cover-foot{padding:0 16mm 8mm;display:flex;justify-content:space-between;color:#667085;font-size:7.6pt}
+/* generic */
+.two{display:flex;gap:5mm}
+.two>*{flex:1;min-width:0}
+.card{border:.6pt solid #D0D5DD;border-radius:2.4mm;padding:3.4mm 4mm;background:#fff}
+.card.soft{background:#F8FAF9;border-color:#D5E3DF;padding:3mm 3.4mm}
+.card h3{display:flex;align-items:center;gap:1.8mm;margin-bottom:1.2mm}
+.num{display:inline-flex;align-items:center;justify-content:center;width:5.4mm;height:5.4mm;border-radius:50%;background:#0F766E;color:#fff;font-size:7.4pt;font-weight:700;flex:0 0 auto}
+.num.amber{background:#D97706}
+.num.grey{background:#475467}
+ul{list-style:none}
+ul.tick li,ul.dot li,ul.arrow li{position:relative;padding-left:4.4mm;margin-bottom:.8mm;font-size:8.2pt;color:#344054;line-height:1.4}
+ul.tick li:before{content:"";position:absolute;left:0;top:1.7mm;width:2.4mm;height:2.4mm;border-radius:50%;background:#0F766E}
+ul.dot li:before{content:"";position:absolute;left:.6mm;top:1.9mm;width:1.5mm;height:1.5mm;border-radius:50%;background:#98A2B3}
+ul.arrow li:before{content:"→";position:absolute;left:0;top:0;color:#0F766E;font-weight:700;font-size:8.4pt}
+.lock{display:grid;grid-template-columns:1fr 1fr;gap:2.3mm}
+.lock .item{border:.6pt solid #D0D5DD;border-radius:2.2mm;padding:2.5mm 3mm;background:#fff}
+.lock .item > b{font-size:8.8pt;display:block;color:#0B1F1C;margin-bottom:.4mm}
+.lock .item span{font-size:8.05pt;color:#475467;line-height:1.36;display:block}
+.lock .wide{grid-column:1/3}
+table{width:100%;border-collapse:collapse;font-size:8.25pt}
+th{text-align:left;font-size:7.2pt;letter-spacing:.07em;text-transform:uppercase;color:#475467;font-weight:700;padding:2mm 2.2mm;border-bottom:1pt solid #101828;background:#F9FAFB}
+td{padding:1.9mm 2.2mm;border-bottom:.5pt solid #E4E7EC;vertical-align:top;color:#344054}
+tr:last-child td{border-bottom:none}
+code{font-family:"DejaVu Sans Mono",monospace;font-size:7.6pt;color:#0B2B27;background:#EEF6F4;padding:.4mm 1.2mm;border-radius:1mm;white-space:nowrap}
+.m{font-size:6.9pt;font-weight:800;letter-spacing:.05em;color:#fff;background:#0F766E;padding:.5mm 1.6mm;border-radius:1mm;display:inline-block}
+.m.get{background:#2563EB}.m.post{background:#0F766E}.m.patch{background:#B45309}.m.crud{background:#475467}
+.badge{font-size:6.9pt;font-weight:700;padding:.6mm 1.8mm;border-radius:4mm;display:inline-block;white-space:nowrap}
+.b-red{background:#FEE4E2;color:#B42318}.b-amb{background:#FEF0C7;color:#93370D}.b-grn{background:#D1FADF;color:#085D3A}.b-gry{background:#EAECF0;color:#344054}
+.callout{background:#EEF6F4;border:.7pt solid #BFDDD6;border-radius:2.2mm;padding:2.6mm 3.2mm;margin-top:2.4mm}
+.callout h3{font-size:9pt;color:#0B2B27;margin-bottom:.7mm}
+.callout p{font-size:8.3pt;color:#234641;line-height:1.45}
+.note{font-size:7.8pt;color:#667085;margin-top:2mm;line-height:1.45}
+.sec{margin-bottom:5.5mm}
+.qgrid{display:grid;grid-template-columns:1fr;gap:2mm}
+.qgrid.cols{grid-template-columns:1fr 1fr;gap:2.4mm}
+.qgrid.cols .q{display:flex;flex-direction:column}
+.qgrid.cols .q .rec{margin-top:auto;padding-top:1.6mm}
+.qgrid.cols .q p{margin-bottom:1.6mm}
+.pill{display:inline-block;font-size:6.8pt;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#0B5D54;background:#D1FADF;border-radius:3mm;padding:.4mm 2mm;margin-right:2mm}
+.q{border:.6pt solid #E4E7EC;border-radius:2.2mm;padding:2.5mm 3.4mm;background:#fff}
+.q-head{display:flex;justify-content:space-between;align-items:baseline;gap:3mm;margin-bottom:.8mm}
+.q-head b{font-size:9pt;color:#0B1F1C}
+.q p{font-size:8.35pt;color:#344054;line-height:1.4}
+.q .rec{margin-top:1.1mm;padding-top:1.1mm;border-top:.5pt dashed #D0D5DD;font-size:8.25pt;color:#0B5D54;line-height:1.4}
+.q .rec b{color:#0F766E;font-size:8.3pt;letter-spacing:.03em;text-transform:uppercase}
+.road{display:grid;grid-template-columns:repeat(4,1fr);gap:2.6mm}
+.road .r{border-top:2.2pt solid #0F766E;background:#F8FAF9;border-radius:0 0 2mm 2mm;padding:3mm 3mm}
+.road .r span{font-size:6.9pt;font-weight:750;letter-spacing:.1em;color:#0F766E;text-transform:uppercase}
+.road .r b{display:block;font-size:9pt;margin:.8mm 0 1mm;color:#0B1F1C}
+.road .r p{font-size:7.9pt;color:#475467;line-height:1.42}
+.calc{display:flex;flex-wrap:wrap;gap:2.4mm}
+.calc .chunk{flex:1;min-width:48mm;border:.6pt solid #D0D5DD;border-radius:2mm;padding:2.8mm 3.2mm;background:#fff}
+.calc .chunk span{font-size:7.2pt;letter-spacing:.05em;text-transform:uppercase;color:#667085;font-weight:700}
+.calc .chunk b{display:block;font-size:10.2pt;color:#0B1F1C;margin-top:.4mm}
+.calc .chunk i{font-style:normal;font-size:7.8pt;color:#475467}
+.check td{padding:2.2mm}
+.checkbox{width:3.4mm;height:3.4mm;border:.8pt solid #475467;border-radius:.8mm;display:inline-block}
+.toc li{display:flex;justify-content:space-between;border-bottom:.5pt dotted #D0D5DD;padding:1.1mm 0;font-size:8.5pt;color:#344054}
+.toc b{color:#0B1F1C;font-weight:600}
+</style>
+</head>
+<body>
+
+<!-- PAGE 1 -->
+<section class="page cover">
+  <div class="cover-top">
+    <div class="brandmark"><div class="logo">AE</div><span>AWA EDURA</span></div>
+    <h1>Planning Final<br>Sistem Absensi Sekolah</h1>
+    <p class="tag">Absensi SD berbasis kartu QR, dashboard wali kelas, acara sekolah, tugas per kelas dengan pengingat, dan notifikasi Telegram ke wali murid — gabungan Audit I dan Audit II.</p>
+    <div class="cover-meta">
+      <div>Dokumen<b>Planning Final v2.0</b></div>
+      <div>Status<b>Siap jual &amp; bangun</b></div>
+      <div>Cakupan<b>SD · Multi-sekolah</b></div>
+    </div>
+  </div>
+  <div class="cover-body">
+    <h2>Ringkasan satu halaman</h2>
+    <p>AWA EDURA mencatat kehadiran siswa SD lewat <b>satu kartu QR acak</b> yang dipindai guru di gerbang atau kelas. Scan masuk sebelum pukul 06.30 tercatat hadir; lewat sedetik pun langsung terlambat dan menitnya terekam. Pulang tidak memakai jam global: <b>wali kelas menekan “Mulai Pulang”</b> untuk kelasnya sendiri, sehingga tiap kelas bisa pulang berbeda jam, termasuk pulang cepat. Setiap scan langsung masuk daftar hadir dan memicu notifikasi Telegram ke wali murid lewat antrean dengan retry otomatis. Di luar absensi, admin dapat mengirim <b>acara dan pengumuman sekolah</b> ke semua atau kelas tertentu, dan wali kelas dapat memberi <b>tugas kelas</b> dengan pengingat otomatis saat dibuat, malam sebelum jatuh tempo, dan pagi sebelum 06.30.</p>
+    <div class="stat-row">
+      <div class="stat"><b>22</b><span>Route utama pada jalur data</span></div>
+      <div class="stat"><b>13</b><span>Modul core yang sudah direncanakan</span></div>
+      <div class="stat"><b>6</b><span>Keputusan terbuka yang harus ditutup</span></div>
+      <div class="stat"><b>06.30</b><span>Batas masuk, tanpa toleransi</span></div>
+    </div>
+    <div class="honest">
+      <h3>Status jujur</h3>
+      <p>Ini adalah <b>planning final yang sudah rapi, siap dijual, dan siap dibangun</b>. Belum ada sistem yang live. Menurut Audit II, yang menahan tinggal <b>keputusan dana</b> dan <b>SD pertama</b> — bukan lagi kekurangan planning. Modul penilaian tetap add-on tahap berikutnya dan tidak termasuk harga <b>Rp 1.700.000</b>.</p>
+    </div>
+    <div class="sec" style="margin-top:3.5mm">
+      <div class="kicker">Isi dokumen</div>
+      <ul class="toc">
+        <li><span>Keputusan yang sudah terkunci</span><b>Hal 2</b></li>
+        <li><span>Kebutuhan yang sudah ada di planning &amp; keamanan</span><b>Hal 2</b></li>
+        <li><span>Celah keputusan: 6 hal yang masih terbuka</span><b>Hal 3</b></li>
+        <li><span>Route sistem (jalur data)</span><b>Hal 4</b></li>
+        <li><span>Core sistem dan definisi selesai</span><b>Hal 5</b></li>
+        <li><span>Acara, tugas per kelas, dan penjadwal notifikasi</span><b>Hal 6</b></li>
+        <li><span>Dana, kapasitas, dan rencana bangun</span><b>Hal 7</b></li>
+        <li><span>Checklist tindak lanjut</span><b>Hal 8</b></li>
+      </ul>
+    </div>
+  </div>
+  <div class="cover-foot"><span>AWA EDURA · Planning Final Sistem Absensi SD</span><span>Dokumen internal — v2.0 (Audit I + II)</span></div>
+</section>
+
+<!-- PAGE 2 -->
+<section class="page">
+  <div class="kicker">Bagian 1 — Dasar yang sudah pasti</div>
+  <h2>Keputusan yang sudah terkunci</h2>
+  <p class="sub">Sepuluh keputusan berikut tidak lagi dibahas ulang. Semua fitur, route, dan skema data mengikuti aturan ini.</p>
+  <div class="lock">
+    <div class="item"><b>Nama &amp; bentuk produk</b><span>AWA EDURA — absensi SD memakai kartu QR, guru memindai kartu untuk masuk dan pulang, plus notifikasi ke wali murid.</span></div>
+    <div class="item"><b>Jam masuk 06.30</b><span>Scan sebelum atau tepat 06.30 dihitung hadir. Lewat 06.30 langsung <b>terlambat</b>, tanpa toleransi, dan tercatat menitnya.</span></div>
+    <div class="item"><b>Jam pulang per kelas</b><span>Berbeda tiap kelas. Wali kelas yang menentukan lewat tombol <b>“Mulai Pulang”</b> untuk kelasnya, termasuk keputusan pulang cepat.</span></div>
+    <div class="item"><b>Data siswa</b><span>Cukup nama, kelas, tanggal lahir, foto, dan status: aktif, lulus, pindah, atau keluar. Dicatat oleh guru yang memasukkan datanya.</span></div>
+    <div class="item"><b>Data wali murid</b><span>Nama, hubungan dengan siswa, nomor HP, dan status Telegram terhubung.</span></div>
+    <div class="item"><b>Absensi hanya lewat scan</b><span>Tidak ada pengisian hadir manual. Hasil scan langsung masuk daftar absensi.</span></div>
+    <div class="item"><b>Kartu QR</b><span>Kode acak tanpa data pribadi. Kartu hilang dinonaktifkan lalu diterbitkan kartu baru.</span></div>
+    <div class="item"><b>PDF penawaran</b><span>Sudah siap dikirim ke calon sekolah.</span></div>
+    <div class="item wide"><b>Prinsip data pribadi</b><span>QR tidak memuat nama, NIS, atau data pribadi apa pun. Keamanan mengikuti prinsip data minimization: sistem hanya menyimpan yang perlu untuk absensi dan notifikasi.</span></div>
+  </div>
+
+  <div class="rule"></div>
+  <div class="kicker">Bagian 2 — Sudah masuk planning</div>
+  <h2>Kebutuhan yang sudah tercakup</h2>
+  <div class="two" style="margin-top:3.5mm">
+    <div class="card soft">
+      <h3><span class="num">A</span>Fitur &amp; modul</h3>
+      <ul class="tick">
+        <li>Core absensi: scan masuk &amp; pulang, status hadir / terlambat / izin / sakit / alpa</li>
+        <li>Kartu QR: terbit, cetak, nonaktifkan, terbitkan ulang</li>
+        <li>Data siswa dan data wali murid</li>
+        <li>Dashboard wali kelas (kelasnya sendiri) dan dashboard admin (seluruh sekolah)</li>
+        <li>Rekap dan export Excel, CSV, PDF</li>
+        <li>Notifikasi Telegram satu jalur: antrean dan retry otomatis</li>
+        <li>Webhook Telegram untuk perintah dari orang tua</li>
+        <li>Acara &amp; pengumuman sekolah: target semua/kelas, jadwal, lampiran foto</li>
+        <li>Tugas per kelas + pengingat Telegram terjadwal</li>
+        <li>Penjadwal notifikasi otomatis tanpa guru kirim manual</li>
+        <li>Audit log perubahan data dan koreksi absensi</li>
+        <li>Backup harian &amp; branding sekolah di dalam sistem</li>
+      </ul>
+    </div>
+    <div class="card soft">
+      <h3><span class="num">B</span>Keamanan</h3>
+      <ul class="tick">
+        <li><b>QR tanpa data pribadi</b> — kode acak, bukan NIS atau nama. Kode bocor tidak membuka identitas siswa.</li>
+        <li><b>Password di-hash</b> — tidak disimpan dalam bentuk teks biasa.</li>
+        <li><b>Token bot hanya di server</b> — tidak pernah dikirim ke browser atau aplikasi.</li>
+        <li><b>Data antar sekolah terpisah</b> — setiap sekolah hanya melihat datanya sendiri.</li>
+        <li><b>Orang tua hanya lihat anaknya</b> — tautan Telegram diverifikasi saat menautkan wali murid.</li>
+        <li><b>Koreksi tercatat</b> — perubahan status absensi wajib beralasan dan masuk audit log.</li>
+      </ul>
+      <div class="callout" style="margin-top:2mm">
+        <h3>Kenapa keamanan ini penting untuk penawaran</h3>
+        <p>Orang tua dan kepala sekolah akan menanyakan satu hal: “Apakah data anak aman?” Jawabannya ada di desain, bukan janji — QR tanpa data pribadi, data antar sekolah terpisah, dan akses orang tua terbatas pada anaknya sendiri.</p>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span><b>AWA EDURA</b> · Planning Final</span><span>2 / 8</span></div>
+</section>
+
+<!-- PAGE 3 -->
+<section class="page">
+  <div class="kicker">Bagian 3 — Belum diputuskan</div>
+  <h2>Celah keputusan yang harus ditutup</h2>
+  <p class="sub">Enam hal ini belum diputuskan (Audit II). Masing-masing diberi rekomendasi supaya bisa diputuskan hari ini tanpa rapat panjang.</p>
+  <div class="qgrid cols">
+    <div class="q">
+      <div class="q-head"><b>1. Dana pengembangan</b><span class="badge b-amb">Terbuka</span></div>
+      <p>Sudah ada modal, atau menunggu penjualan pertama?</p>
+      <div class="rec"><b>Rekomendasi</b> — Dana sendiri untuk biaya ringan tahap 1 (server, domain, kartu contoh); penjualan pertama menutup operasional setahun dan cetak kartu massal. Lihat halaman 7.</div>
+    </div>
+    <div class="q">
+      <div class="q-head"><b>2. SD pertama &amp; jadwal demo</b><span class="badge b-amb">Terbuka</span></div>
+      <p>Sekolah mana yang pertama ditawari, kapan demonya, dan siapa admin serta wali kelas yang dilatih?</p>
+      <div class="rec"><b>Rekomendasi</b> — Satu SD 100–400 siswa, wali kelas kooperatif, wali murid aktif di Telegram. Demo 30–45 menit: scan kartu contoh → daftar hadir → Telegram masuk. Training: satu admin (TU/guru) dan satu wali kelas per jenjang.</div>
+    </div>
+    <div class="q">
+      <div class="q-head"><b>3. Jumlah siswa perkiraan</b><span class="badge b-amb">Terbuka</span></div>
+      <p>Dipakai untuk menghitung cetak kartu dan kapasitas server.</p>
+      <div class="rec"><b>Rekomendasi</b> — Tanyakan angka resmi ke sekolah calon; sementara pakai rentang 100–400 siswa. Rumus kartu dan tabel kapasitas ada di halaman 7.</div>
+    </div>
+    <div class="q">
+      <div class="q-head"><b>4. Bot Telegram EDURA</b><span class="badge b-amb">Terbuka</span></div>
+      <p>Bot dibuat atas nama siapa?</p>
+      <div class="rec"><b>Rekomendasi</b> — Buat satu bot resmi EDURA lewat @BotFather atas nama produk/usaha, catat siapa pemilik akunnya. Token <b>hanya disimpan di server</b>, tidak pernah masuk kode aplikasi atau dibagikan ke sekolah.</div>
+    </div>
+    <div class="q">
+      <div class="q-head"><b>5. Format cetak kartu QR</b><span class="badge b-amb">Terbuka</span></div>
+      <p>Ukuran kartu, bahan, dan siapa yang mencetak?</p>
+      <div class="rec"><b>Rekomendasi</b> — Kartu PVC ukuran kartu pelajar (86 × 54 mm), QR tanpa data pribadi, cetak lewat percetakan lokal atau cetak sendiri dengan laminasi sebagai cadangan.</div>
+    </div>
+    <div class="q">
+      <div class="q-head"><b>6. Modul penilaian</b><span class="badge b-grn">Diputuskan</span></div>
+      <p>Apakah masuk harga sekarang?</p>
+      <div class="rec"><b>Tidak</b> — Modul penilaian tetap add-on tahap berikutnya, <b>tidak termasuk Rp 1.700.000</b>. Tulis eksplisit di penawaran agar tidak menjadi ekspektasi.</div>
+    </div>
+  </div>
+  <div class="callout">
+    <h3>Yang paling menahan tahap bangun</h3>
+    <p>Nomor 1 dan 2. Dana menentukan kapan server dan cetak kartu dibeli; SD pertama menentukan data siswa contoh untuk uji coba dan jadwal training. Nomor 3, 4, dan 5 bisa diputuskan berbarengan sebelum peluncuran.</p>
+  </div>
+  <h3 style="margin-top:4mm;margin-bottom:1.6mm">Lembar keputusan <span style="font-weight:400;color:#667085;font-size:8pt">— diisi dan ditandatangani saat diputuskan</span></h3>
+  <table>
+    <thead><tr><th style="width:8mm">#</th><th style="width:60mm">Keputusan</th><th>Jawaban</th><th style="width:26mm">Tanggal</th></tr></thead>
+    <tbody>
+      <tr><td><b>1</b></td><td>Sumber dana pengembangan</td><td style="height:5.4mm"></td><td></td></tr>
+      <tr><td><b>2</b></td><td>SD pertama, jadwal demo &amp; nama training</td><td style="height:5.4mm"></td><td></td></tr>
+      <tr><td><b>3</b></td><td>Perkiraan jumlah siswa</td><td style="height:5.4mm"></td><td></td></tr>
+      <tr><td><b>4</b></td><td>Pemilik bot Telegram EDURA</td><td style="height:5.4mm"></td><td></td></tr>
+      <tr><td><b>5</b></td><td>Format cetak kartu QR &amp; percetakan</td><td style="height:5.4mm"></td><td></td></tr>
+      <tr><td><b>6</b></td><td>Modul penilaian (add-on, di luar Rp 1.700.000)</td><td style="height:5.4mm"></td><td></td></tr>
+    </tbody>
+  </table>
+  <div class="foot"><span><b>AWA EDURA</b> · Planning Final</span><span>3 / 8</span></div>
+</section>
+
+<!-- PAGE 4 -->
+<section class="page">
+  <div class="kicker">Bagian 4 — Jalur data</div>
+  <h2>Route sistem</h2>
+  <p class="sub">22 endpoint utama (Audit I + II). Semua route berada di balik login, dengan pembatasan peran: admin, wali kelas, petugas scan, dan orang tua via Telegram.</p>
+  <table>
+    <thead><tr><th style="width:15mm">Metode</th><th style="width:78mm">Route</th><th>Fungsi &amp; catatan</th></tr></thead>
+    <tbody>
+      <tr><td><span class="m post">POST</span></td><td><code>/auth/login</code></td><td>Login admin/guru; sesi dan peran.</td></tr>
+      <tr><td><span class="m get">GET</span></td><td><code>/dashboard/admin</code></td><td>Ringkasan seluruh sekolah: kehadiran hari ini, terlambat, belum scan, status notifikasi.</td></tr>
+      <tr><td><span class="m get">GET</span></td><td><code>/dashboard/wali-kelas</code></td><td>Ringkasan kelasnya sendiri saja.</td></tr>
+      <tr><td><span class="m crud">CRUD</span></td><td><code>/kelas · /guru · /siswa · /wali-murid</code></td><td>Kelola data master; siswa mencatat guru penginput.</td></tr>
+      <tr><td><span class="m post">POST</span></td><td><code>/siswa/:id/kartu-qr/terbitkan-ulang</code></td><td>Kartu hilang: kartu lama nonaktif, kode acak baru terbit.</td></tr>
+      <tr><td><span class="m post">POST</span></td><td><code>/scan</code></td><td>Scan QR masuk/pulang; langsung masuk daftar absensi. Anti dobel scan.</td></tr>
+      <tr><td><span class="m post">POST</span></td><td><code>/kelas/:id/mulai-pulang</code></td><td>Wali kelas mengaktifkan mode pulang untuk kelasnya, termasuk pulang cepat.</td></tr>
+      <tr><td><span class="m get">GET</span></td><td><code>/absensi/hari-ini</code></td><td>Daftar hadir hari ini, real-time setelah scan.</td></tr>
+      <tr><td><span class="m patch">PATCH</span></td><td><code>/absensi/:id/koreksi</code></td><td>Izin/sakit/alpa dengan alasan wajib; tercatat di audit log.</td></tr>
+      <tr><td><span class="m get">GET</span></td><td><code>/rekap</code> · <code>/rekap/export</code></td><td>Rekap per siswa, per kelas, seluruh sekolah; export Excel/CSV/PDF.</td></tr>
+      <tr><td><span class="m get">GET</span></td><td><code>/notifikasi</code> · <code>/notifikasi/:id/kirim-ulang</code></td><td>Status terkirim/gagal dan kirim ulang manual.</td></tr>
+      <tr><td><span class="m post">POST</span></td><td><code>/webhook/telegram</code></td><td>Terima perintah orang tua dari Telegram; verifikasi secret token.</td></tr>
+      <tr><td><span class="m get">GET</span> <span class="m patch">PATCH</span></td><td><code>/pengaturan-sekolah</code></td><td>Nama, logo, warna, jam masuk 06.30, hari libur.</td></tr>
+      <tr><td><span class="m get">GET</span></td><td><code>/audit-log</code></td><td>Riwayat perubahan data dan koreksi absensi.</td></tr>
+      <tr><td><span class="m post">POST</span></td><td><code>/pengumuman</code></td><td>Buat acara/pengumuman sekolah (admin) atau tugas per kelas (wali kelas).</td></tr>
+      <tr><td><span class="m get">GET</span></td><td><code>/pengumuman</code></td><td>Daftar acara/tugas aktif dan riwayatnya.</td></tr>
+      <tr><td><span class="m post">POST</span></td><td><code>/pengumuman/:id/kirim</code></td><td>Kirim sekarang atau jadwalkan pengiriman.</td></tr>
+      <tr><td><span class="m get">GET</span></td><td><code>/pengumuman/:id/status</code></td><td>Status terkirim per wali murid.</td></tr>
+      <tr><td><span class="m patch">PATCH</span></td><td><code>/pengumuman/:id</code></td><td>Ubah acara/tugas atau matikan pengingat tugas.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout">
+    <h3>Usulan route tambahan saat implementasi</h3>
+    <p>Empat endpoint kecil ini belum ada di daftar, tetapi dibutuhkan agar alur di atas rapi: <code>POST /auth/logout</code>, <code>POST /kartu-qr/:kode/nonaktifkan</code> (terpisah dari terbitkan ulang), <code>POST /wali-murid/:id/tautan-telegram</code> (kode tautan sekali pakai), dan <code>GET /health</code> untuk pemantauan server.</p>
+  </div>
+  <div class="foot"><span><b>AWA EDURA</b> · Planning Final</span><span>4 / 8</span></div>
+</section>
+
+<!-- PAGE 5 -->
+<section class="page">
+  <div class="kicker">Bagian 5 — Yang dibangun</div>
+  <h2>Core sistem &amp; definisi selesai</h2>
+  <p class="sub">Tiga belas modul core (10 dari Audit I + 3 dari Audit II). Kolom kanan adalah syarat minimum agar modul dianggap selesai.</p>
+  <table>
+    <thead><tr><th style="width:9mm">#</th><th style="width:52mm">Modul</th><th>Definisi selesai</th></tr></thead>
+    <tbody>
+      <tr><td><b>1</b></td><td><b>Auth &amp; peran</b></td><td>Admin, wali kelas, petugas scan, dan orang tua via Telegram. Password di-hash; tiap peran hanya melihat menu dan data yang menjadi haknya.</td></tr>
+      <tr><td><b>2</b></td><td><b>Sekolah &amp; branding</b></td><td>Nama, logo, dan warna sekolah tampil di dashboard, kartu, dan PDF — diatur dari dalam sistem, bukan lewat domain terpisah.</td></tr>
+      <tr><td><b>3</b></td><td><b>Kelas &amp; wali kelas</b></td><td>Satu kelas punya satu wali kelas; wali kelas terikat ke kelasnya untuk dashboard dan tombol Mulai Pulang.</td></tr>
+      <tr><td><b>4</b></td><td><b>Siswa</b></td><td>Nama, kelas, tanggal lahir, foto, status (aktif/lulus/pindah/keluar), dan guru penginput. Siswa nonaktif tidak lagi menerima notifikasi.</td></tr>
+      <tr><td><b>5</b></td><td><b>Wali murid &amp; Telegram</b></td><td>Nama, hubungan, HP, status Telegram terhubung. Satu wali hanya bisa melihat anak yang ditautkan padanya.</td></tr>
+      <tr><td><b>6</b></td><td><b>Kartu QR</b></td><td>Kode acak diterbitkan, dicetak, dinonaktifkan saat hilang, dan diterbitkan ulang. Kartu lama langsung tidak berlaku.</td></tr>
+      <tr><td><b>7</b></td><td><b>Absensi</b></td><td>Masuk 06.30 tanpa toleransi (terlambat menit terekam), mode pulang diaktifkan wali kelas per kelas, anti dobel scan, dan izin/sakit/alpa dengan alasan.</td></tr>
+      <tr><td><b>8</b></td><td><b>Notifikasi Telegram</b></td><td>Antrean tersimpan dulu, dikirim dari server, retry otomatis bila gagal, status terkirim/gagal terlihat, dan webhook menerima perintah orang tua.</td></tr>
+      <tr><td><b>9</b></td><td><b>Rekap &amp; export</b></td><td>Rekap per siswa, per kelas, dan seluruh sekolah; export Excel, CSV, dan PDF siap cetak.</td></tr>
+      <tr><td><b>10</b></td><td><b>Audit log &amp; backup</b></td><td>Setiap perubahan data dan koreksi absensi tercatat (siapa, kapan, apa, alasan). Backup harian berjalan otomatis.</td></tr>
+      <tr><td><b>11</b></td><td><b>Acara &amp; pengumuman</b></td><td>Admin input acara/pengumuman, target semua wali murid atau kelas tertentu, jadwal kirim, lampiran foto, status terkirim/gagal, dan kirim ulang yang gagal.</td></tr>
+      <tr><td><b>12</b></td><td><b>Tugas per kelas &amp; pengingat</b></td><td>Wali kelas input mapel, isi tugas, dan batas pengumpulan. Pengingat Telegram terkirim saat tugas dibuat, malam sebelum jatuh tempo, dan pagi pengumpulan sebelum 06.30. Pengingat bisa diatur/dimatikan; tugas aktif tampil di dashboard.</td></tr>
+      <tr><td><b>13</b></td><td><b>Penjadwal notifikasi</b></td><td>Pengingat malam dan pagi berjalan otomatis dari server tanpa guru mengirim manual, memakai antrean dan retry Telegram yang sama.</td></tr>
+    </tbody>
+  </table>
+  <div class="two" style="margin-top:4.5mm">
+    <div class="card soft">
+      <h3><span class="num">1</span>Alur pagi</h3>
+      <ul class="arrow">
+        <li>Siswa datang, guru/petugas memindai kartu QR.</li>
+        <li>Sebelum 06.30 → hadir. Lewat 06.30 → terlambat, menit tercatat.</li>
+        <li>Baris langsung muncul di daftar hadir hari ini.</li>
+        <li>Notifikasi masuk antrean Telegram ke wali murid.</li>
+      </ul>
+    </div>
+    <div class="card soft">
+      <h3><span class="num">2</span>Alur pulang</h3>
+      <ul class="arrow">
+        <li>Wali kelas menekan “Mulai Pulang” untuk kelasnya.</li>
+        <li>Scan berikutnya untuk kelas itu tercatat sebagai pulang.</li>
+        <li>Wali murid menerima notifikasi jam pulang.</li>
+        <li>Kelas lain tetap mengikuti jamnya masing-masing.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span><b>AWA EDURA</b> · Planning Final</span><span>5 / 8</span></div>
+</section>
+
+<!-- PAGE 6 -->
+<section class="page">
+  <div class="kicker">Bagian 6 — Tambahan Audit II</div>
+  <h2>Acara sekolah, tugas per kelas, dan penjadwal</h2>
+  <p class="sub">Tiga modul baru dari Audit II. Semuanya memakai data siswa, wali murid, dan antrean Telegram yang sama — tidak ada jalur notifikasi baru.</p>
+  <div class="two">
+    <div class="card soft">
+      <h3><span class="num">11</span>Acara &amp; pengumuman sekolah</h3>
+      <ul class="tick">
+        <li>Admin menginput acara sekolah dan pengumuman.</li>
+        <li>Target bisa semua wali murid atau kelas tertentu saja.</li>
+        <li>Bisa dijadwalkan kirim, dengan lampiran foto.</li>
+        <li>Status terkirim/gagal terlihat per wali murid, dengan tombol kirim ulang yang gagal.</li>
+      </ul>
+    </div>
+    <div class="card soft">
+      <h3><span class="num">12</span>Tugas per kelas</h3>
+      <ul class="tick">
+        <li>Wali kelas hanya menginput tugas untuk kelasnya sendiri.</li>
+        <li>Mata pelajaran, isi tugas, dan batas pengumpulan.</li>
+        <li>Pengingat Telegram ke wali murid saat tugas dibuat, malam sebelum jatuh tempo, dan pagi hari pengumpulan sebelum 06.30.</li>
+        <li>Pengingat bisa diatur atau dimatikan; daftar tugas aktif tampil di dashboard wali kelas.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="card soft" style="margin-top:3mm">
+    <h3><span class="num">13</span>Penjadwal notifikasi</h3>
+    <p style="font-size:8.6pt;color:#344054">Pengingat malam dan pagi dikirim otomatis oleh penjadwal di server — guru tidak perlu menekan kirim. Semua pesan masuk ke antrean yang sama dengan notifikasi absensi, dengan retry otomatis dan status terkirim/gagal.</p>
+  </div>
+
+  <div class="two" style="margin-top:4mm">
+    <div class="card soft">
+      <h3 style="font-size:9.4pt">Urutan pengingat tugas</h3>
+      <ul class="arrow">
+        <li><b>Saat tugas dibuat</b> — wali murid tahu ada tugas baru beserta batas pengumpulannya.</li>
+        <li><b>Malam sebelum jatuh tempo</b> — pengingat agar siswa menyiapkan tugas.</li>
+        <li><b>Pagi pengumpulan, sebelum 06.30</b> — pengingat terakhir, tidak bentrok dengan jam masuk.</li>
+      </ul>
+    </div>
+    <div class="card soft">
+      <h3 style="font-size:9.4pt">Konsisten dengan keputusan lama</h3>
+      <ul class="tick">
+        <li>Jam masuk 06.30 tanpa toleransi tetap; pengingat pagi dikirim sebelum 06.30.</li>
+        <li>Jam pulang tetap ditentukan wali kelas per kelas; acara/tugas tidak mengubahnya.</li>
+        <li>Data siswa tetap cukup nama, kelas, tanggal lahir, foto, status.</li>
+        <li>Absensi tetap hanya scan QR dan langsung masuk daftar hadir.</li>
+        <li>Satu jalur Telegram wali murid untuk absensi, acara, dan tugas.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="callout">
+    <h3>Perilaku yang wajib diuji saat implementasi</h3>
+    <p>Tugas yang dibuat mendekati tengah malam tidak boleh mengirim pengingat ganda; pengingat pagi harus selesai sebelum 06.30; wali kelas tidak bisa membuat tugas untuk kelas lain; dan notifikasi yang gagal masuk antrean retry, bukan hilang.</p>
+  </div>
+  <div class="foot"><span><b>AWA EDURA</b> · Planning Final</span><span>6 / 8</span></div>
+</section>
+
+<!-- PAGE 7 -->
+<section class="page">
+  <div class="kicker">Bagian 7 — Modal, kapasitas, jadwal</div>
+  <h2>Dana, kapasitas, dan rencana bangun</h2>
+  <p class="sub">Angka biaya di bawah adalah estimasi kasar untuk perencanaan, bukan harga final — cek ulang sebelum membeli. Harga jual sekolah mengacu PDF penawaran: <b>Rp 1.700.000</b> per sekolah, belum termasuk modul penilaian.</p>
+
+  <div class="sec">
+    <h3 style="margin-bottom:2.5mm">Skema dana pengembangan</h3>
+    <div class="two">
+      <div class="card">
+        <h3><span class="num">A</span>Dana sendiri di awal</h3>
+        <p style="font-size:8.7pt">Cukup untuk biaya ringan: server, domain, dan satu set kartu contoh untuk demo. Estimasi <b>Rp 1,5–3 juta</b> untuk operasional tahun pertama satu sekolah (server 1–2 GB + domain + backup). Kelebihan: bisa mulai tanpa menunggu pembeli.</p>
+      </div>
+      <div class="card">
+        <h3><span class="num amber">B</span>Menunggu penjualan pertama</h3>
+        <p style="font-size:8.7pt">Tahap bangun core dimulai setelah sekolah pertama membayar. Skema aman: <b>DP 50%</b> saat deal untuk menutup server dan cetak kartu, <b>pelunasan 50%</b> saat sistem diserahterimakan dan training selesai. Kelebihan: kas pribadi tidak tersentuh.</p>
+      </div>
+    </div>
+    <div class="callout" style="margin-top:3mm">
+      <h3>Titik impas sederhana</h3>
+      <p><b>Jumlah sekolah impas = biaya operasional setahun ÷ harga jual per sekolah.</b> Dengan harga penawaran Rp 1.700.000, satu sekolah membayar sudah menutup estimasi operasional terendah (Rp 1,5 juta); dua sekolah menutup skenario biaya tertinggi (Rp 3 juta) dan menyisakan margin.</p>
+    </div>
+  </div>
+
+  <div class="sec">
+    <h3 style="margin-bottom:2.5mm">Hitungan cetak kartu &amp; kapasitas server</h3>
+    <div class="calc">
+      <div class="chunk"><span>Rumus kartu</span><b>siswa aktif × 1,2</b><i>Cadangan 20% untuk kartu rusak atau hilang.</i></div>
+      <div class="chunk"><span>Estimasi cetak</span><b>Rp 3.500–7.500 / kartu</b><i>Kartu PVC cetak QR; kertas laminasi lebih murah.</i></div>
+      <div class="chunk"><span>Beban server</span><b>±2 scan / siswa / hari</b><i>300 siswa ≈ 600 request/hari; ringan untuk VPS 1 GB.</i></div>
+      <div class="chunk"><span>Penyimpanan</span><b>Foto + backup harian</b><i>Pantau ruang disk; backup disimpan terpisah dari server.</i></div>
+    </div>
+    <table style="margin-top:3mm">
+      <thead><tr><th>Skenario sekolah</th><th>Siswa aktif</th><th>Kartu dicetak (+20%)</th><th>Scan / hari</th><th>Server</th></tr></thead>
+      <tbody>
+        <tr><td>Sekolah kecil</td><td>100 siswa</td><td>120 kartu</td><td>±200</td><td>VPS 1 GB</td></tr>
+        <tr><td>Sekolah menengah</td><td>300 siswa</td><td>360 kartu</td><td>±600</td><td>VPS 1–2 GB</td></tr>
+        <tr><td>Sekolah besar</td><td>1.000 siswa</td><td>1.200 kartu</td><td>±2.000</td><td>VPS 2 GB + antrean notifikasi</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="sec" style="margin-bottom:0">
+    <h3 style="margin-bottom:2.5mm">Rencana bangun setelah dana dan SD pertama jelas</h3>
+    <div class="road">
+      <div class="r"><span>Tahap 0</span><b>Persiapan · 1–2 hari</b><p>Kunci dana, SD pertama, data siswa contoh, pemilik bot Telegram, format kartu QR.</p></div>
+      <div class="r"><span>Tahap 1</span><b>Core data · 2 minggu</b><p>Auth, sekolah, kelas, siswa, wali murid, kartu QR, dan scan absensi.</p></div>
+      <div class="r"><span>Tahap 2</span><b>Notifikasi, acara, tugas · 1–2 minggu</b><p>Antrean + retry, webhook, acara &amp; pengumuman, tugas + penjadwal pengingat, rekap export, audit log, backup.</p></div>
+      <div class="r"><span>Tahap 3</span><b>Uji coba · 1 minggu</b><p>Uji di SD pertama, training admin dan wali kelas, perbaikan, serah terima.</p></div>
+    </div>
+    <p class="note">Perkiraan waktu bersifat indikatif dan tergantung ketersediaan waktu pengembang serta kecepatan balasan sekolah.</p>
+  </div>
+  <div class="foot"><span><b>AWA EDURA</b> · Planning Final</span><span>7 / 8</span></div>
+</section>
+
+<!-- PAGE 7 -->
+<section class="page">
+  <div class="kicker">Bagian 8 — Penutup</div>
+  <h2>Checklist tindak lanjut</h2>
+  <p class="sub">Enam baris pertama menutup celah keputusan Audit II. Setelah itu tahap bangun core bisa dimulai.</p>
+  <table class="check">
+    <thead><tr><th style="width:8mm"></th><th style="width:70mm">Tindakan</th><th>Hasil yang diharapkan</th></tr></thead>
+    <tbody>
+      <tr><td><span class="checkbox"></span></td><td><b>Putuskan sumber dana pengembangan</b></td><td>Pilih skema A (dana sendiri) atau B (menunggu penjualan pertama dengan DP 50%).</td></tr>
+      <tr><td><span class="checkbox"></span></td><td><b>Tentukan SD pertama &amp; jadwal demo</b></td><td>Nama sekolah, nama kontak, tanggal demo 30–45 menit.</td></tr>
+      <tr><td><span class="checkbox"></span></td><td><b>Dapatkan angka jumlah siswa</b></td><td>Jumlah siswa aktif → jumlah kartu dicetak dan ukuran server.</td></tr>
+      <tr><td><span class="checkbox"></span></td><td><b>Tunjuk admin &amp; wali kelas pertama</b></td><td>Dua nama yang akan mengikuti training.</td></tr>
+      <tr><td><span class="checkbox"></span></td><td><b>Tentukan pemilik bot Telegram EDURA</b></td><td>Bot resmi dibuat di @BotFather; token hanya disimpan di server.</td></tr>
+      <tr><td><span class="checkbox"></span></td><td><b>Tentukan format cetak kartu QR</b></td><td>Ukuran (86 × 54 mm), bahan PVC, dan percetakan.</td></tr>
+      <tr><td><span class="checkbox"></span></td><td><b>Kirim PDF penawaran</b></td><td>Harga Rp 1.700.000; cantumkan tegas modul penilaian add-on, belum termasuk harga.</td></tr>
+      <tr><td><span class="checkbox"></span></td><td><b>Mulai Tahap 1: core data</b></td><td>Auth, sekolah, kelas, siswa, wali murid, kartu QR, absensi scan.</td></tr>
+      <tr><td><span class="checkbox"></span></td><td><b>Tahap 2: notifikasi, acara, tugas</b></td><td>Antrean + retry, webhook, acara &amp; pengumuman, tugas + penjadwal, rekap, audit log, backup.</td></tr>
+      <tr><td><span class="checkbox"></span></td><td><b>Tahap 3: uji coba &amp; training</b></td><td>Uji di SD pertama, training admin dan wali kelas, serah terima.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="two" style="margin-top:7mm">
+    <div class="card soft">
+      <h3>Yang sudah kuat</h3>
+      <ul class="tick">
+        <li>Keputusan produk konsisten: scan-only, 06.30 tanpa toleransi, pulang per kelas.</li>
+        <li>Acara, tugas, dan pengingat tidak bentrok dengan aturan absensi.</li>
+        <li>Keamanan dirancang sejak awal, bukan ditambal belakangan.</li>
+        <li>Route dan 13 modul core sudah terpetakan satu per satu.</li>
+        <li>PDF penawaran siap dikirim (Rp 1.700.000).</li>
+      </ul>
+    </div>
+    <div class="card soft">
+      <h3>Yang menahan kemajuan</h3>
+      <ul class="tick">
+        <li>Dana pengembangan belum diputuskan.</li>
+        <li>SD pertama dan jadwal demo belum ada.</li>
+        <li>Angka jumlah siswa belum diketahui.</li>
+        <li>Pemilik bot Telegram &amp; format cetak kartu belum ditentukan.</li>
+        <li>Nama admin dan wali kelas untuk training belum ditunjuk.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout" style="margin-top:6mm">
+    <h3>Kalimat penutup yang jujur</h3>
+    <p>Planning ini <b>belum sistem yang live</b>. Menurut Audit II, planning sudah lengkap untuk tahap jual dan bangun; yang menahan tinggal keputusan dana dan SD pertama. Begitu keduanya jelas, tahap bangun core bisa langsung jalan.</p>
+  </div>
+  <div class="foot"><span><b>AWA EDURA</b> · Planning Final</span><span>8 / 8</span></div>
+</section>
+
+</body>
+</html>
