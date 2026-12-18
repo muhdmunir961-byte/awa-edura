@@ -1,177 +1,229 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { THEMES, useEdura } from "../store/eduraStore";
-import { useT, L } from "../i18n/translations";
+import { api, settle } from "../lib/api";
+import { useT } from "../i18n/translations";
+import Icon from "../components/Icon";
+import { Skeleton } from "../components/Skeleton";
+
+const ROLES = [
+  { id: "scan", name: "Petugas Gerbang", username: "petugas.gerbang", dest: "/scan", icon: "scan" },
+  { id: "wali", name: "Ibu Ratna Sari", username: "wali.kelas6a", dest: "/dashboard/wali-kelas", icon: "users" },
+  { id: "admin", name: "Kepala Sekolah SDN CB 09", username: "kepsek.sdncb09", dest: "/dashboard/admin", icon: "home" },
+  { id: "edura_admin", name: "EDURA Administration", username: "admin.edura", dest: "/dashboard/admin", icon: "bot" },
+  { id: "owner", name: "Owner EDURA", username: "owner.edura", dest: "/dashboard/admin", icon: "settings" },
+  { id: "wali_murid", name: "Bapak Ahmad Fauzi", username: "wali.aisyah", dest: "/informasi", icon: "mail" },
+];
 
 export default function LoginPage({ navigate }) {
-  const { school, setUser, theme, setTheme, lang, setLang, toast } = useEdura();
+  const { school, login, setUser, theme, setTheme, lang, setLang, toast } = useEdura();
   const t = useT(lang);
   const [role, setRole] = useState("admin");
-  const [username, setUsername] = useState("admin.sdncb09");
-  const [password, setPassword] = useState("••••••••");
+  const [username, setUsername] = useState("kepsek.sdncb09");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [configured, setConfigured] = useState(null);
+  const [showPassword, setShowPassword] = useState(false);
 
-  const roles = [
-    { id: "scan", label: L(lang, "Petugas", "Scanner"), user: "petugas.gerbang", name: "Petugas Gerbang", dest: "/scan" },
-    { id: "wali", label: t("roleWali"), user: "wali.kelas6a", name: "Ibu Ratna Sari", dest: "/dashboard/wali-kelas" },
-    { id: "admin", label: L(lang, "Kepala Sekolah", "Principal"), user: "kepsek.sdncb09", name: "Kepala Sekolah SDN CB 09", dest: "/dashboard/admin" },
-    { id: "edura_admin", label: L(lang, "EDURA Admin", "EDURA Admin"), user: "admin.edura", name: "EDURA Administration", dest: "/dashboard/admin" },
-    { id: "owner", label: L(lang, "Pemilik", "Owner"), user: "owner.edura", name: "Owner EDURA", dest: "/dashboard/admin" },
-    { id: "wali_murid", label: t("roleWaliMurid"), user: "wali.aisyah", name: "Bapak Ahmad Fauzi", dest: "/edura-canvas" },
-  ];
+  useEffect(() => {
+    let alive = true;
+    settle(api.roles()).then((res) => {
+      if (alive && res.ok && res.data?.roles) setConfigured(res.data.roles);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const selectRole = (r) => {
     setRole(r.id);
-    setUsername(r.user);
+    setUsername(r.username);
+    setError("");
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    const r = roles.find((x) => x.id === role);
-    setUser({ name: r.name, role: r.id, classId: "6A" });
-    toast(`${r.name}`);
-    navigate(r.dest);
+    setError("");
+    const r = ROLES.find((x) => x.id === role);
+    if (!username.trim() || !password.trim()) {
+      setError("Email dan kata sandi wajib diisi.");
+      return;
+    }
+    setBusy(true);
+    const res = await login({ role, email: username.trim(), password, name: r.name });
+    setBusy(false);
+    if (res.ok) {
+      toast(`Masuk sebagai ${r.name}`, "ok");
+      navigate(r.dest);
+      return;
+    }
+    setError(res.error || "Belum bisa masuk. Periksa email dan kata sandi.");
   };
 
   return (
-    <div className="min-h-dvh ambient-canvas text-[var(--text-main)] flex items-center justify-center p-4 relative">
-      {/* Static AWA watermark */}
-      <div aria-hidden="true" className="fixed inset-0 pointer-events-none flex items-center justify-center z-0">
-        <img src="/assets/awa-logo.svg" alt="" className="w-[380px] opacity-[0.05] grayscale" />
-      </div>
-
-      <div className="relative z-10 w-full max-w-[440px] glass-card-strong p-6 sm:p-7 space-y-5 anim-pop-in">
-        {/* Top bar: status + theme swatches + ID/EN */}
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 glass-tile px-3 py-1.5 rounded-full text-[10.5px] font-bold tracking-wider uppercase text-[var(--text-muted)]">
-            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+    <div className="min-h-dvh ambient-canvas text-[var(--text-main)] flex items-center justify-center p-4" style={{ paddingTop: "calc(16px + env(safe-area-inset-top))" }}>
+      <main className="relative z-10 w-full max-w-[440px] glass-card-strong p-6 sm:p-7 space-y-5 anim-pop-in">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 glass-tile px-3 py-2 rounded-full t-200 font-bold uppercase tracking-wide text-[var(--text-muted)]">
+            <span className="w-2 h-2 rounded-full bg-[var(--ok)] live-dot" aria-hidden="true" />
             {t("systemActive")}
           </span>
           <div className="flex items-center gap-1.5">
-            <div className="flex items-center gap-1 glass-tile px-2 py-1 rounded-full">
+            <div className="flex items-center gap-0.5 glass-tile px-1 py-0.5 rounded-full">
               {THEMES.map((th) => (
                 <button
                   key={th.id}
                   type="button"
                   onClick={() => setTheme(th.id)}
-                  title={th.label}
-                  className={`w-3.5 h-3.5 rounded-full border cursor-pointer transition ${
-                    theme === th.id ? "scale-125 border-white" : "border-white/25 opacity-70"
-                  }`}
-                  style={{ background: `linear-gradient(135deg, ${th.preview[0]} 50%, ${th.preview[1]} 50%)` }}
-                />
+                  aria-label={`Tema ${th.label}`}
+                  aria-pressed={theme === th.id}
+                  className="w-9 h-9 sm:w-11 sm:h-11 grid place-items-center cursor-pointer"
+                >
+                  <span
+                    className={`w-5 h-5 rounded-full border block transition ${theme === th.id ? "scale-110" : "opacity-70"}`}
+                    style={{
+                      background: `linear-gradient(135deg, ${th.preview[0]} 50%, ${th.preview[1]} 50%)`,
+                      borderColor: theme === th.id ? "var(--accent)" : "var(--border-soft)",
+                    }}
+                  />
+                </button>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={() => setLang(lang === "id" ? "en" : "id")}
-              className="glass-tile px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer"
-            >
+            <button type="button" onClick={() => setLang(lang === "id" ? "en" : "id")} className="glass-tile px-3 py-2 rounded-full t-200 font-extrabold cursor-pointer">
               {lang.toUpperCase()}
             </button>
           </div>
         </div>
 
-        {/* Luminous Frosted Hero School Card ala reference image */}
         <div className="luminous-hero p-5 text-center space-y-2.5">
-          <img src="/assets/sdn-cb-logo.svg" alt={school.name} className="w-20 h-20 mx-auto drop-shadow-lg" />
-          <h1 className="text-[19px] font-extrabold tracking-tight leading-snug">{school.name}</h1>
-          <p className="text-[12px] opacity-80">{t("appTagline")}</p>
-          <div className="inline-flex items-center gap-2 bg-black/15 px-3 py-1 rounded-full text-[11px] font-bold">
+          <img src="/assets/sdn-cb-logo.svg" alt="" className="w-20 h-20 mx-auto" />
+          <h1 className="t-600 font-extrabold tracking-tight">{school.name}</h1>
+          <p className="t-300 fg-hero-muted">{t("appTagline")}</p>
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full t-200 font-bold" style={{ background: "rgba(0,0,0,.14)" }}>
             <span>{t("entryLimit")}</span>
-            <span>·</span>
-            <span>12 Kelas (1A–6B)</span>
+            <span aria-hidden="true">·</span>
+            <span>Senin–Jumat</span>
           </div>
         </div>
 
-        {/* Role Selector */}
-        <div className="grid grid-cols-3 gap-1.5 glass-tile p-1 rounded-2xl">
-          {roles.map((r) => (
+        <fieldset className="space-y-2">
+          <legend className="t-200 font-bold text-[var(--text-muted)] mb-2">Masuk sebagai</legend>
+          <div className="grid grid-cols-3 gap-1.5">
+            {ROLES.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => selectRole(r)}
+                aria-pressed={role === r.id}
+                className={`py-2.5 px-2 rounded-2xl t-200 font-bold cursor-pointer transition flex flex-col items-center gap-1 min-h-[56px] ${
+                  role === r.id ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "glass-tile text-[var(--text-muted)]"
+                }`}
+              >
+                <Icon name={r.icon} size={15} />
+                <span className="leading-tight text-center">{roleLabel(r.id, lang)}</span>
+                {configured && !configured[r.id] && <span className="w-1.5 h-1.5 rounded-full bg-[var(--warn)]" title="Belum dikonfigurasi di server" aria-label="Belum dikonfigurasi di server" />}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        <form onSubmit={handleSubmit} className="space-y-3" noValidate>
+          <div>
+            <label htmlFor="login-email" className="block t-200 font-bold text-[var(--text-muted)] mb-1.5">
+              {t("username")}
+            </label>
+            <input
+              id="login-email"
+              type="text"
+              autoComplete="username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              className="w-full glass-input rounded-2xl px-4 py-3 t-400"
+            />
+          </div>
+          <div>
+            <label htmlFor="login-password" className="block t-200 font-bold text-[var(--text-muted)] mb-1.5">
+              {t("password")}
+            </label>
+            <div className="relative">
+              <input
+                id="login-password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full glass-input rounded-2xl px-4 py-3 pr-12 t-400"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full glass-tile grid place-items-center cursor-pointer"
+              >
+                <Icon name="eye" size={15} />
+              </button>
+            </div>
+          </div>
+
+          {error && (
+            <p role="alert" className="badge badge-danger">
+              <Icon name="alert" size={12} /> {error}
+            </p>
+          )}
+
+          <button type="submit" disabled={busy} className="btn btn-primary w-full" style={{ minHeight: 50 }}>
+            {busy ? (
+              <>
+                <Icon name="loader" size={16} className="animate-spin" /> {t("signingIn")}
+              </>
+            ) : (
+              t("loginBtn")
+            )}
+          </button>
+          {configured && !configured[role] && (
+            <p className="t-200 text-[var(--text-muted)]">
+              Server belum punya akun untuk peran ini — masuk memakai data lokal sekolah.
+            </p>
+          )}
+        </form>
+
+        <div className="grid grid-cols-3 gap-2">
+          {[
+            { to: "/integrasi", icon: "bot", label: "Telegram" },
+            { to: "/integrasi", icon: "send", label: "WhatsApp" },
+            { to: "/informasi", icon: "info", label: lang === "en" ? "Information" : "Informasi" },
+          ].map((b) => (
             <button
-              key={r.id}
+              key={b.label}
               type="button"
-              onClick={() => selectRole(r)}
-              className={`py-2 px-1.5 rounded-xl text-[11px] font-bold cursor-pointer transition ${
-                role === r.id
-                  ? "bg-[var(--accent)] text-[var(--accent-ink)]"
-                  : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
-              }`}
+              onClick={() => navigate(b.to)}
+              className="glass-tile py-3 px-2 t-200 font-bold flex flex-col items-center gap-1.5 cursor-pointer transition"
             >
-              {r.label}
+              <Icon name={b.icon} size={16} />
+              {b.label}
             </button>
           ))}
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3">
-          <div>
-            <label className="block text-[11px] font-bold text-[var(--text-muted)] mb-1">{t("username")}</label>
-            <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
-              className="w-full glass-input rounded-2xl px-4 py-3 text-[13px] font-semibold"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-[var(--text-muted)] mb-1">{t("password")}</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              className="w-full glass-input rounded-2xl px-4 py-3 text-[13px] font-semibold"
-            />
-          </div>
-          <button
-            type="submit"
-            className="w-full bg-[var(--accent)] text-[var(--accent-ink)] rounded-full py-3.5 text-[14px] font-extrabold flex items-center justify-center gap-2 shadow-xl hover:opacity-95 transition cursor-pointer mt-1"
-          >
-            {t("loginBtn")} 
-          </button>
-        </form>
-
-        {/* Bot & TV channel buttons — registration also happens via Telegram bot */}
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={() => navigate("/integrasi")}
-            className="glass-tile py-2.5 px-2 text-[11px] font-bold flex flex-col items-center gap-1 cursor-pointer hover:bg-[var(--glass-tile-hover)] transition"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <path d="M21 4L3 11l7 2 2 7 9-16z" />
-            </svg>
-            Telegram
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate("/integrasi")}
-            className="glass-tile py-2.5 px-2 text-[11px] font-bold flex flex-col items-center gap-1 cursor-pointer hover:bg-[var(--glass-tile-hover)] transition"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <path d="M12 3a9 9 0 0 0-9 9c0 1.6.4 3.1 1.2 4.4L3 21l4.7-1.2A9 9 0 1 0 12 3z" />
-            </svg>
-            WhatsApp
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate("/informasi")}
-            className="glass-tile py-2.5 px-2 text-[11px] font-bold flex flex-col items-center gap-1 cursor-pointer hover:bg-[var(--glass-tile-hover)] transition"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 11v5M12 8h.01" />
-            </svg>
-            {L(lang, "Informasi", "Information")}
-          </button>
-        </div>
-
-        {/* AWA brand lockup */}
-        <div className="pt-4 border-t border-[var(--glass-border)] flex items-center justify-center gap-2">
-          <img src="/assets/awa-mark.svg" alt="" aria-hidden="true" className="w-5 h-5 shrink-0" />
-          <span className="text-[11px] text-[var(--text-muted)]">
-            Powered by <strong className="text-[var(--text-main)]">EDURA</strong> | PT AWA Teknologi Indonesia
+        <div className="pt-4 border-t border-[var(--border-soft)] flex items-center justify-center gap-2">
+          <img src="/assets/awa-mark.svg" alt="" aria-hidden="true" className="w-5 h-5 shrink-0 opacity-70" />
+          <span className="t-200 text-[var(--text-muted)]">
+            Powered by <strong className="text-[var(--text-main)]">EDURA</strong> · PT AWA Teknologi Indonesia
           </span>
         </div>
-      </div>
+      </main>
     </div>
   );
+}
+
+function roleLabel(id, lang) {
+  const map = {
+    scan: lang === "en" ? "Scanner" : "Petugas",
+    wali: lang === "en" ? "Homeroom" : "Wali Kelas",
+    admin: lang === "en" ? "Principal" : "Kepsek",
+    edura_admin: "EDURA",
+    owner: lang === "en" ? "Owner" : "Pemilik",
+    wali_murid: lang === "en" ? "Parent" : "Wali Murid",
+  };
+  return map[id];
 }

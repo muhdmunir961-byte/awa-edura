@@ -1,8 +1,15 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import AppShell from "../components/AppShell";
 import GlassSelect from "../components/GlassSelect";
+import Icon from "../components/Icon";
+import { SkeletonList } from "../components/Skeleton";
 import { SYSTEM_TEMPLATES, THEMES, useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
+
+const PROTOCOLS = [
+  { value: "openai", label: "OpenAI-compatible (/chat/completions)" },
+  { value: "anthropic", label: "Anthropic Messages API" },
+];
 
 export default function PengaturanPage({ navigate }) {
   const {
@@ -11,33 +18,55 @@ export default function PengaturanPage({ navigate }) {
     theme,
     setTheme,
     school,
-    setSchool,
+    saveSchool,
     aiConfig,
     setAiConfig,
-    aiPool,
-    setAiPool,
+    aiAgents,
+    selectedAgentId,
+    setSelectedAgentId,
+    addAgent,
+    updateAgent,
+    removeAgent,
+    testAgent,
+    serverAgents,
+    aiAccess,
     auditLog,
-    addAudit,
     triggerSystemAlert,
     maintenance,
     setMaintenance,
+    dataSource,
+    offline,
+    syncPending,
+    lastSync,
+    refresh,
+    user,
     toast,
   } = useEdura();
   const t = useT(lang);
 
   const [name, setName] = useState(school.name);
   const [cutoff, setCutoff] = useState(school.entryCutoff);
-
-  // Owner / Wakil EDURA Global Popup Broadcast
   const [sysSeverity, setSysSeverity] = useState("warning");
   const [sysTitle, setSysTitle] = useState(SYSTEM_TEMPLATES[0].title);
   const [sysMsg, setSysMsg] = useState(SYSTEM_TEMPLATES[0].message);
+  const [auditQuery, setAuditQuery] = useState("");
+  const [testing, setTesting] = useState({});
+  const [openAgent, setOpenAgent] = useState(selectedAgentId || aiAgents[0]?.id);
+  const [expandedAudit, setExpandedAudit] = useState(false);
+
+  const isOwner = ["owner", "edura_admin"].includes(user.role);
+
+  const filteredAudit = useMemo(() => {
+    const q = auditQuery.trim().toLowerCase();
+    return auditLog.filter((a) => (q ? `${a.action} ${a.detail} ${a.actor}`.toLowerCase().includes(q) : true));
+  }, [auditLog, auditQuery]);
 
   const saveSettings = (e) => {
     e.preventDefault();
-    setSchool((s) => ({ ...s, name, entryCutoff: cutoff }));
-    addAudit("Admin Sekolah", "Ubah Pengaturan", `Sekolah: ${name}, Jam masuk: ${cutoff}`);
-    toast("Pengaturan sekolah disimpan.");
+    if (name.trim().length < 3) return toast("Nama sekolah terlalu pendek.", "warn");
+    if (!/^\d{2}[.:]\d{2}$/.test(cutoff.trim())) return toast("Format jam masuk harus HH.MM (contoh 06.30).", "warn");
+    saveSchool({ name: name.trim(), entryCutoff: cutoff.trim() });
+    toast("Pengaturan sekolah disimpan.", "ok");
   };
 
   const applyTemplate = (tpl) => {
@@ -48,198 +77,400 @@ export default function PengaturanPage({ navigate }) {
 
   const sendSystemPopup = (e) => {
     e.preventDefault();
-    triggerSystemAlert({ severity: sysSeverity, title: sysTitle, message: sysMsg });
+    if (sysTitle.trim().length < 4 || sysMsg.trim().length < 8) {
+      toast("Judul dan isi pop-up perlu diisi lebih lengkap.", "warn");
+      return;
+    }
+    triggerSystemAlert({ severity: sysSeverity, title: sysTitle.trim(), message: sysMsg.trim() });
   };
+
+  const runTest = async (agent) => {
+    setTesting((prev) => ({ ...prev, [agent.id]: true }));
+    const res = await testAgent(agent.id);
+    setTesting((prev) => ({ ...prev, [agent.id]: false }));
+    toast(
+      res.ok ? `${agent.name} tersambung (${res.latencyMs} ms)${res.detail ? ` · ${res.detail}` : ""}` : `${agent.name}: ${res.detail}`,
+      res.ok ? "ok" : "danger"
+    );
+  };
+
+  const agentForm = aiAgents.find((a) => a.id === openAgent) || aiAgents[0];
 
   return (
     <AppShell route="/pengaturan" navigate={navigate} title={t("settingsTitle")} subtitle={t("settingsSub")}>
-      {/* Owner / Wakil EDURA System Broadcast Pop-up Studio */}
-      <section className="glass-card p-5 space-y-4 border border-amber-400/25">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-amber-300">
-              KHUSUS OWNER / WAKIL EDURA · LIVE POP-UP
-            </span>
-            <h3 className="text-[17px] font-extrabold">Broadcast Notifikasi Sistem ke Semua Layar</h3>
-            <p className="text-[12px] text-[var(--text-muted)]">
-              Langsung muncul sebagai Pop-up besar di semua tab &amp; TV Sekolah saat ada kendala sistem atau pembaruan.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {SYSTEM_TEMPLATES.map((tpl) => (
-              <button
-                key={tpl.id}
-                type="button"
-                onClick={() => applyTemplate(tpl)}
-                className="glass-tile px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer"
-              >
-                Template: {tpl.id.toUpperCase()}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <form onSubmit={sendSystemPopup} className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-3">
-            <GlassSelect
-              value={sysSeverity}
-              onChange={setSysSeverity}
-              className="w-full"
-              options={[
-                { value: "warning", label: "Kendala (Kuning)" },
-                { value: "info", label: "Pembaruan (Hijau)" },
-                { value: "danger", label: "Darurat (Merah)" },
-              ]}
-            />
-          </div>
-          <div className="md:col-span-9">
-            <input
-              type="text"
-              required
-              value={sysTitle}
-              onChange={(e) => setSysTitle(e.target.value)}
-              placeholder="Judul pengumuman sistem..."
-              className="w-full glass-input rounded-2xl px-4 py-2.5 text-[13px] font-bold"
-            />
-          </div>
-          <div className="md:col-span-9">
-            <textarea
-              rows={2}
-              required
-              value={sysMsg}
-              onChange={(e) => setSysMsg(e.target.value)}
-              className="w-full glass-input rounded-2xl p-3 text-[12.5px]"
-            />
-          </div>
-          <div className="md:col-span-3 flex items-stretch">
-            <button
-              type="submit"
-              className="w-full bg-[var(--accent)] text-[var(--accent-ink)] rounded-2xl font-extrabold text-[13px] py-3 cursor-pointer"
-            >
-              Tampilkan Pop-up Live
-            </button>
-          </div>
-        </form>
-      </section>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Theme, Language & OpenAI-Compatible AI Config */}
-        <section className="lg:col-span-6 glass-card p-5 space-y-4">
-          <h3 className="text-[16px] font-extrabold">Tema Warna, Bahasa &amp; Model AI</h3>
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-[11px] font-bold text-[var(--text-muted)] mb-1">Tema Tampilan</label>
-              <GlassSelect
-                value={theme}
-                onChange={setTheme}
-                className="w-full"
-                options={THEMES.map((x) => ({ value: x.id, label: x.label }))}
-              />
+      {isOwner && (
+        <section className="glass-card p-5 space-y-4" style={{ borderColor: "var(--accent-line)" }}>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <span className="t-200 font-extrabold uppercase tracking-wide fg-warn">Khusus owner / wakil EDURA</span>
+              <h2 className="t-500 font-extrabold">Broadcast pop-up ke semua layar</h2>
+              <p className="t-300 text-[var(--text-muted)] max-w-[60ch]">
+                Langsung muncul sebagai pop-up di semua tab dan TV sekolah saat ada kendala sistem atau pembaruan.
+              </p>
             </div>
-            <div>
-              <label className="block text-[11px] font-bold text-[var(--text-muted)] mb-1">Bahasa / Language</label>
+            <div className="flex flex-wrap gap-1.5">
+              {SYSTEM_TEMPLATES.map((tpl) => (
+                <button key={tpl.id} type="button" onClick={() => applyTemplate(tpl)} className="btn btn-ghost btn-sm">
+                  Template {tpl.id}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <form onSubmit={sendSystemPopup} className="grid grid-cols-1 md:grid-cols-12 gap-3">
+            <div className="md:col-span-3">
               <GlassSelect
-                value={lang}
-                onChange={setLang}
+                value={sysSeverity}
+                onChange={setSysSeverity}
                 className="w-full"
+                ariaLabel="Tingkat keparahan"
                 options={[
-                  { value: "id", label: "Indonesia (ID)" },
-                  { value: "en", label: "English (EN)" },
+                  { value: "warning", label: "Kendala (kuning)" },
+                  { value: "info", label: "Pembaruan (hijau)" },
+                  { value: "danger", label: "Darurat (merah)" },
                 ]}
               />
             </div>
-          </div>
-
-          <div className="glass-tile p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <div className="text-[13px] font-extrabold">Mode Pemeliharaan</div>
-                <div className="text-[10.5px] text-[var(--text-muted)]">Semua akses sekolah berhenti; Owner dan EDURA Admin tetap masuk.</div>
-              </div>
-              <button type="button" onClick={() => setMaintenance(!maintenance)} className={`px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer ${maintenance ? "bg-amber-500/20 text-amber-300" : "glass-tile"}`}>
-                {maintenance ? "Aktif" : "Nonaktif"}
-              </button>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <div className="text-[13px] font-extrabold">AI Model Pool &amp; Kuota Bersama</div>
-              </div>
-              <span className="bg-emerald-500/20 text-emerald-300 text-[10px] font-bold px-2 py-1 rounded-full">LIVE ROUTER</span>
-            </div>
-            <div className="space-y-2">
-              {aiPool.map((model) => {
-                const pct = Math.min(100, Math.round((model.used / Math.max(1, model.quota)) * 100));
-                return (
-                  <div key={model.id} className="bg-black/15 border border-white/10 rounded-2xl p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-[12px] font-bold truncate">{model.label} · {model.model}</div>
-                        <div className="text-[10px] text-[var(--text-muted)]">{model.provider} · {model.latencyMs || "—"}ms · {model.status}</div>
-                      </div>
-                      <button type="button" onClick={() => setAiPool((prev) => prev.map((x) => x.id === model.id ? { ...x, enabled: !x.enabled } : x))} className={`px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer ${model.enabled ? "bg-emerald-500/20 text-emerald-300" : "glass-tile"}`}>
-                        {model.enabled ? "Aktif" : "Standby"}
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <input type="text" value={model.baseUrl} onChange={(e) => setAiPool((prev) => prev.map((x) => x.id === model.id ? { ...x, baseUrl: e.target.value } : x))} placeholder="Base URL" className="glass-input rounded-xl px-2.5 py-2 text-[10.5px] font-mono" />
-                      <input type="text" value={model.model} onChange={(e) => setAiPool((prev) => prev.map((x) => x.id === model.id ? { ...x, model: e.target.value } : x))} placeholder="Model" className="glass-input rounded-xl px-2.5 py-2 text-[10.5px] font-mono" />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <input type="password" value={model.token} onChange={(e) => setAiPool((prev) => prev.map((x) => x.id === model.id ? { ...x, token: e.target.value } : x))} placeholder="Isi token provider" className="glass-input rounded-xl px-2.5 py-2 text-[10.5px]" />
-                      <div className="glass-input rounded-xl px-2.5 py-2 text-[10.5px] flex items-center justify-between gap-2"><span>Kuota</span><strong>{model.used.toLocaleString()} / {model.quota.toLocaleString()}</strong></div>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-white/10 overflow-hidden"><div className="h-full rounded-full bg-emerald-400" style={{ width: `${pct}%` }} /></div>
-                  </div>
-                );
-              })}
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <input type="text" value={aiConfig.baseUrl} onChange={(e) => setAiConfig({ ...aiConfig, baseUrl: e.target.value })} placeholder="Default fallback base URL" className="glass-input rounded-2xl px-3.5 py-2 text-[11px] font-mono" />
-              <input type="password" value={aiConfig.apiKey} onChange={(e) => setAiConfig({ ...aiConfig, apiKey: e.target.value })} placeholder="Default fallback token" className="glass-input rounded-2xl px-3.5 py-2 text-[11px]" />
-            </div>
-          </div>
-
-          <form onSubmit={saveSettings} className="space-y-2.5">
-            <div className="text-[13px] font-extrabold">Identitas Sekolah &amp; Jam Masuk</div>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full glass-input rounded-2xl px-3.5 py-2.5 text-[13px] font-semibold"
-            />
-            <div className="flex gap-2">
+            <div className="md:col-span-9">
               <input
                 type="text"
-                value={cutoff}
-                onChange={(e) => setCutoff(e.target.value)}
-                className="w-32 glass-input rounded-2xl px-3.5 py-2.5 text-[13px] font-bold tabular-nums"
+                value={sysTitle}
+                onChange={(e) => setSysTitle(e.target.value)}
+                placeholder="Judul pengumuman sistem…"
+                aria-label="Judul pengumuman sistem"
+                className="w-full glass-input rounded-2xl px-4 py-2.5 t-400 font-bold"
               />
-              <button type="submit" className="flex-1 bg-[var(--accent)] text-[var(--accent-ink)] rounded-full py-2.5 text-[12.5px] font-extrabold cursor-pointer">
-                Simpan Sekolah
+            </div>
+            <div className="md:col-span-9">
+              <textarea
+                rows={2}
+                value={sysMsg}
+                onChange={(e) => setSysMsg(e.target.value)}
+                aria-label="Isi pengumuman sistem"
+                className="w-full glass-input rounded-2xl p-3 t-300"
+              />
+            </div>
+            <div className="md:col-span-3 flex">
+              <button type="submit" className="btn btn-primary w-full">
+                <Icon name="send" size={14} /> Tampilkan pop-up
               </button>
             </div>
           </form>
         </section>
+      )}
 
-        {/* Audit Log */}
-        <section className="lg:col-span-6 glass-card p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-[16px] font-extrabold">Audit Log Perubahan</h3>
-            </div>
-            <span className="glass-tile px-3 py-1 rounded-full text-[10.5px] font-bold">BACKUP HARIAN ON</span>
-          </div>
-          <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
-            {auditLog.map((item) => (
-              <div key={item.id} className="glass-tile p-3.5 space-y-0.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12.5px] font-bold">{item.action}</span>
-                  <span className="text-[11px] text-[var(--text-muted)]">{item.time}</span>
-                </div>
-                <div className="text-[12px] text-[var(--text-muted)]">{item.detail}</div>
-                <div className="text-[10.5px] opacity-75">Oleh: {item.actor}</div>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <section className="lg:col-span-7 space-y-4">
+          {/* Appearance + system */}
+          <div className="glass-card p-5 space-y-4">
+            <h2 className="t-500 font-extrabold">Tampilan &amp; sistem</h2>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="t-200 font-bold text-[var(--text-muted)] block mb-1.5" htmlFor="theme-select">
+                  Tema tampilan
+                </label>
+                <GlassSelect id="theme-select" value={theme} onChange={setTheme} className="w-full" ariaLabel="Tema" options={THEMES.map((x) => ({ value: x.id, label: x.label }))} />
               </div>
-            ))}
+              <div>
+                <label className="t-200 font-bold text-[var(--text-muted)] block mb-1.5" htmlFor="lang-select">
+                  Bahasa
+                </label>
+                <GlassSelect
+                  id="lang-select"
+                  value={lang}
+                  onChange={setLang}
+                  className="w-full"
+                  ariaLabel="Bahasa"
+                  options={[
+                    { value: "id", label: "Indonesia (ID)" },
+                    { value: "en", label: "English (EN)" },
+                  ]}
+                />
+              </div>
+            </div>
+
+            <div className="glass-tile p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="t-400 font-extrabold">Mode pemeliharaan</div>
+                <p className="t-200 text-[var(--text-muted)] max-w-[46ch]">
+                  Semua akses sekolah berhenti; Owner dan EDURA Admin tetap masuk. Disimpan ke server.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMaintenance(!maintenance)}
+                disabled={!isOwner}
+                aria-pressed={maintenance}
+                className={`btn btn-sm ${maintenance ? "btn-danger" : "btn-ghost"}`}
+              >
+                {maintenance ? "Aktif" : "Nonaktif"}
+              </button>
+            </div>
+
+            <div className="glass-tile p-4 grid grid-cols-2 sm:grid-cols-4 gap-2 t-200">
+              <div>
+                <span className="text-[var(--text-muted)] block">Sumber data</span>
+                <strong className="capitalize">{dataSource}</strong>
+              </div>
+              <div>
+                <span className="text-[var(--text-muted)] block">Koneksi</span>
+                <strong className={offline ? "fg-warn" : "fg-ok"}>{offline ? "lokal" : "server"}</strong>
+              </div>
+              <div>
+                <span className="text-[var(--text-muted)] block">Antrean</span>
+                <strong className="num">{syncPending}</strong>
+              </div>
+              <div>
+                <span className="text-[var(--text-muted)] block">Sinkron terakhir</span>
+                <strong className="num">{lastSync ? new Date(lastSync).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : "—"}</strong>
+              </div>
+            </div>
+            <button type="button" onClick={() => refresh()} className="btn btn-ghost btn-sm">
+              <Icon name="refresh" size={14} /> Sinkron ulang sekarang
+            </button>
+          </div>
+
+          {/* School identity */}
+          <form onSubmit={saveSettings} className="glass-card p-5 space-y-3">
+            <h2 className="t-500 font-extrabold">Identitas sekolah &amp; jam masuk</h2>
+            <div>
+              <label htmlFor="school-name" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
+                Nama sekolah
+              </label>
+              <input id="school-name" type="text" value={name} onChange={(e) => setName(e.target.value)} className="w-full glass-input rounded-2xl px-4 py-2.5 t-400 font-semibold" />
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <div>
+                <label htmlFor="school-cutoff" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
+                  Batas jam masuk
+                </label>
+                <input id="school-cutoff" type="text" value={cutoff} onChange={(e) => setCutoff(e.target.value)} inputMode="decimal" className="w-28 glass-input rounded-2xl px-4 py-2.5 t-400 num font-bold" />
+              </div>
+              <button type="submit" className="btn btn-primary flex-1">
+                Simpan sekolah
+              </button>
+            </div>
+          </form>
+
+          {/* AI agents */}
+          <div className="glass-card p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="t-500 font-extrabold">Agen AI</h2>
+                <p className="t-300 text-[var(--text-muted)] max-w-[60ch]">
+                  Pilih agen untuk chat, atur model &amp; token, lalu uji koneksinya. Kunci yang tersimpan di server dipakai otomatis tanpa dikirim ke browser.
+                </p>
+              </div>
+              <button type="button" onClick={addAgent} className="btn btn-primary btn-sm shrink-0">
+                <Icon name="plus" size={14} /> Agen baru
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {aiAgents.map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  onClick={() => setOpenAgent(a.id)}
+                  aria-pressed={openAgent === a.id}
+                  className={`px-3 py-2 rounded-full t-200 font-bold cursor-pointer flex items-center gap-1.5 ${
+                    openAgent === a.id ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "glass-tile"
+                  }`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${a.enabled ? "bg-[var(--ok)]" : "bg-[var(--text-faint)]"}`} aria-hidden="true" />
+                  {a.name}
+                </button>
+              ))}
+            </div>
+
+            {serverAgents?.hasServerKey && (
+              <p className="badge badge-ok">
+                <Icon name="check" size={12} /> Kunci provider terdeteksi di server: {serverAgents.configured?.join(", ")}
+              </p>
+            )}
+
+            {agentForm && (
+              <div className="glass-tile p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="badge badge-muted mono">{agentForm.id}</span>
+                    {selectedAgentId === agentForm.id && <span className="badge badge-accent">Agen aktif di chat</span>}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedAgentId(agentForm.id)}
+                      className="btn btn-ghost btn-sm"
+                      disabled={selectedAgentId === agentForm.id}
+                    >
+                      Jadikan agen chat
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => runTest(agentForm)}
+                      disabled={testing[agentForm.id]}
+                      className="btn btn-primary btn-sm"
+                    >
+                      <Icon name={testing[agentForm.id] ? "loader" : "wifi"} size={13} className={testing[agentForm.id] ? "animate-spin" : ""} />
+                      {testing[agentForm.id] ? "Menguji…" : "Uji koneksi"}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label htmlFor={`name-${agentForm.id}`} className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
+                      Nama agen
+                    </label>
+                    <input id={`name-${agentForm.id}`} type="text" value={agentForm.name} onChange={(e) => updateAgent(agentForm.id, { name: e.target.value })} className="w-full glass-input rounded-xl px-3.5 py-2.5 t-300" />
+                  </div>
+                  <div>
+                    <label htmlFor={`tag-${agentForm.id}`} className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
+                      Peran singkat
+                    </label>
+                    <input id={`tag-${agentForm.id}`} type="text" value={agentForm.tag || ""} onChange={(e) => updateAgent(agentForm.id, { tag: e.target.value })} className="w-full glass-input rounded-xl px-3.5 py-2.5 t-300" />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label htmlFor={`base-${agentForm.id}`} className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
+                      Base URL
+                    </label>
+                    <input id={`base-${agentForm.id}`} type="url" value={agentForm.baseUrl} onChange={(e) => updateAgent(agentForm.id, { baseUrl: e.target.value })} placeholder="https://api.openai.com/v1" className="w-full glass-input rounded-xl px-3.5 py-2.5 t-200 mono" />
+                  </div>
+                  <div>
+                    <label htmlFor={`model-${agentForm.id}`} className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
+                      Model
+                    </label>
+                    <input id={`model-${agentForm.id}`} type="text" value={agentForm.model} onChange={(e) => updateAgent(agentForm.id, { model: e.target.value })} className="w-full glass-input rounded-xl px-3.5 py-2.5 t-200 mono" />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label htmlFor={`token-${agentForm.id}`} className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
+                      Token provider (opsional di browser)
+                    </label>
+                    <input id={`token-${agentForm.id}`} type="password" value={agentForm.token || ""} onChange={(e) => updateAgent(agentForm.id, { token: e.target.value })} placeholder="sk-… atau kosongkan bila ada di server" className="w-full glass-input rounded-xl px-3.5 py-2.5 t-200 mono" />
+                  </div>
+                  <div>
+                    <label htmlFor={`proto-${agentForm.id}`} className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
+                      Protokol
+                    </label>
+                    <GlassSelect id={`proto-${agentForm.id}`} value={agentForm.protocol || "openai"} onChange={(v) => updateAgent(agentForm.id, { protocol: v })} className="w-full" ariaLabel="Protokol" options={PROTOCOLS} />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor={`persona-${agentForm.id}`} className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
+                    Persona / instruksi sistem
+                  </label>
+                  <textarea id={`persona-${agentForm.id}`} rows={3} value={agentForm.persona} onChange={(e) => updateAgent(agentForm.id, { persona: e.target.value })} className="w-full glass-input rounded-2xl p-3 t-300" />
+                </div>
+
+                <div className="flex flex-wrap items-end gap-2.5">
+                  <div className="w-24">
+                    <label htmlFor={`temp-${agentForm.id}`} className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
+                      Suhu
+                    </label>
+                    <input id={`temp-${agentForm.id}`} type="number" step="0.1" min="0" max="1" value={agentForm.temperature ?? 0.3} onChange={(e) => updateAgent(agentForm.id, { temperature: Number(e.target.value) })} className="w-full glass-input rounded-xl px-3 py-2.5 t-300 num" />
+                  </div>
+                  <div className="w-24">
+                    <label htmlFor={`prio-${agentForm.id}`} className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
+                      Prioritas
+                    </label>
+                    <input id={`prio-${agentForm.id}`} type="number" min="1" max="99" value={agentForm.priority ?? 1} onChange={(e) => updateAgent(agentForm.id, { priority: Number(e.target.value) })} className="w-full glass-input rounded-xl px-3 py-2.5 t-300 num" />
+                  </div>
+                  <label className="glass-tile px-3 py-3 rounded-xl t-200 font-bold flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={Boolean(agentForm.enabled)} onChange={(e) => updateAgent(agentForm.id, { enabled: e.target.checked })} className="w-4 h-4 accent-[var(--accent)]" />
+                    Agen aktif
+                  </label>
+                  <label className="glass-tile px-3 py-3 rounded-xl t-200 font-bold flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={Boolean(agentForm.supportsVision)} onChange={(e) => updateAgent(agentForm.id, { supportsVision: e.target.checked })} className="w-4 h-4 accent-[var(--accent)]" />
+                    Bisa baca foto
+                  </label>
+                  {aiAgents.length > 1 && (
+                    <button type="button" onClick={() => removeAgent(agentForm.id)} className="btn btn-danger btn-sm ml-auto">
+                      <Icon name="trash" size={13} /> Hapus agen
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 t-200 text-[var(--text-muted)]">
+                  <span className={`badge ${agentForm.status === "siap" ? "badge-ok" : agentForm.status?.startsWith("gagal") ? "badge-danger" : "badge-muted"}`}>
+                    status: {agentForm.status || "belum diuji"}
+                  </span>
+                  {agentForm.latencyMs > 0 && <span className="num">{agentForm.latencyMs} ms</span>}
+                  <span className="num">{Math.round(agentForm.used || 0).toLocaleString("id-ID")} token terpakai</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section className="lg:col-span-5 space-y-4">
+          <div className="glass-card p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="t-500 font-extrabold">Akses AI peran kamu</h2>
+              <span className="badge badge-accent">{aiAccess.label}</span>
+            </div>
+            <p className="t-300 text-[var(--text-muted)]">{aiAccess.scope}</p>
+            <div className="grid grid-cols-2 gap-2 t-200">
+              <div className="glass-tile p-3">
+                <span className="text-[var(--text-muted)] block">Baca</span>
+                <strong>{aiAccess.read ? "Ya" : "Tidak"}</strong>
+              </div>
+              <div className="glass-tile p-3">
+                <span className="text-[var(--text-muted)] block">Tulis</span>
+                <strong>{aiAccess.write ? "Ya" : "Tidak"}</strong>
+              </div>
+            </div>
+            <div className="glass-tile p-3 space-y-1.5">
+              <span className="t-200 font-bold text-[var(--text-muted)] block">Fallback provider langsung</span>
+              <div className="grid grid-cols-2 gap-2">
+                <input type="url" value={aiConfig.baseUrl} onChange={(e) => setAiConfig({ ...aiConfig, baseUrl: e.target.value })} placeholder="Base URL" aria-label="Base URL fallback" className="glass-input rounded-xl px-3 py-2 t-200 mono" />
+                <input type="password" value={aiConfig.apiKey} onChange={(e) => setAiConfig({ ...aiConfig, apiKey: e.target.value })} placeholder="Token fallback" aria-label="Token fallback" className="glass-input rounded-xl px-3 py-2 t-200 mono" />
+              </div>
+              <p className="t-200 text-[var(--text-muted)]">Dipakai bila server tidak punya kunci provider dan agen belum punya token sendiri.</p>
+            </div>
+          </div>
+
+          <div className="glass-card p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="t-500 font-extrabold">Audit log perubahan</h2>
+              <input
+                type="search"
+                value={auditQuery}
+                onChange={(e) => setAuditQuery(e.target.value)}
+                placeholder="Cari aktivitas…"
+                aria-label="Cari audit log"
+                className="glass-input rounded-full px-3.5 py-2 t-200 w-40"
+              />
+            </div>
+            {filteredAudit.length === 0 ? (
+              <p className="glass-tile p-5 text-center t-300 text-[var(--text-muted)]">Tidak ada catatan audit.</p>
+            ) : (
+              <>
+                <ul className="space-y-2 max-h-[440px] overflow-y-auto pr-1 scroll-thin">
+                  {(expandedAudit ? filteredAudit : filteredAudit.slice(0, 8)).map((item) => (
+                    <li key={item.id} className="glass-tile p-3.5 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="t-300 font-bold">{item.action}</span>
+                        <span className="t-200 num text-[var(--text-muted)] shrink-0">{item.time}</span>
+                      </div>
+                      <p className="t-200 text-[var(--text-muted)] break-words">{item.detail}</p>
+                      <p className="t-100 text-[var(--text-faint)]">Oleh: {item.actor}</p>
+                    </li>
+                  ))}
+                </ul>
+                {filteredAudit.length > 8 && (
+                  <button type="button" onClick={() => setExpandedAudit((v) => !v)} className="btn btn-ghost btn-sm w-full">
+                    {expandedAudit ? "Tampilkan lebih sedikit" : `Lihat semua ${filteredAudit.length} catatan`}
+                  </button>
+                )}
+              </>
+            )}
           </div>
         </section>
       </div>

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { EduraProvider } from "./store/eduraStore";
+import { NAVIGATE_EVENT } from "./lib/router";
 import LoginPage from "./pages/LoginPage";
 import ScanPage from "./pages/ScanPage";
 import AdminDashboardPage from "./pages/AdminDashboardPage";
@@ -34,11 +35,16 @@ function RouterView() {
   }, []);
 
   const navigate = (to) => {
-    const [rawPath, search] = to.split("?");
+    const [rawPath, search] = String(to).split("?");
     const clean = normalizePath(rawPath);
     const full = search ? `${clean}?${search}` : clean;
-    window.history.pushState({}, "", full);
+    if (window.location.pathname !== clean || window.location.search !== (search ? `?${search}` : "")) {
+      window.history.pushState({}, "", full);
+    }
     setRoute(clean);
+    try {
+      window.dispatchEvent(new CustomEvent(NAVIGATE_EVENT, { detail: full }));
+    } catch {}
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 

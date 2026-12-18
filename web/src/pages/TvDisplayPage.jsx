@@ -1,19 +1,21 @@
-import React, { useEffect, useState } from "react";
-import { AttendancePieChart, PastelPillBarChart } from "../components/AnalyticsCharts";
+import React, { useEffect, useMemo, useState } from "react";
+import { BarChart, DonutChart } from "../components/AnalyticsCharts";
 import { StudentPortrait } from "../components/StudentPortrait";
 import SystemBroadcastModal from "../components/SystemBroadcastModal";
 import GlassSelect from "../components/GlassSelect";
-import { useEdura } from "../store/eduraStore";
+import Icon from "../components/Icon";
+import { SkeletonChart } from "../components/Skeleton";
+import { isoDate, useEdura } from "../store/eduraStore";
+import { attendanceStats, donutSlices, gradeBars, schoolScoreAverage, teacherRatings, topStudents } from "../lib/stats";
 
 export default function TvDisplayPage({ navigate }) {
-  const { school, students, classes, attendance, tasks, tvAccounts, lang, setLang, infoPosts, leaveLetters, createTask, saveAssessment, addTeacher, toast } = useEdura();
-  const [search, setSearch] = useState("");
-  const [taskForm, setTaskForm] = useState({ classId: "6A", subject: "Matematika", title: "", dueDate: "Besok, 06.30 WIB" });
-  const [showTaskForm, setShowTaskForm] = useState(false);
-  const [activeTvId, setActiveTvId] = useState(tvAccounts[0]?.id || "tv-1");
-  const [unlocked, setUnlocked] = useState(true);
-  const [tokenInput, setTokenInput] = useState(tvAccounts[0]?.token || "");
+  const { school, students, classes, history, tasks, tvAccounts, lang, setLang, infoPosts, leaveLetters, hydrating, user } = useEdura();
+  const [activeTvId, setActiveTvId] = useState(tvAccounts[0]?.id || "");
+  const [tokenInput, setTokenInput] = useState("");
+  const [unlocked, setUnlocked] = useState(false);
+  const [gateError, setGateError] = useState("");
   const [clock, setClock] = useState(() => new Date());
+  const [search, setSearch] = useState("");
 
   useEffect(() => {
     const id = setInterval(() => setClock(new Date()), 1000);
@@ -21,27 +23,28 @@ export default function TvDisplayPage({ navigate }) {
   }, []);
 
   const currentTv = tvAccounts.find((x) => x.id === activeTvId) || tvAccounts[0];
-  const activeStudents = students.filter((s) => s.status === "aktif");
-  const hadir = attendance.filter((a) => a.status === "hadir").length;
-  const terlambat = attendance.filter((a) => a.status === "terlambat").length;
-  const izinSakit = attendance.filter((a) => a.status === "izin" || a.status === "sakit" || a.status === "alpa").length;
-  const belum = Math.max(0, activeStudents.length - attendance.length);
+  const today = history.filter((a) => a.date === isoDate());
+  const stats = attendanceStats(today, students);
+  const slices = donutSlices(stats);
+  const bars = gradeBars(students, history);
+  const top = topStudents(students, 5);
+  const ratings = teacherRatings(classes.map((c) => ({ id: c.id, name: c.wali, role: c.name })), []);
+  const schoolAvg = schoolScoreAverage(students);
 
-  const pieSlices = [
-    { label: "Hadir", value: hadir, color: "#86EFAC" },
-    { label: "Terlambat", value: terlambat, color: "#FDE68A" },
-    { label: "Izin/Sakit", value: izinSakit, color: "#BFDBFE" },
-    { label: "Belum", value: belum, color: "#FBCFE8" },
-  ];
+  const todayTasks = useMemo(() => tasks.slice(0, 3), [tasks]);
 
-  const gradeBars = [1, 2, 3, 4, 5, 6].map((g) => {
-    const gs = activeStudents.filter((s) => s.classId.startsWith(String(g)));
-    const ga = gs.filter((s) => attendance.some((a) => a.studentId === s.id));
-    return { label: `Kls ${g}`, pct: gs.length ? Math.max(25, Math.round((ga.length / gs.length) * 100)) : 90 };
-  });
-
-  const topStudents = [...activeStudents].sort((a, b) => (b.scoreAvg || 0) - (a.scoreAvg || 0)).slice(0, 5);
-  const topTeachers = [...classes].sort((a, b) => b.rating - a.rating).slice(0, 5);
+  const unlock = (e) => {
+    e.preventDefault();
+    const clean = tokenInput.trim().toUpperCase();
+    const match = tvAccounts.find((a) => a.token.toUpperCase() === clean && a.active);
+    if (!match) {
+      setGateError("Token tidak dikenali atau akun TV nonaktif.");
+      return;
+    }
+    setActiveTvId(match.id);
+    setUnlocked(true);
+    setGateError("");
+  };
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
@@ -50,251 +53,317 @@ export default function TvDisplayPage({ navigate }) {
 
   return (
     <div className="min-h-dvh ambient-canvas text-[var(--text-main)] p-4 sm:p-6 relative">
-      {/* Static non-moving AWA watermark */}
-      <div aria-hidden="true" className="fixed inset-0 pointer-events-none flex items-center justify-center z-0">
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 pointer-events-none flex items-center justify-center z-0 select-none"
+      >
         <img src="/assets/awa-logo.svg" alt="" className="w-[460px] opacity-[0.03] grayscale" />
       </div>
 
       <div className="relative z-10 max-w-[1440px] mx-auto space-y-4">
-        {/* Widescreen TV Top Bar */}
-        <header className="glass-card px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <img src="/assets/sdn-cb-logo.svg" alt={school.name} className="w-12 h-12" />
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="bg-emerald-500/20 text-emerald-300 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase">
-                  TV BANTUAN KERAJAAN · LIVE
+        <header className="glass-card px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <img src="/assets/sdn-cb-logo.svg" alt="" className="w-12 h-12 shrink-0" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="badge badge-ok">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--ok)] live-dot" aria-hidden="true" /> TV sekolah · live
                 </span>
-                <span className="text-[11px] font-mono text-[var(--text-muted)]">{currentTv?.username}</span>
+                {currentTv && <span className="mono t-200 text-[var(--text-muted)]">{currentTv.username}</span>}
               </div>
-              <h1 className="text-[20px] sm:text-[24px] font-extrabold tracking-tight">{school.name}</h1>
+              <h1 className="t-600 font-extrabold tracking-tight truncate">{school.name}</h1>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <GlassSelect
               value={activeTvId}
               onChange={(v) => setActiveTvId(v)}
               className="w-56"
+              ariaLabel="Pilih layar TV"
               options={tvAccounts.map((a) => ({ value: a.id, label: `${a.label} (${a.token})` }))}
             />
             <div className="luminous-hero px-4 py-2 rounded-2xl text-right">
-              <div className="text-[20px] font-extrabold tabular-nums leading-none">
-                {clock.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+              <div className="num t-500 font-extrabold leading-none">
+                {clock.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Jakarta" })}
               </div>
-              <div className="text-[10px] font-bold uppercase opacity-75">Batas Masuk {school.entryCutoff}</div>
+              <div className="t-100 font-bold uppercase opacity-75">Batas masuk {school.entryCutoff}</div>
             </div>
-            <button type="button" onClick={toggleFullscreen} className="glass-tile px-3.5 py-2.5 rounded-full text-[12px] font-bold cursor-pointer">
-              Fullscreen
+            <button type="button" onClick={toggleFullscreen} className="btn btn-ghost btn-sm">
+              <Icon name="tv" size={14} /> Fullscreen
             </button>
-            <button type="button" onClick={() => setLang(lang === "id" ? "en" : "id")} className="glass-tile px-3 py-2.5 rounded-full text-[12px] font-bold cursor-pointer">
+            <button type="button" onClick={() => setLang(lang === "id" ? "en" : "id")} className="btn btn-ghost btn-sm">
               {lang.toUpperCase()}
             </button>
-            <button type="button" onClick={() => navigate("/integrasi")} className="glass-tile px-3.5 py-2.5 rounded-full text-[12px] font-bold cursor-pointer">
-              Akun TV (Bot)
+            <button type="button" onClick={() => navigate("/integrasi")} className="btn btn-ghost btn-sm">
+              Akun TV
             </button>
-            <button type="button" onClick={() => navigate("/dashboard/admin")} className="bg-[var(--accent)] text-[var(--accent-ink)] px-4 py-2.5 rounded-full text-[12px] font-extrabold cursor-pointer">
+            <button type="button" onClick={() => navigate("/dashboard/admin")} className="btn btn-primary btn-sm">
               Dashboard
             </button>
           </div>
         </header>
 
         {!unlocked ? (
-          <div className="glass-card p-8 max-w-md mx-auto text-center space-y-4">
-            <h2 className="text-[18px] font-extrabold">Login Layar TV Sekolah</h2>
-            <p className="text-[12.5px] text-[var(--text-muted)]">Masukkan token akun TV yang dibuat lewat Bot Telegram {school.botUsername}</p>
-            <input
-              type="text"
-              value={tokenInput}
-              onChange={(e) => setTokenInput(e.target.value)}
-              className="w-full glass-input rounded-2xl px-4 py-3 text-center font-mono font-bold"
-            />
-            <button type="button" onClick={() => setUnlocked(true)} className="w-full bg-[var(--accent)] text-[var(--accent-ink)] py-3 rounded-full font-extrabold cursor-pointer">
-              Aktifkan Display TV
+          <form onSubmit={unlock} className="glass-card p-6 sm:p-8 max-w-md mx-auto text-center space-y-4">
+            <div className="mx-auto w-12 h-12 rounded-full glass-tile grid place-items-center">
+              <Icon name="tv" size={20} />
+            </div>
+            <h2 className="t-600 font-extrabold">Login layar TV sekolah</h2>
+            <p className="t-300 text-[var(--text-muted)]">
+              Masukkan token akun TV yang dibuat lewat bot Telegram {school.botUsername}. Token ada di menu Integrasi.
+            </p>
+            <div>
+              <label htmlFor="tv-token" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5 text-left">
+                Token TV
+              </label>
+              <input
+                id="tv-token"
+                type="text"
+                value={tokenInput}
+                onChange={(e) => setTokenInput(e.target.value)}
+                placeholder="TV-CB09-8812"
+                data-autofocus
+                className="w-full glass-input rounded-2xl px-4 py-3 t-400 mono text-center"
+              />
+            </div>
+            {gateError && (
+              <p role="alert" className="badge badge-danger">
+                <Icon name="alert" size={12} /> {gateError}
+              </p>
+            )}
+            <button type="submit" className="btn btn-primary w-full">
+              Aktifkan display TV
             </button>
-          </div>
+            {["owner", "edura_admin", "admin"].includes(user?.role) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setUnlocked(true);
+                  setActiveTvId(currentTv?.id || "");
+                }}
+                className="t-200 font-bold text-[var(--text-muted)] hover:text-[var(--text-main)] cursor-pointer py-3 px-2 min-h-11"
+              >
+                Masuk sebagai pengelola (lewati token)
+              </button>
+            )}
+          </form>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            {/* Col 1: Live Attendance Feed (Siapa Sudah Absen) */}
-            <section className="lg:col-span-4 glass-card p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-[16px] font-extrabold">Siapa Sudah Absen Hari Ini</h2>
-                <span className="text-[11px] font-bold text-emerald-400">{attendance.length} Tercatat</span>
-              </div>
-              <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
-                {attendance.map((att) => {
-                  const stu = students.find((s) => s.id === att.studentId);
-                  if (!stu) return null;
-                  const idx = students.findIndex((s) => s.id === stu.id);
-                  return (
-                    <div key={att.id} className="glass-tile p-2.5 flex items-center gap-3">
-                      <StudentPortrait index={idx} name={stu.name} className="w-10 h-10 shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[13px] font-bold truncate">{stu.name}</div>
-                        <div className="text-[11px] text-[var(--text-muted)]">
-                          Kelas {stu.classId} · {att.timeIn || "-"}
+          <>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <section className="lg:col-span-4 glass-card p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="t-500 font-extrabold">Sudah absen hari ini</h2>
+                  <span className="t-200 num fg-ok font-bold">{today.length} tercatat</span>
+                </div>
+                <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1 scroll-thin">
+                  {today.length === 0 ? (
+                    <p className="glass-tile p-5 text-center t-300 text-[var(--text-muted)]">Belum ada yang tercatat hari ini.</p>
+                  ) : (
+                    today.map((att) => {
+                      const stu = students.find((s) => s.id === att.studentId);
+                      if (!stu) return null;
+                      const idx = students.findIndex((s) => s.id === stu.id);
+                      return (
+                        <div key={att.id} className="glass-tile p-2.5 flex items-center gap-3">
+                          <StudentPortrait index={idx} name={stu.name} photoUrl={stu.photoUrl} className="w-10 h-10 shrink-0" />
+                          <div className="min-w-0 flex-1">
+                            <div className="t-300 font-bold truncate">{stu.name}</div>
+                            <div className="t-200 num text-[var(--text-muted)]">
+                              Kelas {stu.classId} · {att.timeIn || "-"}
+                            </div>
+                          </div>
+                          <span className={`badge shrink-0 ${att.status === "hadir" ? "badge-ok" : att.status === "terlambat" ? "badge-warn" : "badge-info"}`}>
+                            {att.status === "terlambat" ? `Telat ${att.lateMinutes}m` : att.status}
+                          </span>
                         </div>
-                      </div>
-                      <span
-                        className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full ${
-                          att.status === "hadir"
-                            ? "bg-emerald-500/20 text-emerald-300"
-                            : att.status === "terlambat"
-                            ? "bg-amber-500/20 text-amber-300"
-                            : "bg-sky-500/20 text-sky-300"
-                        }`}
-                      >
-                        {att.status === "terlambat" ? `Telat ${att.lateMinutes}m` : att.status.toUpperCase()}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* Col 2: Charts + PR + IPK / Penilaian Preview */}
-            <section className="lg:col-span-4 space-y-4">
-              <div className="glass-card p-5 space-y-3">
-                <h2 className="text-[16px] font-extrabold">Statistik Kerja &amp; Kehadiran</h2>
-                <AttendancePieChart slices={pieSlices} centerLabel="Hadir" centerValue={hadir + terlambat} />
-              </div>
-
-              <div className="glass-card p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-[15px] font-extrabold">Kehadiran Jenjang 1–6</h2>
-                  <span className="text-[10.5px] font-bold text-[var(--text-muted)]">IPK Rata² Sekolah: 3.74</span>
+                      );
+                    })
+                  )}
                 </div>
-                <PastelPillBarChart items={gradeBars} />
-              </div>
+              </section>
 
-              <div className="glass-card p-5 space-y-2">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-[15px] font-extrabold">PR &amp; Penilaian Aktif</h2>
-                  <span className="text-[10px] glass-tile px-2 py-0.5 rounded-full">Preview Penilaian</span>
+              <section className="lg:col-span-4 space-y-4">
+                <div className="glass-card p-5 space-y-3">
+                  <h2 className="t-500 font-extrabold">Komposisi kehadiran</h2>
+                  {hydrating ? (
+                    <SkeletonChart variant="donut" />
+                  ) : (
+                    <DonutChart slices={slices} centerLabel="Masuk" centerValue={stats.masuk} emptyLabel="Belum ada data hari ini" />
+                  )}
                 </div>
-                {tasks.slice(0, 3).map((tk) => (
-                  <div key={tk.id} className="glass-tile p-2.5 flex items-center justify-between text-[12px]">
-                    <div className="truncate pr-2">
-                      <strong>{tk.classId} · {tk.subject}:</strong> {tk.title}
-                    </div>
-                    <span className="text-[10.5px] text-emerald-300 font-bold shrink-0">{tk.dueDate.split(",")[0]}</span>
+
+                <div className="glass-card p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="t-500 font-extrabold">Kehadiran jenjang 1–6</h2>
+                    <span className="t-200 num text-[var(--text-muted)]">
+                      Rata-rata sekolah: {schoolAvg === null ? "belum ada" : schoolAvg}
+                    </span>
                   </div>
-                ))}
-              </div>
-            </section>
+                  {hydrating ? <SkeletonChart variant="bar" /> : <BarChart items={bars} max={100} unit="%" height={130} emptyLabel="Belum ada siswa aktif" ariaLabel="Kehadiran per jenjang" />}
+                </div>
 
-            {/* Col 3: Top Pelajar + Rating Guru */}
-            <section className="lg:col-span-4 space-y-4">
-              <div className="glass-card p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-[16px] font-extrabold">Top Pelajar &amp; Nilai Rata-rata</h2>
-                  <span className="text-[10.5px] font-bold text-amber-300">Prestasi</span>
+                <div className="glass-card p-5 space-y-2.5">
+                  <h2 className="t-500 font-extrabold">PR aktif</h2>
+                  {todayTasks.length === 0 ? (
+                    <p className="t-300 text-[var(--text-muted)]">Belum ada tugas aktif.</p>
+                  ) : (
+                    todayTasks.map((tk) => (
+                      <div key={tk.id} className="glass-tile p-2.5 flex items-center justify-between gap-2 t-300">
+                        <div className="truncate pr-2 min-w-0">
+                          <strong>
+                            {tk.classId} · {tk.subject}:
+                          </strong>{" "}
+                          {tk.title}
+                        </div>
+                        <span className="t-200 fg-ok font-bold shrink-0">{String(tk.dueDate).split(",")[0]}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </section>
+
+              <section className="lg:col-span-4 space-y-4">
+                <div className="glass-card p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="t-500 font-extrabold">Top pelajar</h2>
+                    <span className="badge badge-warn">Prestasi</span>
+                  </div>
+                  {top.length === 0 ? (
+                    <p className="t-300 text-[var(--text-muted)]">Belum ada nilai tersimpan.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {top.map((stu, rank) => {
+                        const origIdx = students.findIndex((s) => s.id === stu.id);
+                        return (
+                          <div key={stu.id} className="glass-tile p-2.5 flex items-center gap-3">
+                            <span className="w-6 h-6 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] t-200 font-extrabold grid place-items-center shrink-0">
+                              {rank + 1}
+                            </span>
+                            <StudentPortrait index={origIdx} name={stu.name} className="w-9 h-9 shrink-0" />
+                            <div className="min-w-0 flex-1">
+                              <div className="t-300 font-bold truncate">{stu.name}</div>
+                              <div className="t-200 text-[var(--text-muted)]">Kelas {stu.classId}</div>
+                            </div>
+                            <span className="num t-400 font-extrabold fg-ok">{stu.score}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="glass-card p-5 space-y-3">
+                  <h2 className="t-500 font-extrabold">Wali kelas &amp; rombel</h2>
+                  <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1 scroll-thin">
+                    {ratings.slice(0, 6).map((c) => (
+                      <div key={c.id} className="glass-tile p-2.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="t-300 font-bold truncate">{c.name}</div>
+                          <div className="t-200 text-[var(--text-muted)]">{c.role}</div>
+                        </div>
+                        <span className="badge badge-muted shrink-0 num">
+                          {students.filter((s) => s.classId === c.id && s.status === "aktif").length} siswa
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <section className="lg:col-span-5 glass-card p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="t-500 font-extrabold">Info &amp; event sekolah</h2>
+                  <button type="button" onClick={() => navigate("/info")} className="btn btn-ghost btn-sm">
+                    Semua info
+                  </button>
                 </div>
                 <div className="space-y-2">
-                  {topStudents.map((stu, rank) => {
-                    const origIdx = students.findIndex((s) => s.id === stu.id);
-                    return (
-                      <div key={stu.id} className="glass-tile p-2.5 flex items-center gap-3">
-                        <span className="w-6 h-6 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-[11px] font-extrabold flex items-center justify-center shrink-0">
-                          {rank + 1}
-                        </span>
-                        <StudentPortrait index={origIdx} name={stu.name} className="w-9 h-9 shrink-0" />
-                        <div className="min-w-0 flex-1">
-                          <div className="text-[12.5px] font-bold truncate">{stu.name}</div>
-                          <div className="text-[10.5px] text-[var(--text-muted)]">Kelas {stu.classId}</div>
+                  {infoPosts.slice(0, 3).map((p) => (
+                    <div key={p.id} className="glass-tile p-2.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="t-300 font-bold truncate">{p.title}</div>
+                        <div className="t-200 text-[var(--text-muted)]">
+                          {p.category} · {p.date}
                         </div>
-                        <span className="text-[13px] font-extrabold text-emerald-300 tabular-nums">{stu.scoreAvg}</span>
+                      </div>
+                      <span className="t-200 fg-ok font-bold shrink-0">{p.channel}</span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section className="lg:col-span-4 glass-card p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="t-500 font-extrabold">Surat izin &amp; sakit</h2>
+                  <button type="button" onClick={() => navigate("/info")} className="btn btn-ghost btn-sm">
+                    Kelola
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {leaveLetters.length === 0 && <p className="t-300 text-[var(--text-muted)]">Belum ada surat.</p>}
+                  {leaveLetters.slice(0, 3).map((lv) => {
+                    const stu = students.find((s) => s.id === lv.studentId);
+                    return (
+                      <div key={lv.id} className="glass-tile p-2.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="t-300 font-bold truncate">{stu?.name || "Siswa"}</div>
+                          <div className="t-200 text-[var(--text-muted)]">
+                            {lv.type} · {lv.date}
+                          </div>
+                        </div>
+                        <span className={`badge shrink-0 ${lv.status === "disetujui" ? "badge-ok" : "badge-warn"}`}>{lv.status}</span>
                       </div>
                     );
                   })}
                 </div>
-              </div>
+              </section>
 
-              <div className="glass-card p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-[16px] font-extrabold">Rating Guru &amp; Wali Kelas</h2>
-                  <span className="text-[10.5px] font-bold text-[var(--text-muted)]">Respon &amp; Disiplin</span>
-                </div>
-                <div className="space-y-2">
-                  {topTeachers.map((c) => (
-                    <div key={c.id} className="glass-tile p-2.5 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-[12.5px] font-bold truncate">{c.wali}</div>
-                        <div className="text-[10.5px] text-[var(--text-muted)]">{c.name}</div>
-                      </div>
-                      <span className="bg-amber-400/20 text-amber-300 text-[11.5px] font-extrabold px-2.5 py-1 rounded-full shrink-0">
-                        {c.rating.toFixed(2)}
-                      </span>
-                    </div>
+              <section className="lg:col-span-3 glass-card p-5 space-y-3">
+                <h2 className="t-500 font-extrabold">Cari &amp; aksi cepat</h2>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (search.trim()) window.open(`https://www.google.com/search?q=${encodeURIComponent(search)}`, "_blank", "noopener");
+                  }}
+                  className="flex gap-2"
+                >
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Cari di web"
+                    aria-label="Cari di web"
+                    className="flex-1 glass-input rounded-full px-3.5 py-2 t-200 min-w-0"
+                  />
+                  <button type="submit" className="btn btn-primary btn-sm">
+                    Cari
+                  </button>
+                </form>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { to: "/edura-canvas", label: "Canvas AI", icon: "sparkles" },
+                    { to: "/integrasi", label: "Bot Telegram", icon: "bot" },
+                    { to: "/kelas", label: "Kelas", icon: "book" },
+                    { to: "/penilaian", label: "Penilaian", icon: "chart" },
+                  ].map((b) => (
+                    <button key={b.to} type="button" onClick={() => navigate(b.to)} className="glass-tile p-2.5 rounded-xl t-200 font-bold cursor-pointer btn-slide flex items-center gap-1.5">
+                      <Icon name={b.icon} size={13} /> {b.label}
+                    </button>
                   ))}
                 </div>
-              </div>
-            </section>
-          </div>
+              </section>
+            </div>
+          </>
         )}
 
-          {/* Bottom band: Info Sekolah, Surat Izin, Tugas Cepat */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <section className="lg:col-span-5 glass-card p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-[16px] font-extrabold">Info &amp; Event Sekolah</h2>
-                <button type="button" onClick={() => navigate("/info")} className="glass-tile px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer btn-slide">Semua Info</button>
-              </div>
-              <div className="space-y-2">
-                {infoPosts.slice(0, 3).map((p) => (
-                  <div key={p.id} className="glass-tile p-2.5 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-[12.5px] font-bold truncate">{p.title}</div>
-                      <div className="text-[10.5px] text-[var(--text-muted)]">{p.category} · {p.date}</div>
-                    </div>
-                    <span className="text-[10px] font-bold text-emerald-300 shrink-0">{p.channel}</span>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            <section className="lg:col-span-4 glass-card p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-[16px] font-extrabold">Surat Izin &amp; Sakit</h2>
-                <button type="button" onClick={() => navigate("/info")} className="glass-tile px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer btn-slide">Kelola</button>
-              </div>
-              <div className="space-y-2">
-                {leaveLetters.slice(0, 3).map((lv) => {
-                  const stu = students.find((s) => s.id === lv.studentId);
-                  return (
-                    <div key={lv.id} className="glass-tile p-2.5 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-[12.5px] font-bold truncate">{stu?.name || "Siswa"}</div>
-                        <div className="text-[10.5px] text-[var(--text-muted)]">{lv.type} · {lv.date}</div>
-                      </div>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${lv.status === "disetujui" ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"}`}>{lv.status}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            <section className="lg:col-span-3 glass-card p-5 space-y-3">
-              <h2 className="text-[16px] font-extrabold">Cari &amp; Aksi Cepat</h2>
-              <form
-                onSubmit={(e) => { e.preventDefault(); if (search.trim()) window.open(`https://www.google.com/search?q=${encodeURIComponent(search)}`, "_blank", "noopener"); }}
-                className="flex gap-2"
-              >
-                <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari di web" className="flex-1 glass-input rounded-full px-3.5 py-2 text-[11.5px]" />
-                <button type="submit" className="px-3.5 py-2 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-[11px] font-extrabold cursor-pointer btn-slide">Cari</button>
-              </form>
-              <div className="grid grid-cols-2 gap-2">
-                <button type="button" onClick={() => navigate("/edura-canvas")} className="glass-tile p-2.5 rounded-xl text-[11.5px] font-bold cursor-pointer btn-slide">Canvas AI</button>
-                <button type="button" onClick={() => navigate("/integrasi")} className="glass-tile p-2.5 rounded-xl text-[11.5px] font-bold cursor-pointer btn-slide">Bot Telegram</button>
-                <button type="button" onClick={() => navigate("/kelas")} className="glass-tile p-2.5 rounded-xl text-[11.5px] font-bold cursor-pointer btn-slide">Kelas</button>
-                <button type="button" onClick={() => navigate("/penilaian")} className="glass-tile p-2.5 rounded-xl text-[11.5px] font-bold cursor-pointer btn-slide">Penilaian</button>
-              </div>
-            </section>
-          </div>
-
-        <footer className="flex items-center justify-center gap-2 text-[11px] text-[var(--text-muted)] pt-2">
-          <img src="/assets/awa-mark.svg" alt="" aria-hidden="true" className="w-4 h-4 shrink-0" />
-          <span>Powered by <strong className="text-[var(--text-main)]">EDURA</strong> | PT AWA Teknologi Indonesia</span>
+        <footer className="flex items-center justify-center gap-2 t-200 text-[var(--text-muted)] pt-2">
+          <img src="/assets/awa-mark.svg" alt="" aria-hidden="true" className="w-4 h-4 shrink-0 opacity-70" />
+          <span>
+            Powered by <strong className="text-[var(--text-main)]">EDURA</strong> · PT AWA Teknologi Indonesia
+          </span>
         </footer>
       </div>
       <SystemBroadcastModal />

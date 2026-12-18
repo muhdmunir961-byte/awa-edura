@@ -1,146 +1,144 @@
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ROLE_ROUTES, THEMES, useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
+import Icon from "./Icon";
 import EduraAiBubble from "./EduraAiBubble";
 import SystemBroadcastModal from "./SystemBroadcastModal";
 
-export default function AppShell({ route, navigate, title, subtitle, children }) {
-  const { school, user, theme, setTheme, lang, setLang, toastMsg, notifications, maintenance } = useEdura();
+const NAV = [
+  { path: "/dashboard/admin", key: "navAdmin", icon: "home" },
+  { path: "/dashboard/wali-kelas", key: "navWali", icon: "users" },
+  { path: "/scan", key: "navScan", icon: "scan" },
+  { path: "/siswa", key: "navSiswa", icon: "users" },
+  { path: "/kelas", key: "navKelas", icon: "book" },
+  { path: "/guru", key: "navGuru", icon: "graduation" },
+  { path: "/penilaian", key: "navNilai", icon: "chart" },
+  { path: "/info", key: "navInfo", icon: "info" },
+  { path: "/informasi", key: "navInformasi", icon: "globe" },
+  { path: "/kartu-qr", key: "navKartu", icon: "scan" },
+  { path: "/pengumuman", key: "navAcara", icon: "send" },
+  { path: "/edura-canvas", key: "navCanvas", icon: "sparkles" },
+  { path: "/tv", key: "navTv", icon: "tv" },
+  { path: "/integrasi", key: "navIntegrasi", icon: "bot" },
+  { path: "/rekap", key: "navRekap", icon: "clipboard" },
+  { path: "/notifikasi", key: "navNotif", icon: "bell" },
+  { path: "/pengaturan", key: "navSettings", icon: "settings" },
+];
+
+export default function AppShell({ route, navigate, title, subtitle, actions, children }) {
+  const { school, user, theme, setTheme, lang, setLang, toastMsg, toastKind, notifications, maintenance, offline, syncPending, hydrating, lastSync, logout } =
+    useEdura();
   const t = useT(lang);
   const [menuOpen, setMenuOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
-  const failedCount = notifications.filter((n) => n.status === "gagal").length;
+  const themeRef = useRef(null);
 
+  const failedCount = notifications.filter((n) => n.status === "gagal").length;
   const allowed = ROLE_ROUTES[user.role] || ROLE_ROUTES.wali_murid;
-  const allItems = [
-    { path: "/dashboard/admin", label: t("navAdmin") },
-    { path: "/dashboard/wali-kelas", label: t("navWali") },
-    { path: "/scan", label: t("navScan") },
-    { path: "/siswa", label: t("navSiswa") },
-    { path: "/kelas", label: "Kelas" },
-    { path: "/guru", label: "Guru" },
-    { path: "/penilaian", label: "Penilaian" },
-    { path: "/info", label: "Info" },
-    { path: "/informasi", label: "Informasi" },
-    { path: "/kartu-qr", label: t("navKartu") },
-    { path: "/pengumuman", label: t("navAcara") },
-    { path: "/edura-canvas", label: t("navCanvas") },
-    { path: "/tv", label: t("navTv") },
-    { path: "/integrasi", label: t("navIntegrasi") },
-    { path: "/rekap", label: t("navRekap") },
-    { path: "/notifikasi", label: t("navNotif") },
-    { path: "/pengaturan", label: t("navSettings") },
-  ];
-  const navItems = allItems.filter((item) => allowed.includes(item.path));
+  const navItems = useMemo(() => NAV.filter((item) => allowed.includes(item.path)), [allowed]);
+
+  useEffect(() => {
+    if (!themeOpen) return undefined;
+    const onDown = (e) => {
+      if (themeRef.current && !themeRef.current.contains(e.target)) setThemeOpen(false);
+    };
+    const onKey = (e) => e.key === "Escape" && setThemeOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [themeOpen]);
+
+  const centreAction = allowed.includes("/scan") ? "/scan" : allowed.includes("/edura-canvas") ? "/edura-canvas" : allowed[0];
+  const dock = navItems.filter((i) => i.path !== centreAction).slice(0, 4);
+
+  const blocked = maintenance && !["owner", "edura_admin"].includes(user.role);
   const pageAllowed = allowed.includes(route) || route === "/dashboard" || route === "/demo";
 
   return (
-    <div className="min-h-dvh ambient-canvas text-[var(--text-main)] relative pb-28">
-      {/* Static AWA watermark */}
-      <div
-        aria-hidden="true"
-        className="fixed inset-0 pointer-events-none flex items-center justify-center z-0 select-none"
+    <div className="min-h-dvh ambient-canvas text-[var(--text-main)] relative">
+      <a
+        href="#edura-main"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 btn btn-primary"
       >
-        <img
-          src="/assets/awa-logo.svg"
-          alt=""
-          className="w-[340px] sm:w-[460px] opacity-[0.05] grayscale"
-        />
-      </div>
+        Lompat ke konten
+      </a>
 
-      {/* Top Glass Header */}
-      <header className="sticky top-0 z-30 backdrop-blur-xl border-b border-[var(--glass-border)] bg-[var(--bg-page)]/65">
+      {/* Top bar */}
+      <header className="sticky top-0 z-30 border-b border-[var(--border-soft)]" style={{ background: "var(--surface-float)", paddingTop: "env(safe-area-inset-top)" }}>
         <div className="max-w-[1140px] mx-auto px-4 py-2.5 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => navigate("/dashboard/admin")}
-            className="flex items-center gap-2.5 text-left cursor-pointer"
-          >
-            <div className="w-10 h-10 rounded-2xl glass-tile flex items-center justify-center p-1">
-              <img src="/assets/sdn-cb-logo.svg" alt="SDN CB 09" className="w-8 h-8" />
+          <button type="button" onClick={() => navigate(allowed[0] || "/")} className="flex items-center gap-2.5 text-left cursor-pointer min-w-0">
+            <div className="w-10 h-10 rounded-2xl glass-tile grid place-items-center p-1 shrink-0">
+              <img src="/assets/sdn-cb-logo.svg" alt="" className="w-7 h-7" />
             </div>
-            <div>
-              <div className="text-[13.5px] font-extrabold tracking-tight leading-tight">
-                {school.shortName}
-              </div>
-              <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider uppercase text-[var(--text-muted)]">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
-                {user.role.toUpperCase()} · {school.entryCutoff}
+            <div className="min-w-0">
+              <div className="t-400 font-extrabold tracking-tight truncate max-w-[38vw] sm:max-w-none">{school.shortName}</div>
+              <div className="t-200 font-semibold text-[var(--text-muted)] flex items-center gap-1.5">
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${offline ? "bg-[var(--warn)]" : "bg-[var(--ok)]"} live-dot`} aria-hidden="true" />
+                <span className="truncate max-w-[38vw] sm:max-w-none">{roleLabel(user.role)}</span>
+                <span className="hidden sm:inline">· masuk {school.entryCutoff}</span>
               </div>
             </div>
           </button>
 
-          {/* Desktop compact pills */}
-          <nav className="hidden xl:flex items-center gap-1 glass-card px-2 py-1 rounded-full">
-            {navItems.slice(0, 8).map((item) => {
-              const active = route === item.path;
-              return (
-                <button
-                  key={item.path}
-                  type="button"
-                  onClick={() => navigate(item.path)}
-                  className={`px-3 py-1.5 rounded-full text-[11.5px] font-bold transition cursor-pointer ${
-                    active
-                      ? "bg-[var(--accent)] text-[var(--accent-ink)]"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => setMenuOpen((v) => !v)}
-              className="px-2.5 py-1.5 rounded-full text-[11.5px] font-bold text-[var(--text-muted)] hover:text-[var(--text-main)] cursor-pointer"
-            >
-              •••
-            </button>
-          </nav>
+          <div className="flex items-center gap-1.5 relative shrink-0">
+            {syncPending > 0 && (
+              <span className="badge badge-warn hidden sm:inline-flex" title="Perubahan menunggu dikirim ke server">
+                <Icon name="refresh" size={12} /> {syncPending}
+              </span>
+            )}
+            {offline && (
+              <span className="badge badge-warn" title="Server tidak terjangkau; perubahan disimpan di antrean lokal">
+                <Icon name="wifiOff" size={12} />
+                <span className="hidden sm:inline">Lokal</span>
+              </span>
+            )}
 
-          {/* Right controls: Language + Theme + Alerts + Menu */}
-          <div className="flex items-center gap-1.5 relative">
             <button
               type="button"
               onClick={() => setLang(lang === "id" ? "en" : "id")}
-              className="glass-tile px-2.5 py-1.5 rounded-full text-[11px] font-extrabold uppercase cursor-pointer"
-              title="Bahasa / Language"
+              className="glass-tile h-11 min-w-11 px-3 rounded-full t-200 font-extrabold cursor-pointer grid place-items-center"
+              title={lang === "id" ? "Switch to English" : "Ganti ke Bahasa Indonesia"}
+              aria-label={lang === "id" ? "Switch to English" : "Ganti ke Bahasa Indonesia"}
             >
               {lang.toUpperCase()}
             </button>
 
-            <div className="relative">
+            <div className="relative" ref={themeRef}>
               <button
                 type="button"
                 onClick={() => setThemeOpen((v) => !v)}
-                className="glass-tile px-2.5 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-                title="Pilih Tema Warna"
+                aria-haspopup="menu"
+                aria-expanded={themeOpen}
+                aria-label="Pilih tema warna"
+                className="glass-tile h-11 px-3 rounded-full t-200 font-bold flex items-center gap-1.5 cursor-pointer"
+                title="Pilih tema warna"
               >
-                <span
-                  className="w-3 h-3 rounded-full border border-white/30"
-                  style={{ background: THEMES.find((x) => x.id === theme)?.preview[1] }}
-                />
+                <Icon name="palette" size={15} />
                 <span className="hidden sm:inline">Tema</span>
               </button>
               {themeOpen && (
-                <div className="absolute right-0 mt-2 w-48 glass-card-strong p-1.5 rounded-2xl z-50 space-y-1 shadow-2xl">
+                <div role="menu" className="absolute right-0 mt-2 w-52 glass-card-strong p-1.5 rounded-2xl z-50 space-y-0.5 anim-pop-in">
                   {THEMES.map((th) => (
                     <button
                       key={th.id}
                       type="button"
+                      role="menuitemradio"
+                      aria-checked={theme === th.id}
                       onClick={() => {
                         setTheme(th.id);
                         setThemeOpen(false);
                       }}
-                      className={`w-full px-3 py-2 rounded-xl text-left text-[12px] font-bold flex items-center gap-2.5 cursor-pointer ${
-                        theme === th.id
-                          ? "bg-[var(--accent)] text-[var(--accent-ink)]"
-                          : "hover:bg-[var(--glass-tile-hover)]"
+                      className={`w-full px-3 py-2.5 rounded-xl text-left t-300 font-bold flex items-center gap-2.5 cursor-pointer ${
+                        theme === th.id ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "hover:bg-[var(--surface-2-hover)]"
                       }`}
                     >
                       <span
-                        className="w-3.5 h-3.5 rounded-full border border-white/25 shrink-0"
-                        style={{ background: `linear-gradient(135deg, ${th.preview[0]} 50%, ${th.preview[1]} 50%)` }}
+                        className="w-3.5 h-3.5 rounded-full border shrink-0"
+                        style={{ background: `linear-gradient(135deg, ${th.preview[0]} 50%, ${th.preview[1]} 50%)`, borderColor: "var(--border-strong)" }}
+                        aria-hidden="true"
                       />
                       <span>{th.label}</span>
                     </button>
@@ -152,60 +150,59 @@ export default function AppShell({ route, navigate, title, subtitle, children })
             <button
               type="button"
               onClick={() => navigate("/notifikasi")}
-              aria-label="Notifikasi"
-              className="glass-tile px-2.5 py-1.5 rounded-full text-[11.5px] font-bold flex items-center gap-1.5 cursor-pointer"
+              aria-label={failedCount > 0 ? `Notifikasi, ${failedCount} gagal` : "Notifikasi"}
+              className="glass-tile w-11 h-11 rounded-full grid place-items-center cursor-pointer relative"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-              </svg>
+              <Icon name="bell" size={16} />
               {failedCount > 0 && (
-                <span className="bg-rose-500 text-white text-[10px] px-1.5 rounded-full">{failedCount}</span>
+                <span className="absolute -top-0.5 -right-0.5 badge badge-danger" style={{ padding: "0 5px" }}>
+                  {failedCount}
+                </span>
               )}
             </button>
 
             <button
               type="button"
               onClick={() => setMenuOpen((v) => !v)}
-              className="xl:hidden w-9 h-9 rounded-full glass-tile flex items-center justify-center cursor-pointer"
-              aria-label="Menu"
+              aria-expanded={menuOpen}
+              aria-label="Menu navigasi"
+              className="glass-tile w-11 h-11 rounded-full grid place-items-center cursor-pointer"
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                <path d="M4 7h16M4 12h16M4 17h16" />
-              </svg>
+              <Icon name={menuOpen ? "close" : "more"} size={16} />
             </button>
           </div>
         </div>
 
-        {/* Full Drawer Menu */}
         {menuOpen && (
-          <div className="max-w-[1140px] mx-auto px-4 pb-3">
-            <div className="glass-card-strong p-3 grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-1.5">
+          <div className="max-w-[1140px] mx-auto px-4 pb-3 anim-slide-down">
+            <div className="glass-card-strong p-2.5 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5">
               {navItems.map((item) => (
                 <button
                   key={item.path}
                   type="button"
+                  aria-current={route === item.path ? "page" : undefined}
                   onClick={() => {
                     navigate(item.path);
                     setMenuOpen(false);
                   }}
-                  className={`px-3 py-2 rounded-xl text-left text-[12px] font-bold cursor-pointer ${
-                    route === item.path
-                      ? "bg-[var(--accent)] text-[var(--accent-ink)]"
-                      : "glass-tile"
+                  className={`px-3 py-2.5 rounded-xl text-left t-300 font-bold flex items-center gap-2 cursor-pointer ${
+                    route === item.path ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "glass-tile"
                   }`}
                 >
-                  {item.label}
+                  <Icon name={item.icon} size={15} />
+                  <span className="truncate">{t(item.key)}</span>
                 </button>
               ))}
               <button
                 type="button"
                 onClick={() => {
-                  navigate("/");
                   setMenuOpen(false);
+                  logout();
+                  navigate("/");
                 }}
-                className="px-3 py-2 rounded-xl text-left text-[12px] font-bold bg-rose-500/20 text-rose-300 cursor-pointer"
+                className="px-3 py-2.5 rounded-xl text-left t-300 font-bold flex items-center gap-2 badge-danger cursor-pointer"
               >
+                <Icon name="logout" size={15} />
                 {t("logout")}
               </button>
             </div>
@@ -213,78 +210,93 @@ export default function AppShell({ route, navigate, title, subtitle, children })
         )}
       </header>
 
-      {/* Main Container */}
-      <main className="relative z-10 max-w-[1140px] mx-auto px-4 pt-4 space-y-4">
-        {maintenance && !["owner", "edura_admin"].includes(user.role) && (
-          <section className="glass-card-strong border border-amber-400/30 p-7 text-center space-y-3 anim-pop-in">
-            <div className="mx-auto w-12 h-12 rounded-full bg-amber-400/15 text-amber-300 flex items-center justify-center text-xl font-bold">!</div>
-            <h1 className="text-[20px] font-extrabold">Sistem sedang dalam pemeliharaan</h1>
-            <p className="text-[13px] text-[var(--text-muted)] max-w-md mx-auto">Akses dihentikan sementara. Coba lagi setelah pemeliharaan selesai.</p>
-          </section>
-        )}
+      <main
+        id="edura-main"
+        className="relative z-10 max-w-[1140px] mx-auto px-4 sm:px-6 space-y-4"
+        style={{ paddingTop: 16, paddingBottom: `calc(104px + env(safe-area-inset-bottom))` }}
+      >
         {title && (
-          <div className="px-1">
-            <h1 className="text-[22px] sm:text-[27px] font-extrabold tracking-tight leading-tight">{title}</h1>
-            {subtitle && <p className="text-[13px] text-[var(--text-muted)] mt-0.5">{subtitle}</p>}
+          <div className="flex flex-wrap items-end justify-between gap-3 px-0.5">
+            <div className="min-w-0">
+              <h1 className="t-700 font-extrabold tracking-tight">{title}</h1>
+              {subtitle && <p className="t-300 text-[var(--text-muted)] mt-1 max-w-[62ch]">{subtitle}</p>}
+            </div>
+            {actions && <div className="flex items-center gap-2">{actions}</div>}
           </div>
         )}
 
-        <div key={route} className="page-enter space-y-4">
-          {maintenance && !["owner", "edura_admin"].includes(user.role) ? null : pageAllowed ? children : (
-            <div className="glass-card p-8 text-center space-y-3 anim-pop-in">
-              <h2 className="text-[18px] font-extrabold">Akses ditolak</h2>
-              <p className="text-[12.5px] text-[var(--text-muted)]">
-                Halaman ini tidak tersedia untuk peran {user.role}.
-              </p>
-              <button
-                type="button"
-                onClick={() => navigate(allowed[0] || "/info")}
-                className="px-5 py-2.5 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-[12.5px] font-extrabold cursor-pointer btn-slide"
-              >
-                Kembali
-              </button>
+        {blocked ? (
+          <section className="glass-card p-8 text-center space-y-3 anim-pop-in" role="status">
+            <div className="mx-auto w-11 h-11 rounded-full badge-warn grid place-items-center">
+              <Icon name="alert" size={18} />
             </div>
-          )}
-        </div>
+            <h2 className="t-600 font-extrabold">Sistem sedang dalam pemeliharaan</h2>
+            <p className="t-300 text-[var(--text-muted)] max-w-md mx-auto">
+              Akses dihentikan sementara. Coba lagi setelah pemeliharaan selesai.
+            </p>
+          </section>
+        ) : !pageAllowed ? (
+          <div className="glass-card p-8 text-center space-y-3 anim-pop-in">
+            <div className="mx-auto w-11 h-11 rounded-full glass-tile grid place-items-center">
+              <Icon name="alert" size={18} />
+            </div>
+            <h2 className="t-600 font-extrabold">Akses ditolak</h2>
+            <p className="t-300 text-[var(--text-muted)]">Halaman ini tidak tersedia untuk peran {user.role}.</p>
+            <button type="button" onClick={() => navigate(allowed[0] || "/info")} className="btn btn-primary">
+              Kembali
+            </button>
+          </div>
+        ) : (
+          <div key={route} className="page-enter space-y-4">
+            {children}
+          </div>
+        )}
 
-        <footer className="pt-5 pb-8 flex items-center justify-center gap-2 text-center">
-          <img src="/assets/awa-mark.svg" alt="" aria-hidden="true" className="w-4 h-4 shrink-0" />
-          <span className="text-[11px] text-[var(--text-muted)]">
-            Powered by <strong className="text-[var(--text-main)]">EDURA</strong> | PT AWA Teknologi Indonesia
+        <footer className="pt-5 pb-2 flex items-center justify-center gap-2 text-center">
+          <img src="/assets/awa-mark.svg" alt="" aria-hidden="true" className="w-4 h-4 shrink-0 opacity-70" />
+          <span className="t-200 text-[var(--text-muted)]">
+            Powered by <strong className="text-[var(--text-main)]">EDURA</strong> · PT AWA Teknologi Indonesia
+            {lastSync && !offline ? ` · sinkron ${new Date(lastSync).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}` : ""}
           </span>
         </footer>
       </main>
 
-      {/* Floating Glass Dock */}
+      {/* Bottom dock — role aware */}
       <nav
-        aria-label="Navigasi bawah"
-        className="fixed bottom-3.5 left-1/2 -translate-x-1/2 w-[min(450px,calc(100%-24px))] glass-dock rounded-[32px] px-4 py-2 flex items-center justify-between z-40"
+        aria-label="Navigasi utama"
+        className="glass-dock fixed left-1/2 -translate-x-1/2 rounded-[28px] px-3 py-2 flex items-center justify-between gap-1 z-40"
+        style={{ bottom: `calc(14px + env(safe-area-inset-bottom))`, width: "min(460px, calc(100% - 24px))" }}
       >
-        <DockBtn active={route === "/dashboard/admin"} onClick={() => navigate("/dashboard/admin")} label={t("navAdmin")} icon="home" />
-        <DockBtn active={route === "/siswa"} onClick={() => navigate("/siswa")} label={t("navSiswa")} icon="users" />
+        {dock.slice(0, 2).map((item) => (
+          <DockBtn key={item.path} active={route === item.path} onClick={() => navigate(item.path)} label={t(item.key)} icon={item.icon} />
+        ))}
         <button
           type="button"
-          onClick={() => navigate("/scan")}
-          aria-label="Scan QR"
-          className="w-13 h-13 -mt-5 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] ring-4 ring-[var(--bg-page)] flex items-center justify-center shadow-2xl cursor-pointer transition active:scale-95"
+          onClick={() => navigate(centreAction)}
+          aria-label={centreAction === "/scan" ? "Scan QR" : "Canvas"}
+          aria-current={route === centreAction ? "page" : undefined}
+          className="w-12 h-12 -mt-6 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] flex items-center justify-center shadow-2xl cursor-pointer transition active:scale-95 shrink-0"
+          style={{ border: "4px solid var(--bg-page)" }}
         >
-          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-            <rect x="3" y="3" width="7" height="7" rx="1.2" />
-            <rect x="14" y="3" width="7" height="7" rx="1.2" />
-            <rect x="3" y="14" width="7" height="7" rx="1.2" />
-            <path d="M14 14h3v3h-3zM20 14v3M17 20h4" />
-          </svg>
+          <Icon name={centreAction === "/scan" ? "scan" : "sparkles"} size={20} />
         </button>
-        <DockBtn active={route === "/edura-canvas"} onClick={() => navigate("/edura-canvas")} label="Canvas" icon="spark" />
-        <DockBtn active={route === "/tv"} onClick={() => navigate("/tv")} label="TV" icon="tv" />
+        {dock.slice(2, 4).map((item) => (
+          <DockBtn key={item.path} active={route === item.path} onClick={() => navigate(item.path)} label={t(item.key)} icon={item.icon} />
+        ))}
       </nav>
 
-      {/* Global Edura AI Bubble & Owner System Popup */}
       <EduraAiBubble navigate={navigate} route={route} pageTitle={title} />
       <SystemBroadcastModal />
 
       {toastMsg && (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 bg-[var(--accent)] text-[var(--accent-ink)] text-[12.5px] font-bold px-4 py-2.5 rounded-full shadow-2xl z-50 whitespace-nowrap max-w-[90vw] truncate">
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed left-1/2 -translate-x-1/2 px-4 py-3 rounded-full shadow-2xl z-[90] t-300 font-bold max-w-[calc(100vw-24px)] truncate anim-pop-in ${
+            toastKind === "danger" ? "badge-danger" : toastKind === "warn" ? "badge-warn" : "badge-accent"
+          }`}
+          style={{ bottom: `calc(84px + env(safe-area-inset-bottom))` }}
+        >
           {toastMsg}
         </div>
       )}
@@ -292,35 +304,31 @@ export default function AppShell({ route, navigate, title, subtitle, children })
   );
 }
 
+function roleLabel(role) {
+  return (
+    {
+      owner: "Pemilik EDURA",
+      edura_admin: "EDURA Admin",
+      admin: "Kepala Sekolah",
+      wali: "Wali Kelas",
+      scan: "Petugas Scan",
+      wali_murid: "Wali Murid",
+    }[role] || String(role || "").replace("_", " ")
+  );
+}
+
 function DockBtn({ active, onClick, label, icon }) {
-  const paths = {
-    home: <path d="M3 10.5L12 3l9 7.5V20a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 20v-9.5z" />,
-    users: (
-      <>
-        <circle cx="12" cy="8" r="4" />
-        <path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6" />
-      </>
-    ),
-    spark: <path d="M12 3l2.2 6.2L20 12l-5.8 2.8L12 21l-2.2-6.2L4 12l5.8-2.8z" />,
-    tv: (
-      <>
-        <rect x="2" y="4" width="20" height="14" rx="2.5" />
-        <path d="M8 21h8M12 18v3" />
-      </>
-    ),
-  };
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl cursor-pointer transition ${
+      aria-current={active ? "page" : undefined}
+      className={`flex-1 min-w-0 flex flex-col items-center gap-0.5 py-1.5 rounded-xl cursor-pointer transition ${
         active ? "text-[var(--text-main)] font-bold" : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
       }`}
     >
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        {paths[icon]}
-      </svg>
-      <span className="text-[10px]">{label}</span>
+      <Icon name={icon} size={18} stroke={active ? 2.1 : 1.8} />
+      <span className="t-100 truncate max-w-full">{label}</span>
     </button>
   );
 }

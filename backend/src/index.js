@@ -1,11 +1,13 @@
 import express from "express";
 import cors from "cors";
 import crypto from "node:crypto";
+import dns from "node:dns/promises";
+import net from "node:net";
 import { createClient } from "@libsql/client";
 
 const app = express();
 app.use(cors());
-app.use(express.json({ limit: "4mb" }));
+app.use(express.json({ limit: "6mb" }));
 
 const db = createClient({
   url: process.env.TURSO_DATABASE_URL || "file:local.db",
@@ -14,7 +16,7 @@ const db = createClient({
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE IF NOT EXISTS classes (id TEXT PRIMARY KEY, name TEXT, grade INTEGER, wali TEXT, rating REAL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS classes (id TEXT PRIMARY KEY, name TEXT, grade INTEGER, wali TEXT, rating REAL DEFAULT 0, pulang_mode INTEGER DEFAULT 0, pulang_time TEXT);
 CREATE TABLE IF NOT EXISTS students (id TEXT PRIMARY KEY, name TEXT, class_id TEXT, dob TEXT, status TEXT DEFAULT 'aktif', photo_url TEXT, input_by TEXT, qr_code TEXT UNIQUE, qr_active INTEGER DEFAULT 1, score_avg REAL DEFAULT 90);
 CREATE TABLE IF NOT EXISTS guardians (id TEXT PRIMARY KEY, student_id TEXT, name TEXT, relation TEXT, phone TEXT, telegram_linked INTEGER DEFAULT 0, tg_handle TEXT);
 CREATE TABLE IF NOT EXISTS attendance (id TEXT PRIMARY KEY, student_id TEXT, date TEXT, time_in TEXT, time_out TEXT, status TEXT, late_minutes INTEGER DEFAULT 0, note TEXT);
@@ -23,13 +25,37 @@ CREATE TABLE IF NOT EXISTS announcements (id TEXT PRIMARY KEY, title TEXT, targe
 CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, class_id TEXT, subject TEXT, title TEXT, due_date TEXT, reminder_enabled INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, to_label TEXT, channel TEXT, message TEXT, time TEXT, status TEXT, error TEXT);
 CREATE TABLE IF NOT EXISTS audit_log (id TEXT PRIMARY KEY, time TEXT, actor TEXT, action TEXT, detail TEXT);
+CREATE TABLE IF NOT EXISTS teachers (id TEXT PRIMARY KEY, name TEXT, nip TEXT, role TEXT, subject TEXT, class_id TEXT, phone TEXT, status TEXT DEFAULT 'aktif');
+CREATE TABLE IF NOT EXISTS assessments (id TEXT PRIMARY KEY, type TEXT, student_id TEXT, teacher_id TEXT, subject TEXT, score REAL, note TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS leave_letters (id TEXT PRIMARY KEY, student_id TEXT, type TEXT, date TEXT, reason TEXT, attachment TEXT, status TEXT DEFAULT 'menunggu');
+CREATE TABLE IF NOT EXISTS tv_accounts (id TEXT PRIMARY KEY, label TEXT, username TEXT, token TEXT, created_via TEXT, active INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS ai_chat (id TEXT PRIMARY KEY, agent_id TEXT, role TEXT, content TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS ai_usage (id TEXT PRIMARY KEY, agent_id TEXT, model TEXT, tokens INTEGER, latency_ms INTEGER, created_at TEXT);
 `;
+
+const STATE_TABLES = [
+  "classes",
+  "students",
+  "guardians",
+  "attendance",
+  "info_posts",
+  "announcements",
+  "tasks",
+  "notifications",
+  "audit_log",
+  "teachers",
+  "assessments",
+  "leave_letters",
+  "tv_accounts",
+];
 
 async function ensureSchema() {
   for (const stmt of SCHEMA.split(";").map((s) => s.trim()).filter(Boolean)) {
     await db.execute(stmt);
   }
 }
+
+/* ------------------------------------------------------------------ helpers */
 
 function secretMatches(value, expected) {
   if (!value || !expected) return false;
@@ -38,74 +64,729 @@ function secretMatches(value, expected) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-function controlKey(req) {
-  return req.get("x-edura-control-key") || (req.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+function sign(payload) {
+  return crypto
+    .createHmac("sha256", process.env.AUTH_SECRET || "configure-auth-secret")
+    .update(payload)
+    .digest("base64url");
 }
 
-app.get("/", (_req, res) => res.json({ service: "awa-edura-api", ok: true }));
-app.get("/api/system/status", async (_req, res) => {
-  const row = await db.execute("SELECT value FROM meta WHERE key = 'maintenance'");
-  res.json({ maintenance: row.rows[0]?.value === "1", api: "online", database: "turso" });
-});
+function makeToken(user) {
+  const payload = Buffer.from(JSON.stringify({ ...user, issuedAt: Date.now() })).toString("base64url");
+  return `${payload}.${sign(payload)}`;
+}
 
-app.post("/api/auth/login", async (req, res) => {
-  const { email, password, role = "admin" } = req.body || {};
-  const configured = {
-    owner: [process.env.OWNER_EMAIL, process.env.OWNER_PASSWORD],
-    edura_admin: [process.env.EDURA_ADMIN_EMAIL, process.env.EDURA_ADMIN_PASSWORD],
-    admin: [process.env.SCHOOL_ADMIN_EMAIL, process.env.SCHOOL_ADMIN_PASSWORD],
-    wali: [process.env.HOMEROOM_EMAIL, process.env.HOMEROOM_PASSWORD],
-  }[role];
-  if (!configured?.[0] || !configured?.[1]) return res.status(503).json({ error: "Role belum dikonfigurasi di server" });
-  if (email !== configured[0] || !secretMatches(password, configured[1])) return res.status(401).json({ error: "Email atau password salah" });
-  const payload = Buffer.from(JSON.stringify({ email, role, issuedAt: Date.now() })).toString("base64url");
-  const sig = crypto.createHmac("sha256", process.env.AUTH_SECRET || "configure-auth-secret").update(payload).digest("base64url");
-  res.json({ token: `${payload}.${sig}`, role, email });
-});
+function readToken(req) {
+  const raw = (req.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!raw.includes(".")) return null;
+  const [payload, sig] = raw.split(".");
+  if (!payload || !sig) return null;
+  const expected = sign(payload);
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    return JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+}
 
-app.post("/api/system/maintenance", async (req, res) => {
-  if (!secretMatches(controlKey(req), process.env.OWNER_CONTROL_KEY)) return res.status(403).json({ error: "Owner control required" });
-  const enabled = Boolean(req.body?.enabled);
-  await db.execute({ sql: "INSERT INTO meta (key, value) VALUES ('maintenance', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", args: [enabled ? "1" : "0"] });
-  res.json({ ok: true, maintenance: enabled });
-});
+function controlKey(req) {
+  return req.get("x-edura-control-key") || (req.get("authorization") || "").replace(/^Bearer\s+/i, "");
+}
+
+function isOwner(req) {
+  const token = readToken(req);
+  if (token?.role === "owner") return true;
+  return secretMatches(controlKey(req), process.env.OWNER_CONTROL_KEY);
+}
+
+/* ------------------------------------------------------------------ meta */
+
+async function metaGet(key) {
+  const rs = await db.execute({ sql: "SELECT value FROM meta WHERE key = ?", args: [key] });
+  return rs.rows[0]?.value ?? null;
+}
+
+async function metaSet(key, value) {
+  await db.execute({
+    sql: "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    args: [key, value],
+  });
+}
+
+/* ------------------------------------------------------------------ AI agents */
+
+const AGENT_CATALOG = [
+  {
+    id: "edura-tutor",
+    name: "Edura Tutor",
+    persona:
+      "Kamu Edura Tutor untuk siswa sekolah dasar di Indonesia. Bimbing siswa memahami soal langkah demi langkah dengan pertanyaan pancingan. Jangan langsung memberi jawaban akhir. Gunakan bahasa Indonesia yang hangat dan sederhana, kalimat pendek, dan satu langkah per paragraf.",
+    envKey: "OPENAI_API_KEY",
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+    protocol: "openai",
+    supportsVision: true,
+    temperature: 0.4,
+  },
+  {
+    id: "edura-admin",
+    name: "Edura Admin",
+    persona:
+      "Kamu Edura Admin, asisten operasional sekolah. Jawab dengan ringkas dan berbasis data yang diberikan di konteks. Jangan mengarang angka: jika data tidak ada, katakan data belum tersedia dan sebutkan menu tempat melihatnya. Sebutkan peran pengguna dan apakah ia punya hak tulis.",
+    envKey: "OPENAI_API_KEY",
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+    protocol: "openai",
+    supportsVision: true,
+    temperature: 0.2,
+  },
+  {
+    id: "edura-writer",
+    name: "Edura Writer",
+    persona:
+      "Kamu Edura Writer. Ubah instruksi singkat menjadi draft pengumuman sekolah yang siap kirim ke wali murid lewat Telegram: judul jelas, satu kalimat pembuka, poin-poin bila perlu, ajakan tindakan dengan tanggal dan jam. Bahasa Indonesia baku, ramah, tanpa emoji.",
+    envKey: "OPENAI_API_KEY",
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+    protocol: "openai",
+    supportsVision: false,
+    temperature: 0.5,
+  },
+  {
+    id: "edura-research",
+    name: "Edura Research",
+    persona:
+      "Kamu Edura Research. Saat pengguna memberi URL, rangkum isinya dalam 5 poin dan sebutkan satu hal yang perlu diverifikasi. Selalu tulis url sumber yang dipakai. Jangan menambahkan fakta yang tidak ada di sumber.",
+    envKey: "OPENAI_API_KEY",
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+    protocol: "openai",
+    supportsVision: false,
+    temperature: 0.2,
+  },
+];
+
+const PROVIDER_PRESETS = [
+  { id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", envKey: "OPENAI_API_KEY", protocol: "openai" },
+  { id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", envKey: "GROQ_API_KEY", protocol: "openai" },
+  { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini", envKey: "OPENROUTER_API_KEY", protocol: "openai" },
+  { id: "anthropic", label: "Anthropic", baseUrl: "https://api.anthropic.com/v1", model: "claude-3-5-haiku-latest", envKey: "ANTHROPIC_API_KEY", protocol: "anthropic" },
+  { id: "gemini", label: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.0-flash", envKey: "GEMINI_API_KEY", protocol: "openai" },
+  { id: "ollama", label: "Ollama / self-hosted", baseUrl: "http://localhost:11434/v1", model: "llama3.1", envKey: "", protocol: "openai" },
+];
+
+function serverAgents() {
+  const fromEnv = {};
+  for (const preset of PROVIDER_PRESETS) {
+    if (preset.envKey && process.env[preset.envKey]) fromEnv[preset.id] = process.env[preset.envKey];
+  }
+  let custom = [];
+  if (process.env.AI_AGENTS) {
+    try {
+      custom = JSON.parse(process.env.AI_AGENTS);
+    } catch {
+      custom = [];
+    }
+  }
+  const catalog = AGENT_CATALOG.map((a) => ({
+    ...a,
+    configured: Boolean(fromEnv.openai || custom.some((c) => c.id === a.id)),
+  }));
+  return { catalog, providers: PROVIDER_PRESETS, configured: Object.keys(fromEnv), hasServerKey: Object.keys(fromEnv).length > 0, custom };
+}
+
+function resolveAgent(req, agentId) {
+  const { catalog, custom, configured } = serverAgents();
+  const preset = PROVIDER_PRESETS.find((p) => process.env[p.envKey]);
+  const body = req.body?.agent || {};
+  const base = catalog.find((a) => a.id === agentId) || catalog[0];
+  const customAgent = custom.find((c) => c.id === agentId);
+  const merged = { ...base, ...(customAgent || {}), ...body };
+  const protocol = merged.protocol || (preset?.protocol ?? "openai");
+  const baseUrl = (merged.baseUrl || preset?.baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
+  const model = merged.model || preset?.model || "gpt-4o-mini";
+  const serverToken = base.envKey ? process.env[base.envKey] : undefined;
+  const token = merged.token || serverToken || (preset?.envKey ? process.env[preset.envKey] : undefined) || "";
+  return {
+    id: base.id,
+    name: merged.name || base.name,
+    persona: merged.persona || base.persona,
+    baseUrl,
+    model,
+    protocol,
+    supportsVision: merged.supportsVision ?? base.supportsVision ?? false,
+    temperature: Number.isFinite(merged.temperature) ? merged.temperature : base.temperature ?? 0.3,
+    token,
+    serverConfigured: configured.length > 0,
+  };
+}
+
+async function callProvider(agent, messages, { maxTokens = 900, timeoutMs = 25000 } = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    if (agent.protocol === "anthropic") {
+      const sys = messages.filter((m) => m.role === "system").map((m) => contentToText(m.content)).join("\n\n");
+      const rest = messages.filter((m) => m.role !== "system");
+      const res = await fetch(`${agent.baseUrl}/messages`, {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "content-type": "application/json",
+          "x-api-key": agent.token,
+          "anthropic-version": "2023-06-01",
+        },
+        body: JSON.stringify({
+          model: agent.model,
+          max_tokens: maxTokens,
+          temperature: agent.temperature,
+          system: sys || undefined,
+          messages: rest.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: contentToText(m.content) })),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error?.message || `Provider error ${res.status}`);
+      const text = (data.content || []).map((c) => c.text || "").join("").trim();
+      return { text, usage: data.usage || null, raw: null };
+    }
+
+    const res = await fetch(`${agent.baseUrl}/chat/completions`, {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        "content-type": "application/json",
+        ...(agent.token ? { authorization: `Bearer ${agent.token}` } : {}),
+      },
+      body: JSON.stringify({
+        model: agent.model,
+        temperature: agent.temperature,
+        max_tokens: maxTokens,
+        messages,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error?.message || `Provider error ${res.status}`);
+    const text = data.choices?.[0]?.message?.content?.trim() || "";
+    return { text, usage: data.usage || null, raw: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function contentToText(content) {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
+  return "";
+}
+
+/* ------------------------------------------------------------------ URL fetch */
+
+function isPrivateAddress(ip) {
+  if (!net.isIP(ip)) return true;
+  if (ip.startsWith("10.") || ip.startsWith("127.") || ip.startsWith("169.254.") || ip.startsWith("192.168.") || ip.startsWith("0.")) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(ip)) return true;
+  if (ip === "::1" || ip.startsWith("fe80:") || ip.startsWith("fc") || ip.startsWith("fd")) return true;
+  return false;
+}
+
+function htmlToText(html) {
+  const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").trim();
+  let body = html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
+    .replace(/<svg[\s\S]*?<\/svg>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<\/(p|div|li|h[1-6]|tr|section|article)>/gi, "\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, " ");
+  const entities = { "&nbsp;": " ", "&amp;": "&", "&quot;": '"', "&#39;": "'", "&lt;": "<", "&gt;": ">", "&mdash;": "—", "&ndash;": "–", "&hellip;": "…" };
+  body = body.replace(/&[a-z#0-9]+;/gi, (m) => entities[m.toLowerCase()] ?? m);
+  body = body.replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
+  return { title: title.replace(/\s+/g, " "), text: body };
+}
+
+async function fetchUrlContent(rawUrl) {
+  let url;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    throw new Error("URL tidak valid");
+  }
+  if (!/^https?:$/.test(url.protocol)) throw new Error("Hanya http/https yang didukung");
+  const host = url.hostname.toLowerCase();
+  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) throw new Error("Alamat lokal tidak diizinkan");
+  if (net.isIP(host) && isPrivateAddress(host)) throw new Error("Alamat privat tidak diizinkan");
+  if (!net.isIP(host)) {
+    try {
+      const found = await dns.lookup(host, { all: true });
+      if (found.some((f) => isPrivateAddress(f.address))) throw new Error("Alamat privat tidak diizinkan");
+    } catch (err) {
+      if (/privat/i.test(err.message)) throw err;
+      // DNS lookup failure → let fetch surface the real error
+    }
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 9000);
+  try {
+    let current = url;
+    let res;
+    for (let hop = 0; hop < 4; hop++) {
+      res = await fetch(current, {
+        signal: controller.signal,
+        redirect: "manual",
+        headers: {
+          "user-agent": "Mozilla/5.0 (compatible; EduraBot/1.0; +https://sdncb09-edura.awatech.my.id)",
+          accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
+        },
+      });
+      if ([301, 302, 303, 307, 308].includes(res.status)) {
+        const loc = res.headers.get("location");
+        if (!loc) break;
+        current = new URL(loc, current);
+        continue;
+      }
+      break;
+    }
+    if (!res || !res.ok) throw new Error(`Situs menjawab ${res?.status || "tanpa respons"}`);
+    const type = res.headers.get("content-type") || "";
+    if (!/text\/|application\/(xhtml|json|xml)/i.test(type)) throw new Error(`Tipe konten tidak didukung: ${type || "unknown"}`);
+
+    const reader = res.body?.getReader();
+    let received = 0;
+    const chunks = [];
+    const limit = 400_000;
+    if (reader) {
+      while (received < limit) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        received += value.length;
+        chunks.push(Buffer.from(value));
+      }
+      reader.cancel().catch(() => {});
+    } else {
+      chunks.push(Buffer.from(await res.text()));
+    }
+    const raw = Buffer.concat(chunks).toString("utf8").slice(0, limit);
+    const parsed = /json/i.test(type)
+      ? { title: current.hostname, text: raw.slice(0, 20_000) }
+      : htmlToText(raw);
+    return {
+      url: current.toString(),
+      title: parsed.title || current.hostname,
+      text: parsed.text.slice(0, 20_000),
+      length: parsed.text.length,
+      truncated: received >= limit,
+      fetchedAt: new Date().toISOString(),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* ------------------------------------------------------------------ routes */
+
+app.get("/", (_req, res) => res.json({ service: "awa-edura-api", ok: true, version: "1.1.0" }));
 
 app.get("/health", async (_req, res) => {
   try {
     await db.execute("SELECT 1");
-    res.json({ ok: true, database: "turso" });
+    res.json({ ok: true, database: "turso", version: "1.1.0", time: new Date().toISOString() });
   } catch (err) {
     res.status(500).json({ ok: false, error: String(err) });
   }
 });
 
-// Generic state endpoints used by the frontend sync layer
-app.get("/api/state/:table", async (req, res) => {
-  const allowed = ["classes", "students", "guardians", "attendance", "info_posts", "announcements", "tasks", "notifications", "audit_log"];
-  const t = req.params.table;
-  if (!allowed.includes(t)) return res.status(400).json({ error: "invalid table" });
-  const rs = await db.execute(`SELECT * FROM ${t}`);
-  res.json({ rows: rs.rows });
+app.get("/api/system/status", async (_req, res) => {
+  try {
+    const maintenance = (await metaGet("maintenance")) === "1";
+    const cutoff = await metaGet("entry_cutoff");
+    res.json({ maintenance, api: "online", database: "turso", entryCutoff: cutoff || "06.30" });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
 });
 
-app.post("/api/attendance/scan", async (req, res) => {
-  const { qrCode, timeMins } = req.body || {};
-  if (!qrCode) return res.status(400).json({ error: "qrCode required" });
-  const stu = await db.execute({ sql: "SELECT * FROM students WHERE qr_code = ? AND qr_active = 1", args: [qrCode] });
-  if (!stu.rows.length) return res.status(404).json({ error: "Kartu tidak aktif atau tidak dikenali" });
-  const s = stu.rows[0];
-  const date = new Date().toISOString().slice(0, 10);
-  const timeStr = `${String(Math.floor(timeMins / 60)).padStart(2, "0")}.${String(timeMins % 60).padStart(2, "0")}`;
-  const existing = await db.execute({ sql: "SELECT * FROM attendance WHERE student_id = ? AND date = ?", args: [s.id, date] });
-  if (existing.rows.length) return res.status(409).json({ error: "Sudah tercatat hari ini" });
-  const late = Math.max(0, timeMins - 390);
-  const status = late > 0 ? "terlambat" : "hadir";
-  await db.execute({
-    sql: "INSERT INTO attendance (id, student_id, date, time_in, status, late_minutes, note) VALUES (?, ?, ?, ?, ?, ?, '')",
-    args: [`att-${Date.now()}`, s.id, date, timeStr, status, late],
-  });
-  res.json({ ok: true, student: s, status, lateMinutes: late, timeStr });
+app.post("/api/system/maintenance", async (req, res) => {
+  if (!isOwner(req)) return res.status(403).json({ error: "Owner control required" });
+  const enabled = Boolean(req.body?.enabled);
+  await metaSet("maintenance", enabled ? "1" : "0");
+  res.json({ ok: true, maintenance: enabled });
 });
+
+app.post("/api/system/settings", async (req, res) => {
+  const token = readToken(req);
+  if (!token || !["owner", "edura_admin", "admin"].includes(token.role)) {
+    return res.status(403).json({ error: "Butuh peran admin" });
+  }
+  const { entryCutoff } = req.body || {};
+  if (entryCutoff) await metaSet("entry_cutoff", String(entryCutoff).slice(0, 5));
+  res.json({ ok: true, entryCutoff: (await metaGet("entry_cutoff")) || "06.30" });
+});
+
+/* ---- auth ---- */
+
+const ROLE_ENV = {
+  owner: ["OWNER_EMAIL", "OWNER_PASSWORD"],
+  edura_admin: ["EDURA_ADMIN_EMAIL", "EDURA_ADMIN_PASSWORD"],
+  admin: ["SCHOOL_ADMIN_EMAIL", "SCHOOL_ADMIN_PASSWORD"],
+  wali: ["HOMEROOM_EMAIL", "HOMEROOM_PASSWORD"],
+  scan: ["SCANNER_EMAIL", "SCANNER_PASSWORD"],
+  wali_murid: ["PARENT_EMAIL", "PARENT_PASSWORD"],
+};
+
+app.get("/api/auth/roles", (_req, res) => {
+  const roles = {};
+  for (const [role, [e, p]] of Object.entries(ROLE_ENV)) roles[role] = Boolean(process.env[e] && process.env[p]);
+  res.json({ roles });
+});
+
+app.post("/api/auth/login", async (req, res) => {
+  const { email, password, role = "admin", username } = req.body || {};
+  const identifier = email || username;
+  const env = ROLE_ENV[role];
+  const configured = env ? [process.env[env[0]], process.env[env[1]]] : [];
+  if (!configured[0] || !configured[1]) {
+    return res.status(503).json({ error: "Peran ini belum dikonfigurasi di server", role, unconfigured: true });
+  }
+  if (String(identifier || "").trim().toLowerCase() !== String(configured[0]).trim().toLowerCase() || !secretMatches(password, configured[1])) {
+    return res.status(401).json({ error: "Email atau password salah" });
+  }
+  res.json({ token: makeToken({ email: configured[0], role }), role, email: configured[0] });
+});
+
+app.get("/api/auth/me", (req, res) => {
+  const token = readToken(req);
+  if (!token) return res.status(401).json({ error: "Sesi tidak valid" });
+  res.json({ email: token.email, role: token.role, issuedAt: token.issuedAt });
+});
+
+/* ---- state ---- */
+
+app.get("/api/state/bundle", async (_req, res) => {
+  try {
+    const out = {};
+    await Promise.all(
+      STATE_TABLES.map(async (t) => {
+        const rs = await db.execute(`SELECT * FROM ${t}`);
+        out[t] = rs.rows;
+      })
+    );
+    const meta = await db.execute("SELECT key, value FROM meta");
+    out.meta = Object.fromEntries(meta.rows.map((r) => [r.key, r.value]));
+    res.json({ ok: true, rows: out, at: new Date().toISOString() });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err) });
+  }
+});
+
+app.get("/api/state/:table", async (req, res) => {
+  const t = req.params.table;
+  if (!STATE_TABLES.includes(t)) return res.status(400).json({ error: "invalid table" });
+  try {
+    const rs = await db.execute(`SELECT * FROM ${t}`);
+    res.json({ rows: rs.rows });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.post("/api/state/:table", async (req, res) => {
+  const t = req.params.table;
+  if (!STATE_TABLES.includes(t)) return res.status(400).json({ error: "invalid table" });
+  const body = req.body || {};
+  if (!body.id) return res.status(400).json({ error: "id wajib diisi" });
+  try {
+    const keys = Object.keys(body).filter((k) => /^[a-z_][a-z0-9_]*$/i.test(k));
+    const cols = keys.join(", ");
+    const marks = keys.map(() => "?").join(", ");
+    const updates = keys.filter((k) => k !== "id").map((k) => `${k} = excluded.${k}`).join(", ");
+    await db.execute({
+      sql: `INSERT INTO ${t} (${cols}) VALUES (${marks}) ON CONFLICT(id) DO UPDATE SET ${updates}`,
+      args: keys.map((k) => body[k]),
+    });
+    res.json({ ok: true, id: body.id });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err) });
+  }
+});
+
+app.delete("/api/state/:table/:id", async (req, res) => {
+  const { table, id } = req.params;
+  if (!STATE_TABLES.includes(table)) return res.status(400).json({ error: "invalid table" });
+  try {
+    await db.execute({ sql: `DELETE FROM ${table} WHERE id = ?`, args: [id] });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+/* ---- attendance ---- */
+
+function todayISO() {
+  const d = new Date();
+  const tz = 7 * 60 * 60 * 1000; // WIB
+  return new Date(d.getTime() + tz).toISOString().slice(0, 10);
+}
+
+function minutesFromCutoff(cutoff) {
+  const [h, m] = String(cutoff || "06.30").split(/[.:]/).map(Number);
+  return (h || 6) * 60 + (m || 30);
+}
+
+app.post("/api/attendance/scan", async (req, res) => {
+  const { qrCode, timeMins, mode } = req.body || {};
+  if (!qrCode) return res.status(400).json({ error: "qrCode required" });
+  try {
+    const stu = await db.execute({ sql: "SELECT * FROM students WHERE qr_code = ? AND qr_active = 1", args: [qrCode] });
+    if (!stu.rows.length) return res.status(404).json({ error: "Kartu tidak aktif atau tidak dikenali" });
+    const s = stu.rows[0];
+    const date = todayISO();
+    const minutes = Number.isFinite(Number(timeMins)) ? Number(timeMins) : null;
+    const timeStr = minutes !== null
+      ? `${String(Math.floor(minutes / 60)).padStart(2, "0")}.${String(minutes % 60).padStart(2, "0")}`
+      : new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }).replace(":", ".");
+    const existing = await db.execute({ sql: "SELECT * FROM attendance WHERE student_id = ? AND date = ?", args: [s.id, date] });
+
+    if (mode === "pulang") {
+      if (!existing.rows.length) return res.status(409).json({ error: "Belum tercatat masuk hari ini" });
+      if (existing.rows[0].time_out) return res.status(409).json({ error: "Sudah tercatat pulang" });
+      await db.execute({ sql: "UPDATE attendance SET time_out = ? WHERE id = ?", args: [timeStr, existing.rows[0].id] });
+      return res.json({ ok: true, student: s, mode: "pulang", timeStr });
+    }
+
+    if (existing.rows.length) return res.status(409).json({ error: "Sudah tercatat hari ini" });
+    const cutoff = minutesFromCutoff(await metaGet("entry_cutoff"));
+    const late = minutes !== null ? Math.max(0, minutes - cutoff) : 0;
+    const status = late > 0 ? "terlambat" : "hadir";
+    const id = `att-${s.id}-${date}`;
+    await db.execute({
+      sql: "INSERT INTO attendance (id, student_id, date, time_in, status, late_minutes, note) VALUES (?, ?, ?, ?, ?, ?, '')",
+      args: [id, s.id, date, timeStr, status, late],
+    });
+    res.json({ ok: true, id, student: s, status, lateMinutes: late, timeStr });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.get("/api/attendance/history", async (req, res) => {
+  const days = Math.min(30, Math.max(1, Number(req.query.days) || 7));
+  try {
+    const rs = await db.execute({
+      sql: "SELECT date, status, COUNT(*) AS total FROM attendance GROUP BY date, status ORDER BY date DESC LIMIT ?",
+      args: [days * 6],
+    });
+    res.json({ rows: rs.rows });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+/* ---- AI ---- */
+
+app.get("/api/ai/agents", (_req, res) => {
+  const s = serverAgents();
+  res.json({
+    ok: true,
+    catalog: s.catalog.map(({ envKey, ...rest }) => ({ ...rest, serverKey: envKey || null })),
+    providers: s.providers.map(({ envKey, ...rest }) => ({ ...rest, serverKey: envKey || null })),
+    configured: s.configured,
+    hasServerKey: s.hasServerKey,
+    custom: s.custom.map(({ token, ...rest }) => rest),
+  });
+});
+
+app.post("/api/ai/test", async (req, res) => {
+  const agent = resolveAgent(req, req.body?.agentId);
+  const started = Date.now();
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    let ok = false;
+    let detail = "";
+    let models = [];
+    try {
+      const url = agent.protocol === "anthropic" ? `${agent.baseUrl}/models` : `${agent.baseUrl}/models`;
+      const r = await fetch(url, {
+        signal: controller.signal,
+        headers: {
+          ...(agent.protocol === "anthropic"
+            ? { "x-api-key": agent.token, "anthropic-version": "2023-06-01" }
+            : agent.token
+            ? { authorization: `Bearer ${agent.token}` }
+            : {}),
+        },
+      });
+      if (r.ok) {
+        const data = await r.json().catch(() => ({}));
+        models = (data.data || data.models || []).map((m) => m.id || m.name).slice(0, 40);
+        ok = true;
+        detail = `${models.length} model tersedia`;
+      } else {
+        detail = `HTTP ${r.status}`;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!ok) {
+      const started2 = Date.now();
+      const probe = await callProvider(agent, [{ role: "user", content: "ping" }], { maxTokens: 5, timeoutMs: 15000 });
+      ok = Boolean(probe.text || probe.usage);
+      detail = ok ? "Chat completion merespons" : "Respons kosong";
+      return res.json({ ok, agent: { id: agent.id, name: agent.name, model: agent.model, baseUrl: agent.baseUrl }, latencyMs: Date.now() - started2, detail, models });
+    }
+    res.json({ ok, agent: { id: agent.id, name: agent.name, model: agent.model, baseUrl: agent.baseUrl }, latencyMs: Date.now() - started, detail, models });
+  } catch (err) {
+    res.status(200).json({
+      ok: false,
+      agent: { id: agent.id, name: agent.name, model: agent.model, baseUrl: agent.baseUrl },
+      latencyMs: Date.now() - started,
+      detail: err.name === "AbortError" ? "Timeout 15 detik" : String(err.message || err),
+    });
+  }
+});
+
+app.post("/api/ai/chat", async (req, res) => {
+  const started = Date.now();
+  try {
+    const agent = resolveAgent(req, req.body?.agentId);
+    const messages = Array.isArray(req.body?.messages) ? req.body.messages : [];
+    if (!messages.length) return res.status(400).json({ error: "messages wajib diisi" });
+
+    const sources = [];
+    const url = req.body?.url;
+    if (url) {
+      try {
+        const fetched = await fetchUrlContent(url);
+        sources.push({ url: fetched.url, title: fetched.title, length: fetched.length });
+        messages.unshift({
+          role: "system",
+          content: `Sumber web yang diambil pengguna (${fetched.url}) — judul: "${fetched.title}". Gunakan HANYA isi berikut sebagai fakta tentang tautan ini:\n\n${fetched.text}`,
+        });
+      } catch (err) {
+        sources.push({ url, error: String(err.message || err) });
+      }
+    }
+    if (agent.persona) messages.unshift({ role: "system", content: agent.persona });
+
+    const result = await callProvider(agent, messages, {
+      maxTokens: Number(req.body?.maxTokens) || 900,
+      timeoutMs: Number(req.body?.timeoutMs) || 25000,
+    });
+    const latencyMs = Date.now() - started;
+    const usage = result.usage || {};
+
+    db.execute({
+      sql: "INSERT INTO ai_usage (id, agent_id, model, tokens, latency_ms, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      args: [
+        `use-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        agent.id,
+        agent.model,
+        Number(usage.total_tokens || usage.output_tokens || 0) || Math.round((result.text || "").length / 3.5),
+        latencyMs,
+        new Date().toISOString(),
+      ],
+    }).catch(() => {});
+
+    res.json({
+      ok: true,
+      text: result.text,
+      agent: { id: agent.id, name: agent.name, model: agent.model, baseUrl: agent.baseUrl, protocol: agent.protocol },
+      usage,
+      latencyMs,
+      sources,
+    });
+  } catch (err) {
+    res.status(502).json({
+      ok: false,
+      error: err.name === "AbortError" ? "Provider timeout" : String(err.message || err),
+      latencyMs: Date.now() - started,
+    });
+  }
+});
+
+app.get("/api/fetch", async (req, res) => {
+  const url = String(req.query.url || "");
+  if (!url) return res.status(400).json({ error: "url wajib diisi" });
+  try {
+    const page = await fetchUrlContent(url);
+    res.json({ ok: true, ...page });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
+/* ---- telegram (real) ---- */
+
+app.post("/api/telegram/connect", async (req, res) => {
+  const token = String(req.body?.token || "").trim();
+  if (!/^\d{6,12}:[\w-]{20,}$/.test(token)) return res.status(400).json({ ok: false, error: "Format token BotFather tidak valid" });
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${token}/getMe`);
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !data.ok) return res.status(400).json({ ok: false, error: data.description || "Token ditolak Telegram" });
+    await metaSet("telegram_token", token);
+    await metaSet("telegram_bot", data.result?.username || "");
+    res.json({ ok: true, botUsername: data.result?.username, botName: data.result?.first_name, id: data.result?.id });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
+app.get("/api/telegram/status", async (_req, res) => {
+  try {
+    const token = await metaGet("telegram_token");
+    if (!token) return res.json({ ok: true, connected: false });
+    const r = await fetch(`https://api.telegram.org/bot${token}/getMe`);
+    const data = await r.json().catch(() => ({}));
+    res.json({ ok: true, connected: Boolean(data.ok), botUsername: data.result?.username || (await metaGet("telegram_bot")) });
+  } catch {
+    res.json({ ok: true, connected: false });
+  }
+});
+
+app.post("/api/telegram/send", async (req, res) => {
+  try {
+    const token = await metaGet("telegram_token");
+    if (!token) return res.status(400).json({ ok: false, error: "Bot Telegram belum tersambung" });
+    const { chatId, text } = req.body || {};
+    if (!chatId || !text) return res.status(400).json({ ok: false, error: "chatId dan text wajib" });
+    const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !data.ok) return res.status(400).json({ ok: false, error: data.description || "Telegram menolak pesan" });
+    res.json({ ok: true, messageId: data.result?.message_id });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
+/* ---- generic AI chat log ---- */
+
+app.post("/api/ai/log", async (req, res) => {
+  const { id, agentId, role, content } = req.body || {};
+  if (!id || !content) return res.status(400).json({ error: "id dan content wajib" });
+  try {
+    await db.execute({
+      sql: "INSERT INTO ai_chat (id, agent_id, role, content, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET content = excluded.content",
+      args: [id, agentId || "", role || "user", String(content).slice(0, 8000), new Date().toISOString()],
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+/* ---- legacy generic push (kept for backward compatibility) ---- */
 
 app.post("/api/:table", async (req, res) => {
   const allowed = ["classes", "info_posts", "announcements", "tasks", "notifications", "audit_log"];
@@ -113,10 +794,15 @@ app.post("/api/:table", async (req, res) => {
   if (!allowed.includes(t)) return res.status(400).json({ error: "invalid table" });
   const body = req.body || {};
   const keys = Object.keys(body);
+  if (!keys.length) return res.status(400).json({ error: "empty body" });
   const cols = keys.join(", ");
   const marks = keys.map(() => "?").join(", ");
-  await db.execute({ sql: `INSERT INTO ${t} (${cols}) VALUES (${marks})`, args: keys.map((k) => body[k]) });
-  res.json({ ok: true });
+  try {
+    await db.execute({ sql: `INSERT INTO ${t} (${cols}) VALUES (${marks})`, args: keys.map((k) => body[k]) });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
 });
 
 const PORT = process.env.PORT || 3000;

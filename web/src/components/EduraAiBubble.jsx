@@ -1,183 +1,376 @@
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useEdura } from "../store/eduraStore";
 import { RichText } from "./RichText";
+import Icon from "./Icon";
+import { Skeleton } from "./Skeleton";
 
 export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Halaman" }) {
-  const { aiConfig, aiAccess, aiChatMessages, pushAiMessage, clearAiChat, askEduraAi, createAnnouncement } = useEdura();
+  const {
+    aiAgents,
+    selectedAgentId,
+    setSelectedAgentId,
+    activeAgent,
+    aiChatMessages,
+    pushAiMessage,
+    clearAiChat,
+    askEduraAi,
+    createAnnouncement,
+    fetchUrlContext,
+    agentHasTransport,
+    aiAccess,
+    toast,
+    offline,
+  } = useEdura();
+
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [photoUrl, setPhotoUrl] = useState("");
+  const [url, setUrl] = useState("");
+  const [urlOpen, setUrlOpen] = useState(false);
+  const [pendingUrl, setPendingUrl] = useState(null);
   const [loading, setLoading] = useState(false);
-  const messages = aiChatMessages;
+  const [lastPrompt, setLastPrompt] = useState(null);
+  const [showAgents, setShowAgents] = useState(false);
+  const scrollerRef = useRef(null);
   const canWrite = aiAccess.write;
-  /* One shared chatroom lives in the store; every page only changes the context label. */
+  const ready = agentHasTransport(activeAgent) || offline;
+
+  const agentOptions = useMemo(
+    () => aiAgents.map((a) => ({ value: a.id, label: `${a.enabled ? "" : "○ "}${a.name}` })),
+    [aiAgents]
+  );
+
+  useEffect(() => {
+    const node = scrollerRef.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [aiChatMessages.length, loading, pendingUrl]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
   const handlePhoto = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 3_500_000) {
+      toast("Foto terlalu besar (maks 3,5 MB).", "warn");
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => setPhotoUrl(String(reader.result || ""));
     reader.readAsDataURL(file);
   };
 
+  const attachUrl = async () => {
+    const clean = url.trim();
+    if (!/^https?:\/\/\S+$/i.test(clean)) {
+      toast("Tulis URL lengkap, contoh https://…", "warn");
+      return;
+    }
+    setPendingUrl({ url: clean, loading: true });
+    const res = await fetchUrlContext(clean);
+    if (res.ok) {
+      setPendingUrl({ url: res.page.url, title: res.page.title, length: res.page.length, loading: false });
+      setUrlOpen(false);
+      toast(`Tautan diambil: ${res.page.length.toLocaleString("id-ID")} karakter.`, "ok");
+    } else {
+      setPendingUrl({ url: clean, error: res.error, loading: false });
+    }
+    setUrl("");
+  };
+
+  const ask = async (payload) => {
+    setLoading(true);
+    const res = await askEduraAi({ ...payload, pastMessages: aiChatMessages });
+    pushAiMessage({
+      sender: "ai",
+      text: res.text,
+      via: res.via,
+      error: res.error,
+      latencyMs: res.latencyMs,
+      usage: res.usage,
+      sources: res.sources,
+      draftAction: res.draftAction,
+      published: false,
+    });
+    setLoading(false);
+  };
+
   const send = async (e) => {
-    e.preventDefault();
-    if (!input.trim() && !photoUrl) return;
-    const userMsg = { id: `u-${Date.now()}`, sender: "user", text: input.trim(), photoUrl };
-    pushAiMessage(userMsg);
-    const currentPrompt = input.trim();
-    const currentPhoto = photoUrl;
+    e?.preventDefault?.();
+    const text = input.trim();
+    if (!text && !photoUrl && !pendingUrl) return;
+    pushAiMessage({ id: `u-${Date.now()}`, sender: "user", text, photoUrl, url: pendingUrl?.url });
+    setLastPrompt({ text, photoUrl, url: pendingUrl?.url });
     setInput("");
     setPhotoUrl("");
-    setLoading(true);
+    const attached = pendingUrl;
+    setPendingUrl(null);
+    await ask({ prompt: text, mode: "bubble", photoUrl, url: attached?.url });
+  };
 
-    const res = await askEduraAi({ prompt: currentPrompt, mode: "bubble", photoUrl: currentPhoto, pageContext: `${pageTitle} (${route})` });
-    pushAiMessage({ sender: "ai", text: res.text, via: res.via, draftAction: res.draftAction, published: false });
-    setLoading(false);
+  const retryLast = async () => {
+    if (!lastPrompt) return;
+    await ask(lastPrompt);
   };
 
   const publishDraft = (_msgId, draft) => {
     createAnnouncement(draft);
-    pushAiMessage({ sender: "ai", text: `Draft diterbitkan dari ${pageTitle}.`, via: "Edura action log", published: true });
+    pushAiMessage({ sender: "ai", text: `Draft "${draft.title}" diterbitkan dari ${pageTitle}.`, via: "Edura action log", published: true });
   };
 
-  return (
-    <>
-      {/* Floating Edura Bubble Button */}
+  if (!open) {
+    return (
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-label="Edura AI Chat"
-        className="fixed bottom-24 right-4 sm:bottom-6 sm:right-6 z-40 flex items-center gap-2.5 px-4 py-3 rounded-full glass-card-strong hover:scale-105 transition cursor-pointer shadow-2xl"
+        onClick={() => setOpen(true)}
+        aria-label={`Buka chat Edura AI${activeAgent ? ` — agen ${activeAgent.name}` : ""}`}
+        className="fixed right-4 z-40 flex items-center justify-center gap-2 h-12 w-12 sm:w-auto sm:px-4 rounded-full glass-card-strong hover:scale-[1.02] transition cursor-pointer shadow-2xl"
+        style={{ bottom: `calc(84px + env(safe-area-inset-bottom))` }}
       >
-        <span className="w-2 h-2 rounded-full bg-emerald-400" />
-        <span className="text-[12px] font-bold tracking-tight">Edura</span>
+        <span className={`absolute sm:static top-1.5 right-1.5 w-2 h-2 sm:w-2 sm:h-2 rounded-full ${ready ? "bg-[var(--ok)]" : "bg-[var(--warn)]"} live-dot`} aria-hidden="true" />
+        <Icon name="sparkles" size={18} />
+        <span className="t-300 font-extrabold tracking-tight hidden sm:inline">Edura</span>
+        {activeAgent && <span className="t-200 text-[var(--text-muted)] hidden sm:inline">· {activeAgent.name}</span>}
       </button>
+    );
+  }
 
-      {open && (
-        <div className="fixed bottom-36 right-4 sm:bottom-22 sm:right-6 w-[min(395px,calc(100vw-28px))] h-[min(560px,76dvh)] glass-card-strong z-50 flex flex-col overflow-hidden shadow-2xl">
-          {/* Header */}
-          <div className="px-4 py-3 border-b border-[var(--glass-border)] flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-[13.5px] font-extrabold truncate">Edura</div>
-              <div className="text-[10.5px] text-[var(--text-muted)] truncate">
-                {pageTitle} · {aiAccess.label}
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={clearAiChat}
-                className="text-[10.5px] font-bold px-2.5 py-1 rounded-full glass-tile cursor-pointer"
-              >
-                Bersihkan
-              </button>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="w-7 h-7 rounded-full glass-tile flex items-center justify-center text-[13px] font-bold cursor-pointer"
-                aria-label="Tutup"
-              >
-                x
-              </button>
-            </div>
+  return (
+    <div
+      role="dialog"
+      aria-label="Edura AI"
+      className="fixed right-2 sm:right-4 z-50 flex flex-col glass-card-strong overflow-hidden shadow-2xl anim-pop-in"
+      style={{
+        bottom: `calc(84px + env(safe-area-inset-bottom))`,
+        width: "min(400px, calc(100vw - 16px))",
+        maxHeight: "min(620px, calc(100dvh - 130px))",
+      }}
+    >
+      <header className="px-4 py-3 border-b border-[var(--border-soft)] flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="t-300 font-extrabold truncate flex items-center gap-2">
+            <span className={`w-2 h-2 rounded-full shrink-0 ${ready ? "bg-[var(--ok)]" : "bg-[var(--warn)]"}`} aria-hidden="true" />
+            Edura
           </div>
+          <div className="t-200 text-[var(--text-muted)] truncate mt-0.5">
+            {activeAgent ? `${activeAgent.name} · ${activeAgent.status || "belum diuji"}` : "Tanpa agen aktif"} · {aiAccess.label}
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button type="button" onClick={() => setShowAgents((v) => !v)} aria-expanded={showAgents} className="glass-tile px-2.5 py-2 rounded-full t-200 font-bold cursor-pointer flex items-center gap-1">
+            <Icon name="bot" size={13} /> Agen
+          </button>
+          <button type="button" onClick={clearAiChat} className="glass-tile px-2.5 py-2 rounded-full t-200 font-bold cursor-pointer">
+            Bersihkan
+          </button>
+          <button type="button" onClick={() => setOpen(false)} aria-label="Tutup chat" className="w-9 h-9 rounded-full glass-tile grid place-items-center cursor-pointer">
+            <Icon name="close" size={14} />
+          </button>
+        </div>
+      </header>
 
-          {/* Messages */}
-          <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
-            {messages.map((m) => (
-              <div key={m.id} className={`flex flex-col ${m.sender === "user" ? "items-end" : "items-start"}`}>
-                <div
-                  className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[12.5px] leading-relaxed whitespace-pre-line ${
-                    m.sender === "user"
-                      ? "bg-[var(--accent)] text-[var(--accent-ink)] font-semibold"
-                      : "glass-tile text-[var(--text-main)]"
+      {showAgents && (
+        <div className="px-4 py-3 border-b border-[var(--border-soft)] space-y-2 bg-[var(--surface-3)]">
+          <label className="t-200 font-bold text-[var(--text-muted)] block" htmlFor="agent-select">
+            Pilih agen
+          </label>
+          <div id="agent-select">
+            {agentOptions.map((opt) => {
+              const agent = aiAgents.find((a) => a.id === opt.value);
+              const chosen = agent.id === selectedAgentId;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  aria-pressed={chosen}
+                  onClick={() => setSelectedAgentId(agent.id)}
+                  className={`w-full text-left px-3 py-2.5 rounded-xl t-300 flex items-center justify-between gap-2 cursor-pointer ${
+                    chosen ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "glass-tile"
                   }`}
                 >
-                  {m.photoUrl && (
-                    <img src={m.photoUrl} alt="Lampiran" className="w-full max-h-36 object-cover rounded-xl mb-2" />
-                  )}
-                  <div><RichText text={m.text} /></div>
-
-                  {/* Interactive Write Template Card inside Bubble */}
-                  {m.draftAction && (
-                    <div className="mt-2.5 p-3 rounded-xl bg-black/25 border border-white/15 space-y-1.5">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">Draft</div>
-                      <div className="text-[12.5px] font-bold">{m.draftAction.title}</div>
-                      <div className="text-[11px] text-[var(--text-muted)]">
-                        Target: {m.draftAction.target} · {m.draftAction.schedule}
-                      </div>
-                      {m.draftAction.photoUrl && (
-                        <img
-                          src={m.draftAction.photoUrl}
-                          alt="Draft"
-                          className="w-full h-24 object-cover rounded-lg"
-                        />
-                      )}
-                      <button
-                        type="button"
-                        disabled={m.published}
-                        onClick={() => publishDraft(m.id, m.draftAction)}
-                        className={`w-full mt-1 py-2 rounded-full text-[11.5px] font-bold transition cursor-pointer ${
-                          m.published
-                            ? "bg-emerald-500/25 text-emerald-200 cursor-default"
-                            : "bg-emerald-400 text-[#06231F] hover:bg-emerald-300"
-                        }`}
-                      >
-                        {m.published ? "Diterbitkan" : "Terbitkan"}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-            {loading && (
-              <div className="text-[11.5px] text-[var(--text-muted)] px-2">Memproses...</div>
-            )}
-          </div>
-
-          {/* Photo preview + Input */}
-          <form onSubmit={send} className="p-3 border-t border-[var(--glass-border)] space-y-2">
-            {photoUrl && (
-              <div className="flex items-center justify-between gap-2 glass-tile px-2.5 py-1.5">
-                <div className="flex items-center gap-2">
-                  <img src={photoUrl} alt="Preview" className="w-8 h-8 rounded-lg object-cover" />
-                  <span className="text-[11px]">Foto siap dilampirkan</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPhotoUrl("")}
-                  className="text-[11px] font-bold text-rose-400"
-                >
-                  Hapus
+                  <span className="min-w-0">
+                    <span className="font-extrabold block truncate">{agent.name}</span>
+                    <span className={`t-200 block truncate ${chosen ? "" : "text-[var(--text-muted)]"}`}>
+                      {agent.tag || agent.model} · {agent.status || "belum diuji"}
+                    </span>
+                  </span>
+                  {chosen && <Icon name="check" size={14} />}
                 </button>
-              </div>
-            )}
-            <div className="flex items-center gap-1.5">
-              <label className="w-9 h-9 rounded-full glass-tile flex items-center justify-center cursor-pointer shrink-0" title="Lampirkan foto">
-                <input type="file" accept="image/*" onChange={handlePhoto} className="hidden" />
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <rect x="3" y="5" width="18" height="14" rx="2" />
-                  <circle cx="8.5" cy="10.5" r="1.5" />
-                  <path d="M21 15l-5-5L5 19" />
-                </svg>
-              </label>
-              <input
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder={canWrite ? "Tulis pesan atau perintah" : "Tulis pertanyaan"}
-                className="flex-1 glass-input rounded-full px-3.5 py-2 text-[12.5px]"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] text-[12px] font-bold shrink-0 cursor-pointer"
-              >
-                Kirim
-              </button>
-            </div>
-          </form>
+              );
+            })}
+          </div>
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <span className="t-200 text-[var(--text-faint)]">Token & model diatur di Pengaturan</span>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                navigate?.("/pengaturan");
+              }}
+              className="t-200 font-bold text-[var(--accent)] cursor-pointer"
+            >
+              Buka Pengaturan
+            </button>
+          </div>
         </div>
       )}
-    </>
+
+      <div ref={scrollerRef} className="flex-1 overflow-y-auto p-3.5 space-y-3 scroll-thin">
+        {aiChatMessages.map((m) => (
+          <div key={m.id} className={`flex flex-col ${m.sender === "user" ? "items-end" : "items-start"}`}>
+            <div
+              className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 t-300 leading-relaxed ${
+                m.sender === "user" ? "bg-[var(--accent)] text-[var(--accent-ink)] font-semibold" : "glass-tile"
+              }`}
+            >
+              {m.photoUrl && <img src={m.photoUrl} alt="Lampiran" className="w-full max-h-36 object-cover rounded-xl mb-2" />}
+              {m.url && (
+                <span className={`t-200 inline-flex items-center gap-1 mb-1.5 px-2 py-0.5 rounded-full ${m.sender === "user" ? "bg-black/15" : "glass-tile"}`}>
+                  <Icon name="link" size={11} /> {m.url}
+                </span>
+              )}
+              <div className="whitespace-pre-wrap break-words">
+                <RichText text={m.text || ""} />
+              </div>
+
+              {m.error && (
+                <p className="mt-2 badge badge-warn">
+                  <Icon name="alert" size={12} /> {m.error}
+                </p>
+              )}
+
+              {m.draftAction && (
+                <div className="mt-2.5 p-3 rounded-xl inset space-y-1.5">
+                  <div className="t-200 font-extrabold uppercase tracking-wide fg-ok">Draft</div>
+                  <div className="t-300 font-extrabold">{m.draftAction.title}</div>
+                  <div className="t-200 text-[var(--text-muted)]">
+                    Target: {m.draftAction.target} · {m.draftAction.schedule}
+                  </div>
+                  {m.draftAction.photoUrl && <img src={m.draftAction.photoUrl} alt="Draft" className="w-full h-24 object-cover rounded-lg" />}
+                  <button
+                    type="button"
+                    disabled={m.published}
+                    onClick={() => publishDraft(m.id, m.draftAction)}
+                    className="btn btn-primary w-full mt-1 btn-sm"
+                  >
+                    {m.published ? "Diterbitkan" : "Terbitkan"}
+                  </button>
+                </div>
+              )}
+
+              {m.sender === "ai" && (
+                <div className="t-100 text-[var(--text-faint)] mt-2 flex flex-wrap gap-2">
+                  {m.via && <span>{m.via}</span>}
+                  {m.latencyMs > 0 && <span>· {m.latencyMs} ms</span>}
+                  {m.usage?.total_tokens > 0 && <span>· {m.usage.total_tokens} token</span>}
+                  {!m.published && m.published === false && null}
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+
+        {loading && (
+          <div className="glass-tile rounded-2xl px-3.5 py-3 space-y-2" role="status" aria-live="polite" aria-label="Edura sedang menjawab">
+            <div className="flex gap-1 mb-1" aria-hidden="true">
+              {[0, 1, 2].map((i) => (
+                <span key={i} className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] typing-dot" style={{ animationDelay: `${i * 120}ms` }} />
+              ))}
+            </div>
+            <Skeleton h={10} w="88%" />
+            <Skeleton h={10} w="72%" />
+            <Skeleton h={10} w="45%" />
+          </div>
+        )}
+      </div>
+
+      <form onSubmit={send} className="p-3 border-t border-[var(--border-soft)] space-y-2">
+        {urlOpen && (
+          <div className="flex gap-2 anim-slide-down">
+            <input
+              type="url"
+              inputMode="url"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  attachUrl();
+                }
+              }}
+              placeholder="https://contoh.sch.id/berita"
+              aria-label="URL tautan"
+              data-autofocus
+              className="flex-1 glass-input rounded-full px-3.5 py-2 t-300 min-w-0"
+            />
+            <button type="button" onClick={attachUrl} className="btn btn-primary btn-sm shrink-0">
+              Ambil
+            </button>
+          </div>
+        )}
+
+        {pendingUrl && (
+          <div className="flex items-center justify-between gap-2 glass-tile px-2.5 py-2">
+            <span className="t-200 truncate flex items-center gap-1.5 min-w-0">
+              <Icon name={pendingUrl.loading ? "loader" : pendingUrl.error ? "alert" : "link"} size={12} />
+              <span className="truncate">{pendingUrl.loading ? "Mengambil tautan…" : pendingUrl.error ? `${pendingUrl.url} — ${pendingUrl.error}` : `${pendingUrl.title} (${pendingUrl.length} karakter)`}</span>
+            </span>
+            {!pendingUrl.loading && (
+              <button type="button" onClick={() => setPendingUrl(null)} className="t-200 font-bold fg-danger cursor-pointer shrink-0">
+                Hapus
+              </button>
+            )}
+          </div>
+        )}
+        {photoUrl && (
+          <div className="flex items-center justify-between gap-2 glass-tile px-2.5 py-1.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <img src={photoUrl} alt="Preview" className="w-8 h-8 rounded-lg object-cover shrink-0" />
+              <span className="t-200 truncate">Foto siap dilampirkan</span>
+            </div>
+            <button type="button" onClick={() => setPhotoUrl("")} className="t-200 font-bold fg-danger cursor-pointer">
+              Hapus
+            </button>
+          </div>
+        )}
+
+        <div className="flex items-center gap-1.5">
+          <label className="w-10 h-10 rounded-full glass-tile grid place-items-center cursor-pointer shrink-0" title="Lampirkan foto">
+            <input type="file" accept="image/*" onChange={handlePhoto} className="hidden" />
+            <Icon name="image" size={16} />
+          </label>
+          <button
+            type="button"
+            onClick={() => setUrlOpen((v) => !v)}
+            aria-expanded={urlOpen}
+            className={`w-10 h-10 rounded-full glass-tile grid place-items-center cursor-pointer shrink-0 ${pendingUrl?.url ? "fg-ok" : ""}`}
+            title="Ambil isi tautan"
+            aria-label="Ambil isi tautan"
+          >
+            <Icon name="link" size={16} />
+          </button>
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder={canWrite ? "Tulis pesan atau perintah" : "Tulis pertanyaan"}
+            aria-label="Pesan untuk Edura"
+            className="flex-1 glass-input rounded-full px-3.5 py-2 t-300 min-w-0"
+          />
+          <button type="submit" disabled={loading} className="btn btn-primary btn-sm px-4 shrink-0">
+            {loading ? "…" : "Kirim"}
+          </button>
+        </div>
+        {lastPrompt && (
+          <button type="button" onClick={retryLast} className="t-200 font-bold text-[var(--text-muted)] hover:text-[var(--text-main)] cursor-pointer">
+            Ulangi pertanyaan terakhir
+          </button>
+        )}
+      </form>
+    </div>
   );
 }

@@ -15,7 +15,7 @@ export function RichText({ text = "" }) {
         }
         if (part.startsWith("`") && part.endsWith("`")) {
           return (
-            <code key={i} className="font-mono text-[11px] bg-white/15 px-1.5 py-0.5 rounded-md">
+            <code key={i} className="mono t-200 px-1.5 py-0.5 rounded-md" style={{ background: "var(--surface-3)" }}>
               {part.slice(1, -1)}
             </code>
           );

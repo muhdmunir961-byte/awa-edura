@@ -1,0 +1,144 @@
+# AWA EDURA — Polish Report
+
+Date: 2026-12-18
+Scope: `web/` (Vite + React 19 + Tailwind 4), `backend/` (Express + Turso), Cloudflare Pages deploy.
+Companion documents: `docs/AUDIT.md` (findings, P0–P3) and `docs/PLAN.md` (direction, tokens, decisions).
+
+---
+
+## 1. What shipped
+
+### Design system (`web/src/index.css`)
+- Semantic tokens per theme (`obsidian`, `emerald`, `sapphire`, `porcelain`): `--surface-1/2/3`,
+  `--border-soft/strong/inset`, `--text-strong/main/muted/faint`, `--ok/warn/danger/info` (+ soft),
+  `--ring`, `--shadow-1/2/3`, chart palette `--chart-1..6`, `--grid-line`.
+- Three surface tiers with a radius scale (22 / 16 / 12 / pill) instead of one 26px card.
+- Rem type scale: 8 headline utilities (`t-100` … `t-800`, headings fluid via `clamp()`), `num`
+  (tabular figures), `mono`, `.badge` + `.badge-ok/warn/danger/info/muted/accent`, `.btn` +
+  `.btn-primary/ghost/danger/sm`. **No `px` font sizes remain** in `web/src`.
+- Motion tokens (`--ease-out`, `--ease-in-out`, `--dur-*`), reduced-motion honoured, single shimmer
+  keyframe for skeletons, focus ring on every control.
+- `index.html`: removed `user-scalable=no`, added `viewport-fit=cover`, font preload, theme-color.
+- `public/_headers`: `Permissions-Policy: camera=(self)` — the old `camera=()` **blocked the QR
+  scanner**; CSP now allows `img-src https:` for remote avatars.
+
+### Skeletons (`components/Skeleton.jsx`)
+`Skeleton`, `SkeletonText`, `SkeletonRow`, `SkeletonList`, `SkeletonStat`, `SkeletonCard`,
+`SkeletonGrid`, `SkeletonChart` (donut / bar / trend), `SkeletonPage`. Every API-backed list,
+chart, card grid and the AI reply now shows a sized skeleton while `hydrating`.
+
+### Charts (`components/AnalyticsCharts.jsx` + `lib/stats.js`)
+- `DonutChart`: real SVG arc paths, gap applied as an angle inset (not by shortening the dash
+  array), largest-remainder percentages that sum to exactly 100, hover/focus readout, hidden
+  table, empty state.
+- `BarChart`: nice-number y axis, gridlines, honest `null` bars (no 25% floor, no "92% if empty"),
+  per-bar label + caption, focusable.
+- `TrendChart`: series computed from stored attendance records per date (Sunday skipped), y scale
+  from the data range, gaps where a day has no records, tooltip, table alternative.
+- All chart colour comes from theme tokens; the TV "IPK sekolah" is now the real mean of
+  `scoreAvg` instead of the literal 3.74.
+
+### Data layer (`lib/api.js`, `store/eduraStore.jsx`)
+- `GET /api/state/bundle` on boot, localStorage cache fallback, `offline` + `syncPending` flags,
+  an offline write queue that flushes on `online`, per-request timeouts and typed `ApiError`.
+- Optimistic writes go through `POST /api/state/:table` (upsert) and `DELETE /api/state/:table/:id`.
+- Real 7-day attendance history (records, not literals); `attendance` = today's slice of `history`.
+- Every mutation broadcasts (leave approvals included), audit log entry written for each action.
+
+### AI: agents, API and URL
+- `aiAgents` (4 seeded personas: Admin, Tutor, Writer, Research) with editable name, tag, persona,
+  base URL, model, token, protocol (OpenAI-compatible or Anthropic), temperature, priority,
+  vision flag, enable/disable, add/remove, **and a real "Uji koneksi"** that calls the provider and
+  records latency.
+- Choose the agent in the chat bubble ("Agen" panel) and in Pengaturan ("Jadikan agen chat").
+- `POST /api/ai/chat` proxies server-side (keys can stay on the server: `OPENAI_API_KEY`,
+  `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `AI_AGENTS` JSON);
+  the browser falls back to a direct call when only a client token exists.
+- **Fetch via URL**: paste a link in the bubble or on the Canvas page → `GET /api/fetch?url=` →
+  SSRF-guarded (http/https only, private ranges blocked after DNS lookup, 4 redirects, 9 s
+  timeout, 400 KB cap, HTML→text + title) → injected as a system source for the answer.
+- Replies show which agent/model answered, latency and token usage; provider errors are surfaced
+  with the real message, and "Ulangi pertanyaan terakhir" retries.
+- Local deterministic assistant remains for the no-key / offline case and is labelled as such.
+
+### Backend (`backend/src/index.js`)
+New/extended: `/api/state/bundle`, `/api/state/:table` upsert, `DELETE /api/state/:table/:id`,
+`/api/auth/roles`, `/api/auth/login` (6 roles, HMAC token), `/api/auth/me`,
+`/api/system/status` + `/api/system/maintenance` (owner by token **or** control key),
+`/api/system/settings`, `/api/attendance/scan` (cutoff from `meta.entry_cutoff`, pulang mode),
+`/api/attendance/history`, `/api/ai/agents`, `/api/ai/test`, `/api/ai/chat`, `/api/fetch`,
+`/api/telegram/connect|status|send` (real BotFather `getMe` + `sendMessage`), `/api/ai/log`.
+Schema grew: `teachers`, `assessments`, `leave_letters`, `tv_accounts`, `ai_chat`, `ai_usage`,
+`classes.pulang_mode`, `classes.pulang_time`.
+
+### Fixed bugs (from the audit)
+| Audit # | Fix |
+|---|---|
+| 1 | Store hydrates from the server (`bundle`) + offline cache + write queue |
+| 2 | TV token gate validates against real TV accounts (wrong token shows an error) |
+| 3 | `?student=` is reactive (`useRouteSearch`) — the card switches when opened from the student grid |
+| 4 | Agent choice, priority fallback, timeout, error surface, usage tracking |
+| 5 | Student average recomputed from all saved subject scores, no double count |
+| 6 | Scan clock is the real WIB time (manual override only on purpose) |
+| 7 | CSV export: UTF-8 BOM + deferred `revokeObjectURL` |
+| 8 | Login calls `POST /api/auth/login`; real error surface; no pre-filled password |
+| 9 | Leave approval broadcasts attendance + persists |
+| 10 | Maintenance mode persists to the server |
+| 11–16 | Charts rebuilt from records; no literals; empty states; a11y tables |
+| 17–27 | Rem scale, 3 surface tiers, semantic colours, 44px targets, safe-area insets, dialogs, aria-live toast |
+| 28–34 | i18n keys for nav + page titles, dynamic class lists, honest counts, deactivate/delete TV accounts |
+
+### New files
+`components/Skeleton.jsx`, `components/Icon.jsx`, `components/Dialog.jsx`, `lib/stats.js`,
+`lib/router.js`, `scripts/cf-deploy.mjs`, `docs/*`.
+
+---
+
+## 2. Verification evidence
+
+Build: `node node_modules/vite/bin/vite.js build` → OK
+(`index-g4sl_hje.js` 495 kB / 142 kB gzip, `index-DUFPcvFa.css` 46.6 kB / 10.4 kB gzip).
+
+Playwright sweep (Chromium, real browser) against the production build served by `vite preview`
+with the new backend on `127.0.0.1:3111`:
+
+- 18 routes × viewports **360×640, 390×844, 768×1024, 844×390, 1440×900**:
+  **0 console errors, 0 page errors, 0 horizontal overflow** after the last fixes
+  (`/` and `/edura-canvas` overflowed at 360px and were fixed).
+- Touch targets: only the deliberately `sr-only` file inputs and 16px checkboxes inside 44px labels
+  are under 28px.
+- Interaction suite (all PASS):
+  bubble opens · agent list shows 4 agents · choose agent · attach URL fetches from the server ·
+  send message (draft card) · scan class + tap Scan · test agent connection ·
+  open QR card from student (`kartu-qr?student=stu-1`) · TV gate rejects a wrong token ·
+  TV gate accepts `TV-CB09-8812` · CSV export filename + BOM `efbbbf` · login as wali murid.
+
+Backend endpoint checks (curl against the local Express server with a test double for libSQL):
+`/health` 1.1.0 · `/api/ai/agents` catalog · `/api/state/bundle` · student upsert → scan → duplicate
+409 · `/api/auth/roles` · unconfigured login 503 · `/api/ai/test` and `/api/ai/chat` return the real
+provider error when no key is set · Telegram rejects a malformed token · maintenance 403 without a
+key · `/api/fetch` real page (example.com) + rejects `notaurl` and `http://127.0.0.1` ·
+`/api/attendance/history` grouping.
+
+Deployed: Cloudflare Pages project `awa-edura`, deployment `ed62948c-7f56-46e1-9521-8953a169bf00`.
+`https://sdncb09-edura.awatech.my.id/` serves the new bundle and the corrected headers
+(`permissions-policy: camera=(self)`, CSP with `img-src … https:`).
+
+---
+
+## 3. Open items (need a decision or a secret)
+
+1. **Backend redeploy.** `sdncb09-api.awatech.my.id` still runs the previous build (its `/health`
+   has no `version` and `/api/state/bundle` answers 400). Push to `main` and trigger the Coolify
+   deploy, or run `ssh`/Coolify "Deploy" for the `backend/` service. Until then the UI shows the
+   honest "Lokal" badge and resolves bundle → 400 → cache/seed (verified working).
+2. **AI keys.** Set `OPENAI_API_KEY` (or Groq / OpenRouter / Anthropic / Gemini) on the server, or
+   paste a token per agent in Pengaturan. Without a key the assistant answers from the local
+   fallback and the connection test reports the provider's real message.
+3. **Login accounts.** `OWNER_EMAIL/PASSWORD`, `EDURA_ADMIN_*`, `SCHOOL_ADMIN_*`, `HOMEROOM_*`,
+   `SCANNER_*`, `PARENT_*` are all empty, so `/api/auth/login` answers 503 and the UI falls back to a
+   local role session (the role grid marks unconfigured roles with a dot from `/api/auth/roles`).
+4. **Telegram token.** `POST /api/telegram/connect` verifies the token with Telegram `getMe`; the
+   bot token is stored in `meta` on the server. Until then the status card stays "belum tersambung".
+5. **npm on this device** fails to install packages (cache rename `ENOENT`), which is why
+   `web/scripts/cf-deploy.mjs` deploys Pages through the REST API instead of wrangler.

@@ -1,28 +1,23 @@
 import React, { useState } from "react";
 import AppShell from "../components/AppShell";
 import GlassSelect from "../components/GlassSelect";
+import { SkeletonList } from "../components/Skeleton";
+import Icon from "../components/Icon";
 import { useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
 
+const SCHEDULES = ["Kirim Sekarang", "Besok, 07.00 WIB", "Jumat, 19.00 WIB"];
+const SUBJECTS = ["Matematika", "Bahasa Indonesia", "IPA", "IPS", "Pendidikan Pancasila", "Seni Budaya", "PJOK"];
+
 export default function PengumumanPage({ navigate }) {
-  const { lang, classes, announcements, tasks, createAnnouncement, createTask, toggleTaskReminder } = useEdura();
+  const { lang, classes, announcements, tasks, createAnnouncement, createTask, toggleTaskReminder, hydrating, students } = useEdura();
   const t = useT(lang);
   const [tab, setTab] = useState("acara");
 
-  const [annForm, setAnnForm] = useState({
-    title: "",
-    target: "Semua Wali Murid",
-    schedule: "Kirim Sekarang",
-    body: "",
-    photoUrl: "",
-  });
-
-  const [taskForm, setTaskForm] = useState({
-    classId: "6A",
-    subject: "Matematika",
-    title: "",
-    dueDate: "Besok, 06.30 WIB",
-  });
+  const [annForm, setAnnForm] = useState({ title: "", target: "Semua Wali Murid", schedule: SCHEDULES[0], body: "", photoUrl: "" });
+  const [annError, setAnnError] = useState("");
+  const [taskForm, setTaskForm] = useState({ classId: classes[0]?.id || "6A", subject: SUBJECTS[0], title: "", dueDate: "" });
+  const [taskError, setTaskError] = useState("");
 
   const handlePhoto = (e) => {
     const file = e.target.files?.[0];
@@ -34,176 +29,220 @@ export default function PengumumanPage({ navigate }) {
 
   const submitAnn = (e) => {
     e.preventDefault();
-    if (!annForm.title.trim()) return;
+    if (annForm.title.trim().length < 4) return setAnnError("Judul minimal 4 karakter.");
+    if (annForm.body.trim().length < 8) return setAnnError("Isi pesan minimal 8 karakter.");
+    setAnnError("");
     createAnnouncement({ ...annForm, hasPhoto: Boolean(annForm.photoUrl) });
-    setAnnForm({ title: "", target: "Semua Wali Murid", schedule: "Kirim Sekarang", body: "", photoUrl: "" });
+    setAnnForm({ title: "", target: "Semua Wali Murid", schedule: SCHEDULES[0], body: "", photoUrl: "" });
   };
 
   const submitTask = (e) => {
     e.preventDefault();
-    if (!taskForm.title.trim()) return;
-    createTask(taskForm);
-    setTaskForm({ classId: "6A", subject: "Matematika", title: "", dueDate: "Besok, 06.30 WIB" });
+    if (!taskForm.title.trim()) return setTaskError("Isi tugas wajib ditulis.");
+    if (!taskForm.dueDate) return setTaskError("Batas pengumpulan wajib diisi.");
+    setTaskError("");
+    const dt = new Date(taskForm.dueDate);
+    const dueDate = Number.isNaN(dt.getTime())
+      ? taskForm.dueDate
+      : `${dt.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" })}${taskForm.dueTime ? `, ${taskForm.dueTime}` : ""}`;
+    createTask({ ...taskForm, dueDate });
+    setTaskForm({ ...taskForm, title: "", dueDate: "" });
   };
+
+  const linkedGuardians = students.filter((s) => s.guardian?.telegramLinked && s.status === "aktif").length;
 
   return (
     <AppShell route="/pengumuman" navigate={navigate} title={t("eventsTitle")} subtitle={t("eventsSub")}>
-      <div className="inline-flex glass-card p-1.5 rounded-full">
-        <button
-          type="button"
-          onClick={() => setTab("acara")}
-          className={`px-5 py-2 rounded-full text-[12px] font-bold cursor-pointer transition ${
-            tab === "acara" ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "text-[var(--text-muted)]"
-          }`}
-        >
-          Acara &amp; Pengumuman (Admin)
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("tugas")}
-          className={`px-5 py-2 rounded-full text-[12px] font-bold cursor-pointer transition ${
-            tab === "tugas" ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "text-[var(--text-muted)]"
-          }`}
-        >
-          Tugas Per Kelas (Wali Kelas)
-        </button>
+      <div className="inline-flex glass-card p-1.5 rounded-full" role="tablist" aria-label="Jenis publikasi">
+        {[
+          { id: "acara", label: "Acara & pengumuman" },
+          { id: "tugas", label: "Tugas per kelas" },
+        ].map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            onClick={() => setTab(item.id)}
+            className={`px-4 sm:px-5 py-2.5 rounded-full t-300 font-bold cursor-pointer transition ${
+              tab === item.id ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "text-[var(--text-muted)]"
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
       </div>
 
       {tab === "acara" ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           <form onSubmit={submitAnn} className="lg:col-span-5 glass-card p-5 space-y-3">
-            <h3 className="text-[15px] font-extrabold">Buat Acara / Pengumuman</h3>
+            <h2 className="t-400 font-extrabold">Buat acara / pengumuman</h2>
+            <p className="t-200 text-[var(--text-muted)]">
+              {linkedGuardians} wali murid sudah tertaut Telegram dan siap menerima pesan.
+            </p>
             <input
               type="text"
               required
               value={annForm.title}
               onChange={(e) => setAnnForm({ ...annForm, title: e.target.value })}
-              placeholder="Judul acara atau pengumuman..."
-              className="w-full glass-input rounded-2xl px-4 py-2.5 text-[13px]"
+              placeholder="Judul acara atau pengumuman…"
+              aria-label="Judul pengumuman"
+              className="w-full glass-input rounded-2xl px-4 py-2.5 t-300"
             />
             <div className="grid grid-cols-2 gap-2.5">
-              <GlassSelect
-                value={annForm.target}
-                onChange={(v) => setAnnForm({ ...annForm, target: v })}
-                options={["Semua Wali Murid", ...classes.map((c) => c.name)]}
-              />
-              <GlassSelect
-                value={annForm.schedule}
-                onChange={(v) => setAnnForm({ ...annForm, schedule: v })}
-                options={["Kirim Sekarang", "Besok, 07.00 WIB", "Jumat, 19.00 WIB"]}
-              />
+              <GlassSelect value={annForm.target} onChange={(v) => setAnnForm({ ...annForm, target: v })} ariaLabel="Target penerima" options={["Semua Wali Murid", ...classes.map((c) => c.name)]} />
+              <GlassSelect value={annForm.schedule} onChange={(v) => setAnnForm({ ...annForm, schedule: v })} ariaLabel="Jadwal kirim" options={SCHEDULES} />
             </div>
             <textarea
-              rows={3}
+              rows={4}
               required
               value={annForm.body}
               onChange={(e) => setAnnForm({ ...annForm, body: e.target.value })}
-              placeholder="Isi pesan Telegram & Channel..."
-              className="w-full glass-input rounded-2xl p-3 text-[13px]"
+              placeholder="Isi pesan Telegram & channel…"
+              aria-label="Isi pengumuman"
+              className="w-full glass-input rounded-2xl p-3 t-300"
             />
-            <label className="glass-tile p-3 flex items-center justify-between gap-2 cursor-pointer text-[12px] font-semibold">
-              <span>{annForm.photoUrl ? "Foto terlampir (ganti)" : "Lampirkan foto acara"}</span>
-              <input type="file" accept="image/*" onChange={handlePhoto} className="hidden" />
-              {annForm.photoUrl && <img src={annForm.photoUrl} alt="Preview" className="w-10 h-10 rounded-lg object-cover" />}
+            <label className="glass-tile p-3 flex items-center justify-between gap-2 cursor-pointer t-300 font-semibold">
+              <span className="flex items-center gap-2">
+                <Icon name="image" size={15} /> {annForm.photoUrl ? "Foto terlampir (ganti)" : "Lampirkan foto acara"}
+              </span>
+              <input type="file" accept="image/*" onChange={handlePhoto} className="sr-only" />
+              {annForm.photoUrl && <img src={annForm.photoUrl} alt="Pratinjau" className="w-10 h-10 rounded-lg object-cover" />}
             </label>
-            <button type="submit" className="w-full bg-[var(--accent)] text-[var(--accent-ink)] rounded-full py-3 text-[13px] font-extrabold cursor-pointer">
-              Kirim / Jadwalkan Pengumuman
+            {annError && (
+              <p role="alert" className="badge badge-danger">
+                <Icon name="alert" size={12} /> {annError}
+              </p>
+            )}
+            <button type="submit" className="btn btn-primary w-full">
+              Kirim / jadwalkan pengumuman
             </button>
           </form>
 
           <section className="lg:col-span-7 glass-card p-5 space-y-3">
-            <h3 className="text-[15px] font-extrabold">Riwayat Acara &amp; Pengumuman</h3>
-            {announcements.map((a) => (
-              <div key={a.id} className="glass-tile p-4 space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="text-[14.5px] font-extrabold">{a.title}</div>
-                    <div className="text-[11px] text-[var(--text-muted)]">
-                      Target: {a.target} · {a.schedule} {a.hasPhoto ? "· Lampiran foto" : ""}
+            <h2 className="t-400 font-extrabold">Riwayat pengumuman</h2>
+            {hydrating ? (
+              <SkeletonList rows={3} avatar={false} />
+            ) : announcements.length === 0 ? (
+              <p className="glass-tile p-6 text-center t-300 text-[var(--text-muted)]">Belum ada pengumuman terkirim.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {announcements.map((a) => (
+                  <article key={a.id} className="glass-tile p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="t-400 font-extrabold">{a.title}</h3>
+                        <p className="t-200 text-[var(--text-muted)]">
+                          Target {a.target} · {a.schedule}
+                          {a.hasPhoto ? " · lampiran foto" : ""}
+                        </p>
+                      </div>
+                      <span className={`badge shrink-0 num ${a.status === "terkirim" ? "badge-ok" : "badge-warn"}`}>
+                        Terkirim {a.sentCount}/{a.totalCount}
+                      </span>
                     </div>
-                  </div>
-                  <span className="bg-emerald-500/20 text-emerald-300 text-[10.5px] font-bold px-2.5 py-1 rounded-full shrink-0">
-                    Terkirim {a.sentCount}/{a.totalCount}
-                  </span>
-                </div>
-                {a.photoUrl && <img src={a.photoUrl} alt={a.title} className="w-full max-h-44 object-cover rounded-xl" />}
-                <p className="text-[12.5px] text-[var(--text-muted)]">{a.body}</p>
+                    {a.photoUrl && <img src={a.photoUrl} alt={a.title} className="w-full max-h-44 object-cover rounded-xl" />}
+                    <p className="t-300 text-[var(--text-muted)]">{a.body}</p>
+                  </article>
+                ))}
               </div>
-            ))}
+            )}
           </section>
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           <form onSubmit={submitTask} className="lg:col-span-5 glass-card p-5 space-y-3">
-            <h3 className="text-[15px] font-extrabold">Input Tugas Per Kelas</h3>
+            <h2 className="t-400 font-extrabold">Input tugas per kelas</h2>
             <div className="grid grid-cols-2 gap-2.5">
-              <GlassSelect
-                value={taskForm.classId}
-                onChange={(v) => setTaskForm({ ...taskForm, classId: v })}
-                options={classes.map((c) => ({ value: c.id, label: c.name }))}
-              />
-              <input
-                type="text"
-                required
-                value={taskForm.subject}
-                onChange={(e) => setTaskForm({ ...taskForm, subject: e.target.value })}
-                placeholder="Mata Pelajaran"
-                className="w-full glass-input rounded-2xl px-3.5 py-2.5 text-[13px]"
-              />
+              <GlassSelect value={taskForm.classId} onChange={(v) => setTaskForm({ ...taskForm, classId: v })} ariaLabel="Kelas" options={classes.map((c) => ({ value: c.id, label: c.name }))} />
+              <GlassSelect value={taskForm.subject} onChange={(v) => setTaskForm({ ...taskForm, subject: v })} ariaLabel="Mata pelajaran" options={SUBJECTS} />
             </div>
             <textarea
               rows={3}
               required
               value={taskForm.title}
               onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })}
-              placeholder="Isi tugas / PR..."
-              className="w-full glass-input rounded-2xl p-3 text-[13px]"
+              placeholder="Isi tugas / PR…"
+              aria-label="Isi tugas"
+              className="w-full glass-input rounded-2xl p-3 t-300"
             />
-            <input
-              type="text"
-              value={taskForm.dueDate}
-              onChange={(e) => setTaskForm({ ...taskForm, dueDate: e.target.value })}
-              className="w-full glass-input rounded-2xl px-3.5 py-2.5 text-[13px]"
-            />
-            <div className="glass-tile p-3 text-[11.5px] text-emerald-300">
-              Pengingat otomatis dikirim lewat Telegram wali murid: <strong>saat dibuat</strong>, <strong>malam H-1</strong>, dan <strong>pagi sebelum 06.30</strong>.
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label htmlFor="task-due" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
+                  Batas pengumpulan
+                </label>
+                <input
+                  id="task-due"
+                  type="date"
+                  value={taskForm.dueDate}
+                  onChange={(e) => setTaskForm({ ...taskForm, dueDate: e.target.value })}
+                  className="w-full glass-input rounded-2xl px-3.5 py-2.5 t-300"
+                />
+              </div>
+              <div>
+                <label htmlFor="task-time" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
+                  Jam (opsional)
+                </label>
+                <input
+                  id="task-time"
+                  type="time"
+                  value={taskForm.dueTime || ""}
+                  onChange={(e) => setTaskForm({ ...taskForm, dueTime: e.target.value })}
+                  className="w-full glass-input rounded-2xl px-3.5 py-2.5 t-300"
+                />
+              </div>
             </div>
-            <button type="submit" className="w-full bg-[var(--accent)] text-[var(--accent-ink)] rounded-full py-3 text-[13px] font-extrabold cursor-pointer">
-              Simpan Tugas &amp; Aktifkan Pengingat
+            <p className="glass-tile p-3 t-200 fg-ok">
+              Pengingat Telegram dikirim otomatis: saat dibuat, malam H-1 pukul 19.00, dan pagi sebelum 06.30.
+            </p>
+            {taskError && (
+              <p role="alert" className="badge badge-danger">
+                <Icon name="alert" size={12} /> {taskError}
+              </p>
+            )}
+            <button type="submit" className="btn btn-primary w-full">
+              Simpan tugas &amp; aktifkan pengingat
             </button>
           </form>
 
           <section className="lg:col-span-7 glass-card p-5 space-y-3">
-            <h3 className="text-[15px] font-extrabold">Daftar Tugas Aktif &amp; Penjadwal</h3>
-            {tasks.map((tk) => (
-              <div key={tk.id} className="glass-tile p-4 space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-emerald-400">
-                      Kelas {tk.classId} · {tk.subject}
-                    </span>
-                    <div className="text-[14px] font-bold">{tk.title}</div>
-                    <div className="text-[11px] text-[var(--text-muted)]">Batas: {tk.dueDate}</div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => toggleTaskReminder(tk.id)}
-                    className={`px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer ${
-                      tk.reminderEnabled ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "glass-tile"
-                    }`}
-                  >
-                    {tk.reminderEnabled ? "Pengingat Aktif" : "Pengingat Mati"}
-                  </button>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {tk.reminders.map((r, i) => (
-                    <span key={i} className="glass-tile px-2.5 py-1 rounded-full text-[10.5px] font-semibold text-[var(--text-muted)]">
-                      {r}
-                    </span>
-                  ))}
-                </div>
+            <h2 className="t-400 font-extrabold">Tugas aktif &amp; penjadwal</h2>
+            {hydrating ? (
+              <SkeletonList rows={3} avatar={false} />
+            ) : tasks.length === 0 ? (
+              <p className="glass-tile p-6 text-center t-300 text-[var(--text-muted)]">Belum ada tugas aktif.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {tasks.map((tk) => (
+                  <article key={tk.id} className="glass-tile p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="t-200 font-extrabold uppercase tracking-wide fg-ok">
+                          Kelas {tk.classId} · {tk.subject}
+                        </span>
+                        <h3 className="t-400 font-bold">{tk.title}</h3>
+                        <p className="t-200 text-[var(--text-muted)]">Batas: {tk.dueDate}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleTaskReminder(tk.id)}
+                        aria-pressed={tk.reminderEnabled}
+                        className={`badge shrink-0 cursor-pointer ${tk.reminderEnabled ? "badge-accent" : "badge-muted"}`}
+                      >
+                        {tk.reminderEnabled ? "Pengingat aktif" : "Pengingat mati"}
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {tk.reminders.map((r, i) => (
+                        <span key={i} className="inset px-2.5 py-1 rounded-full t-200 text-[var(--text-muted)]">
+                          {r}
+                        </span>
+                      ))}
+                    </div>
+                  </article>
+                ))}
               </div>
-            ))}
+            )}
           </section>
         </div>
       )}

@@ -1,0 +1,113 @@
+import React, { useEffect, useId, useRef } from "react";
+
+/* Accessible modal: role=dialog, aria-modal, labelled title, focus moved into
+   the dialog on open, focus trapped, Escape closes, body scroll locked, and
+   focus restored to the trigger on close. */
+
+const FOCUSABLE = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "[tabindex]:not([tabindex='-1'])",
+].join(",");
+
+export default function Dialog({ open, onClose, title, description, children, width = 460, footer, className = "" }) {
+  const panelRef = useRef(null);
+  const previouslyFocused = useRef(null);
+  const titleId = useId();
+  const descId = useId();
+
+  useEffect(() => {
+    if (!open) return undefined;
+    previouslyFocused.current = document.activeElement;
+    const body = document.body;
+    const prevOverflow = body.style.overflow;
+    body.style.overflow = "hidden";
+
+    const focusFirst = () => {
+      const node = panelRef.current?.querySelector("[data-autofocus]") || panelRef.current?.querySelector(FOCUSABLE);
+      node?.focus?.();
+    };
+    const raf = requestAnimationFrame(focusFirst);
+
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose?.();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const nodes = Array.from(panelRef.current?.querySelectorAll(FOCUSABLE) || []).filter(
+        (n) => n.offsetParent !== null || n === document.activeElement
+      );
+      if (!nodes.length) return;
+      const first = nodes[0];
+      const last = nodes[nodes.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener("keydown", onKey);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener("keydown", onKey);
+      body.style.overflow = prevOverflow;
+      previouslyFocused.current?.focus?.();
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" style={{ background: "var(--scrim)" }}>
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Tutup dialog"
+        onClick={onClose}
+        className="absolute inset-0 cursor-default"
+      />
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={description ? descId : undefined}
+        className={`glass-card-strong relative w-full p-5 sm:p-6 space-y-4 ${className}`}
+        style={{ maxWidth: width, maxHeight: "min(90dvh, 760px)", overflowY: "auto" }}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 id={titleId} className="t-600 font-extrabold">
+              {title}
+            </h2>
+            {description && (
+              <p id={descId} className="t-300 text-[var(--text-muted)] mt-1">
+                {description}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup"
+            className="shrink-0 w-9 h-9 rounded-full glass-tile grid place-items-center cursor-pointer"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </div>
+        {children}
+        {footer}
+      </div>
+    </div>
+  );
+}
