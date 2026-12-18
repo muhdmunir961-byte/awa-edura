@@ -356,6 +356,43 @@ Playwright suites: features 15/15, system 20/20, pages 30/30, notif 6/6, route s
 violations, `node --test` 16/16. Deployed: Pages `214d7545` (bundle `index-stVfUhU7.js`), Coolify
 finished (two deploys: hardening + scrypt colon format), `/health` v1.1.0.
 
+
+## 2h. Akaun dalam DB + bot Telegram untuk data murid
+
+**Akaun login diurus dari dalam app (owner / EDURA admin)**
+- Jadual `accounts` (email, hash scrypt, peranan, kelas/siswa, aktif, sumber, dibuat oleh).
+  Login memeriksa `accounts` dahulu, kemudian env Coolify (`*_EMAIL`/`*_PASSWORD`) sebagai fallback.
+- `GET/POST/DELETE /api/accounts`, `POST /api/accounts/:id/reset`,
+  `POST /api/accounts/provision-parents` — semua `requireRole(["owner","edura_admin"])` + CSRF.
+- Tab baharu **Pengaturan → Akun login**: cipta akaun untuk semua 6 peranan (sandi kosong = dijana,
+  dipaparkan sekali), reset sandi, hapus, dan butang "Buat akun wali massal" (gaya SISTER: setiap
+  murid aktif dapat satu akaun `wali.<nama>@wali.edura` + sandi acak; yang sudah ada dilewati).
+- `/api/auth/roles` melaporkan peranan "configured" bila ada env ATAU ada akaun DB aktif;
+  `/api/auth/session` menolak sesi lokal bila peranan sudah ada akaun DB.
+
+**Bot Telegram — data murid dari grup khas**
+- `POST /api/telegram/webhook` (owner) mendaftarkan `setWebhook` + `secret`, simpan kod owner & chat data.
+- `POST /api/telegram/webhook/:secret` menerima update; `POST /api/telegram/poll` (dan pusingan
+  scheduler setiap minit bila tiada webhook) menarik `getUpdates`.
+- Perintah: `/murid` (satu murid satu baris `Nama | Kelas | Nama Wali | Hubungan | No HP | TTL`),
+  `/owner KODE` (daftar grup sebagai grup data), `/akun` (ringkasan), `/id` (chat id).
+- Setiap murid dicipta bersama: QR acak `EDURA-XXXX-XXX`, guardian, dan **akaun wali murid**
+  (`wali.<nama>@wali.edura` + sandi 8 aksara) — kredensial dihantar balik ke grup. Baris tidak sah
+  dilaporkan berasingan. Hanya chat owner/grup data diterima.
+- Panel **Integrasi → Bot Telegram** kini papar kod owner, chat ID grup data, butang
+  "Aktifkan webhook" / "Periksa pesan bot", dan arahan langkah demi langkah.
+- Logik tulen dalam `backend/src/accounts.js` (hash/verify, slug, e-mel wali, parse baris) dengan
+  6 ujian baharu dalam `web/tests/accounts.test.mjs`.
+
+**Verifikasi manual** — `node --test web/tests/` 22/22; curl tempatan: cipta akaun → login 200,
+sandi salah 401, list/reset/delete, provision-parents; mock Telegram: `/id`, tolak chat tak
+dikenal, `/owner KODE`, `/murid` cipta 2 murid + 2 akaun wali + balasan berisi kredensial.
+Playwright: suite akun baharu 6/6 (tab, cipta, reset, mass parent, 390px, panel Integrasi),
+feat/pages/system/notif/ai semua lulus, axe 0 pelanggaran. Produksi: owner login 200, cipta akaun
+`scan` → login 200, sandi salah 401, cipta `wali_murid` ber-scope `studentId` → login 200 & ditolak
+di `/api/accounts` (403), reset/delete 200. Deploy: Coolify `finished` + `/health` v1.1.0,
+Pages `656587d0` (bundle `index-ytoKvlMK.js`).
+
 ## 3. Open items (need a decision or a secret)
 
 1. ~~**Backend redeploy.**~~ Done 2026-12-18: Coolify app `awa-edura-api`
