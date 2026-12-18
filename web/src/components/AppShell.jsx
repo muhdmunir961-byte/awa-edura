@@ -37,6 +37,7 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
   const [themeOpen, setThemeOpen] = useState(false);
   const themeRef = useRef(null);
 
+  const unreadCount = notifications.filter((n) => !n.read).length;
   const failedCount = notifications.filter((n) => n.status === "gagal").length;
   const allowed = ROLE_ROUTES[user.role] || ROLE_ROUTES.wali_murid;
   const navItems = useMemo(() => NAV.filter((item) => allowed.includes(item.path)), [allowed]);
@@ -176,13 +177,13 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
             <button
               type="button"
               onClick={() => navigate("/notifikasi")}
-              aria-label={failedCount > 0 ? `Notifikasi, ${failedCount} gagal` : "Notifikasi"}
+              aria-label={unreadCount > 0 ? `Notifikasi, ${unreadCount} belum dibaca` : "Notifikasi"}
               className="glass-tile w-11 h-11 rounded-full grid place-items-center cursor-pointer relative"
             >
               <Icon name="bell" size={16} />
-              {failedCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 badge badge-danger" style={{ padding: "0 5px" }}>
-                  {failedCount}
+              {(unreadCount > 0 || failedCount > 0) && (
+                <span className={`absolute -top-0.5 -right-0.5 badge ${failedCount ? "badge-danger" : "badge-accent"}`} style={{ padding: "0 5px" }}>
+                  {failedCount || unreadCount}
                 </span>
               )}
             </button>

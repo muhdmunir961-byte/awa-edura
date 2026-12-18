@@ -36,17 +36,34 @@ export const tokenStore = {
   },
 };
 
+function readCookie(name) {
+  try {
+    const raw = document.cookie || "";
+    for (const part of raw.split(";")) {
+      const idx = part.indexOf("=");
+      if (idx < 0) continue;
+      if (part.slice(0, idx).trim() === name) return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  } catch {}
+  return "";
+}
+
+/** HttpOnly session cookie + double-submit CSRF header; Bearer kept as fallback. */
 async function req(path, { timeout = 12000, auth = false, body, headers, ...rest } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   const token = auth ? tokenStore.get() : "";
+  const csrf = readCookie("edura_csrf");
+  const method = (rest.method || "GET").toUpperCase();
   try {
     const res = await fetch(`${API_BASE}${path}`, {
       signal: controller.signal,
+      credentials: "include",
       headers: {
         Accept: "application/json",
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(csrf && !["GET", "HEAD"].includes(method) ? { "x-edura-csrf": csrf } : {}),
         ...headers,
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -92,6 +109,7 @@ export const api = {
   login: (body) => req("/api/auth/login", { method: "POST", body, timeout: 10000 }),
   session: (role) => req("/api/auth/session", { method: "POST", body: { role }, timeout: 10000 }),
   me: () => req("/api/auth/me", { auth: true }),
+  logout: () => req("/api/auth/logout", { method: "POST", auth: true }),
   bundle: () => req("/api/state/bundle", { auth: true, timeout: 12000 }),
   state: (table) => req(`/api/state/${table}`, { auth: true }),
   push: (table, row) => req(`/api/state/${table}`, { method: "POST", body: row, auth: true }),
@@ -171,10 +189,16 @@ export async function chatStream({ payload, onDelta, onMeta, timeout = 40000 }) 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
+    const csrf = readCookie("edura_csrf");
     const res = await fetch(`${API_BASE}/api/ai/chat/stream`, {
       method: "POST",
       signal: controller.signal,
-      headers: { "content-type": "application/json", accept: "text/event-stream" },
+      credentials: "include",
+      headers: {
+        "content-type": "application/json",
+        accept: "text/event-stream",
+        ...(csrf ? { "x-edura-csrf": csrf } : {}),
+      },
       body: JSON.stringify(payload),
     });
     if (!res.ok || !res.body) {

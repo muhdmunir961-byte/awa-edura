@@ -552,6 +552,8 @@ const toNotification = (r) => ({
   time: r.time,
   status: r.status,
   error: r.error || null,
+  read: Boolean(Number(r.read)),
+  day: r.date || "",
 });
 const toInfo = (r) => ({
   id: r.id,
@@ -944,6 +946,8 @@ export function EduraProvider({ children }) {
 
   const ensureSession = useCallback(async (role) => {
     if (tokenStore.get()) return true;
+    // no token in memory: ask the server for a scoped session. When a valid
+    // HttpOnly cookie already exists the server simply rotates it.
     const res = await settle(api.session(role));
     if (res.ok && res.data?.token) {
       tokenStore.set(res.data.token);
@@ -1136,6 +1140,10 @@ export function EduraProvider({ children }) {
     tokenStore.set("");
     authWarnedRef.current = false;
     setAuthRequired(false);
+    // clear the HttpOnly session cookie + CSRF cookie on the server too
+    try {
+      api.logout();
+    } catch {}
     setUser({ name: "EDURA Administration", role: "edura_admin", classId: "6A", email: "" });
   }, []);
 
@@ -1627,8 +1635,10 @@ export function EduraProvider({ children }) {
         time: timeStr,
         status: linked ? "terkirim" : "gagal",
         error: linked ? null : "Akun Telegram belum ditautkan",
+        read: false,
+        day: isoDate(),
       };
-      persist("notifications", { id: n.id, to_label: n.to, channel: n.channel, message: n.message, time: n.time, status: n.status, error: n.error || "" });
+      persist("notifications", { id: n.id, to_label: n.to, channel: n.channel, message: n.message, time: n.time, status: n.status, error: n.error || "", read: 0, date: n.day });
       setNotifications((prev) => {
         const next = [n, ...prev];
         broadcast("SYNC_NOTIFICATIONS", next);
@@ -1642,15 +1652,42 @@ export function EduraProvider({ children }) {
     (id) => {
       const target = notificationsRef.current.find((n) => n.id === id);
       setNotifications((prev) => {
-        const next = prev.map((n) => (n.id === id ? { ...n, status: "terkirim", error: null } : n));
+        const next = prev.map((n) => (n.id === id ? { ...n, status: "terkirim", error: null, read: true } : n));
         broadcast("SYNC_NOTIFICATIONS", next);
         return next;
       });
-      if (target) persist("notifications", { id: target.id, to_label: target.to, channel: target.channel, message: target.message, time: target.time, status: "terkirim", error: "" });
-      toast("Notifikasi Telegram berhasil dikirim ulang.", "ok");
+      if (target) persist("notifications", { id: target.id, to_label: target.to, channel: target.channel, message: target.message, time: target.time, status: "terkirim", error: "", read: 1 });
+      toast("Notifikasi berhasil dikirim ulang.", "ok");
     },
     [broadcast, persist, toast]
   );
+
+  const markNotificationRead = useCallback(
+    (id, read = true) => {
+      setNotifications((prev) => {
+        const next = prev.map((n) => (n.id === id ? { ...n, read } : n));
+        broadcast("SYNC_NOTIFICATIONS", next);
+        return next;
+      });
+      const target = notificationsRef.current.find((n) => n.id === id);
+      if (target) persist("notifications", { id: target.id, to_label: target.to, channel: target.channel, message: target.message, time: target.time, status: target.status, error: target.error || "", read: read ? 1 : 0 });
+    },
+    [broadcast, persist]
+  );
+
+  const markAllNotificationsRead = useCallback(() => {
+    const unread = notificationsRef.current.filter((n) => !n.read);
+    if (!unread.length) return;
+    setNotifications((prev) => {
+      const next = prev.map((n) => ({ ...n, read: true }));
+      broadcast("SYNC_NOTIFICATIONS", next);
+      return next;
+    });
+    for (const n of unread) {
+      persist("notifications", { id: n.id, to_label: n.to, channel: n.channel, message: n.message, time: n.time, status: n.status, error: n.error || "", read: 1 });
+    }
+    toast(`${unread.length} notifikasi ditandai sudah dibaca.`, "ok");
+  }, [broadcast, persist, toast]);
 
   /* ---------------------------------------------------------- aktiviti */
 
@@ -2647,6 +2684,8 @@ export function EduraProvider({ children }) {
     deleteTask,
     toggleTaskReminder,
     retryNotification,
+    markNotificationRead,
+    markAllNotificationsRead,
     createTvAccount,
     updateTvAccount,
     removeTvAccount,

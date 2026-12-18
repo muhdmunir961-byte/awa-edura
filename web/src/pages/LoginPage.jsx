@@ -255,24 +255,6 @@ export default function LoginPage({ navigate }) {
           )}
         </form>
 
-        <div className="grid grid-cols-3 gap-2">
-          {[
-            { to: "/integrasi", icon: "bot", label: "Telegram" },
-            { to: "/integrasi", icon: "send", label: "WhatsApp" },
-            { to: "/informasi", icon: "info", label: lang === "en" ? "Information" : "Informasi" },
-          ].map((b) => (
-            <button
-              key={b.label}
-              type="button"
-              onClick={() => navigate(b.to)}
-              className="glass-tile py-3 px-2 t-200 font-bold flex flex-col items-center gap-1.5 cursor-pointer transition"
-            >
-              <Icon name={b.icon} size={16} />
-              {b.label}
-            </button>
-          ))}
-        </div>
-
         <div className="pt-4 border-t border-[var(--border-soft)] flex items-center justify-center gap-2">
           <img src="/assets/awa-mark.svg" alt="" aria-hidden="true" className="w-5 h-5 shrink-0 opacity-70" />
           <span className="t-200 text-[var(--text-muted)]">

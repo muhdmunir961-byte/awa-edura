@@ -22,11 +22,34 @@ app.use(
       if (ALLOWED_ORIGINS.includes("*") || ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
       return cb(null, false);
     },
-    allowedHeaders: ["Content-Type", "Authorization", "x-edura-control-key"],
+    credentials: true,
+    allowedHeaders: ["Content-Type", "Authorization", "x-edura-control-key", "x-edura-csrf"],
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   })
 );
 app.use(express.json({ limit: "6mb" }));
+
+/* --- security headers + cookie parser (no extra dependency) --- */
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  res.setHeader("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
+  if (process.env.NODE_ENV === "production") {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
+  const raw = req.headers.cookie || "";
+  req.cookies = {};
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx < 0) continue;
+    req.cookies[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  next();
+});
 
 const db = createClient({
   url: process.env.TURSO_DATABASE_URL || "file:local.db",
@@ -42,7 +65,7 @@ CREATE TABLE IF NOT EXISTS attendance (id TEXT PRIMARY KEY, student_id TEXT, dat
 CREATE TABLE IF NOT EXISTS info_posts (id TEXT PRIMARY KEY, title TEXT, category TEXT, date TEXT, time TEXT, target TEXT, channel TEXT, body TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS announcements (id TEXT PRIMARY KEY, title TEXT, target TEXT, schedule TEXT, body TEXT, photo_url TEXT, sent_count INTEGER DEFAULT 0, total_count INTEGER DEFAULT 0, status TEXT DEFAULT 'terkirim');
 CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, class_id TEXT, subject TEXT, title TEXT, due_date TEXT, reminder_enabled INTEGER DEFAULT 1, due_at TEXT, created_at TEXT);
-CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, to_label TEXT, channel TEXT, message TEXT, time TEXT, status TEXT, error TEXT);
+CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, to_label TEXT, channel TEXT, message TEXT, time TEXT, status TEXT, error TEXT, read INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS audit_log (id TEXT PRIMARY KEY, time TEXT, actor TEXT, action TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS teachers (id TEXT PRIMARY KEY, name TEXT, nip TEXT, role TEXT, subject TEXT, class_id TEXT, phone TEXT, status TEXT DEFAULT 'aktif');
 CREATE TABLE IF NOT EXISTS assessments (id TEXT PRIMARY KEY, type TEXT, student_id TEXT, teacher_id TEXT, subject TEXT, score REAL, note TEXT, created_at TEXT);
@@ -92,6 +115,7 @@ async function ensureSchema() {
     ["leave_letters", "reviewed_by", "TEXT"],
     ["leave_letters", "reviewed_at", "TEXT"],
     ["leave_letters", "evidence", "TEXT"],
+    ["notifications", "read", "INTEGER DEFAULT 0"],
   ];
   for (const [table, col, type] of EXTRA) {
     try {
@@ -128,8 +152,59 @@ function makeToken(user) {
 }
 
 function readToken(req) {
-  const raw = (req.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  const bearer = (req.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (bearer) {
+    const fromBearer = verifyTokenString(bearer);
+    if (fromBearer) return fromBearer;
+  }
+  return readTokenFromCookie(req);
+}
+
+const COOKIE_NAME = "edura_session";
+const CSRF_COOKIE = "edura_csrf";
+const COOKIE_TTL_MS = TOKEN_TTL_MS;
+const isProd = process.env.NODE_ENV === "production";
+
+function parseCookies(req) {
+  const out = {};
+  const raw = req.headers.cookie || "";
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx < 0) continue;
+    try {
+      out[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+    } catch {
+      /* ignore malformed cookie */
+    }
+  }
+  return out;
+}
+
+function setSessionCookie(res, token) {
+  const parts = [
+    `${COOKIE_NAME}=${encodeURIComponent(token)}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    `Max-Age=${Math.floor(COOKIE_TTL_MS / 1000)}`,
+  ];
+  if (isProd) parts.push("Secure");
+  res.append("Set-Cookie", parts.join("; "));
+}
+
+function clearSessionCookie(res) {
+  res.append("Set-Cookie", `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${isProd ? "; Secure" : ""}`);
+}
+
+function readTokenFromCookie(req) {
+  const cookies = req.cookies || parseCookies(req);
+  const raw = cookies[COOKIE_NAME] || "";
   if (!raw.includes(".")) return null;
+  return verifyTokenString(raw);
+}
+
+function verifyTokenString(raw) {
+  if (!raw || !raw.includes(".")) return null;
   const [payload, sig] = raw.split(".");
   if (!payload || !sig) return null;
   const expected = sign(payload);
@@ -145,6 +220,27 @@ function readToken(req) {
   }
 }
 
+/** Signed, time-limited CSRF token bound to the session cookie. */
+function issueCsrf(res) {
+  const nonce = crypto.randomBytes(16).toString("base64url");
+  const value = `${nonce}.${sign(nonce)}`;
+  const parts = [`${CSRF_COOKIE}=${encodeURIComponent(value)}`, "Path=/", "SameSite=Lax", `Max-Age=${Math.floor(COOKIE_TTL_MS / 1000)}`];
+  if (isProd) parts.push("Secure");
+  res.append("Set-Cookie", parts.join("; "));
+  return value;
+}
+
+function csrfMatches(req) {
+  const cookies = req.cookies || parseCookies(req);
+  const cookieVal = cookies[CSRF_COOKIE] || "";
+  const headerVal = req.get("x-edura-csrf") || "";
+  if (!cookieVal || !headerVal) return false;
+  const [nonce, sig] = cookieVal.split(".");
+  if (!nonce || !sig) return false;
+  if (!secretMatches(sig, sign(nonce))) return false;
+  return secretMatches(headerVal, cookieVal);
+}
+
 const WRITE_ROLES = ["owner", "edura_admin", "admin", "wali", "scan"];
 const ADMIN_ROLES = ["owner", "edura_admin", "admin"];
 
@@ -156,17 +252,65 @@ function caller(req) {
   return null;
 }
 
+/** Enforces CSRF for cookie-authenticated writes: a request that carries a
+ *  session cookie must also carry the matching x-edura-csrf header. Bearer
+ *  tokens (API clients) are exempt because the browser never attaches them. */
+function requireCsrf(req, res, next) {
+  const bearer = (req.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (bearer && verifyTokenString(bearer)) return next();
+  const cookies = req.cookies || parseCookies(req);
+  if (!cookies[COOKIE_NAME]) return next(); // no cookie session → nothing to protect
+  if (!csrfMatches(req)) return res.status(403).json({ error: "CSRF token tidak valid. Muat ulang halaman." });
+  next();
+}
+
 function requireRole(roles) {
   return (req, res, next) => {
     const who = caller(req);
     if (!who) return res.status(401).json({ error: "Sesi tidak valid atau kedaluwarsa. Silakan masuk kembali." });
     if (!roles.includes(who.role)) return res.status(403).json({ error: `Peran ${who.role} tidak boleh melakukan aksi ini` });
+    const bearer = (req.get("authorization") || "").replace(/^Bearer\s+/i, "");
+    const viaBearer = bearer && verifyTokenString(bearer);
+    if (!viaBearer && !csrfMatches(req)) {
+      return res.status(403).json({ error: "CSRF token tidak valid. Muat ulang halaman." });
+    }
     req.caller = who;
     next();
   };
 }
 
 /* Rate limiter for auth endpoints (per IP, in-memory). */
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_FAIL = Number(process.env.LOGIN_MAX_FAIL || 6);
+const loginFails = new Map();
+function loginGuard(req, res, next) {
+  const ip = req.ip || req.socket?.remoteAddress || "unknown";
+  const key = `${ip}|${req.body?.role || ""}`;
+  const now = Date.now();
+  const rec = loginFails.get(key);
+  if (rec && now < rec.until && rec.count >= LOGIN_MAX_FAIL) {
+    res.setHeader("Retry-After", Math.ceil((rec.until - now) / 1000));
+    return res.status(429).json({ error: "Terlalu banyak percobaan gagal. Coba lagi dalam 15 menit." });
+  }
+  req.loginKey = key;
+  next();
+}
+function noteLoginFail(req) {
+  const key = req.loginKey;
+  if (!key) return;
+  const now = Date.now();
+  const rec = loginFails.get(key) || { count: 0, until: now + LOGIN_WINDOW_MS };
+  if (now > rec.until) {
+    rec.count = 0;
+    rec.until = now + LOGIN_WINDOW_MS;
+  }
+  rec.count += 1;
+  loginFails.set(key, rec);
+}
+function clearLoginFail(req) {
+  if (req.loginKey) loginFails.delete(req.loginKey);
+}
+
 const RL_WINDOW_MS = 5 * 60 * 1000;
 const RL_MAX = Number(process.env.LOGIN_RATE_LIMIT || 12);
 const rlBuckets = new Map();
@@ -542,6 +686,12 @@ function scopeRows(rows, who) {
 
 /* ------------------------------------------------------------------ routes */
 
+// CSRF: any unsafe request that carries a session cookie must echo the CSRF cookie in a header.
+app.use((req, res, next) => {
+  if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
+  return requireCsrf(req, res, next);
+});
+
 app.get("/", (_req, res) => res.json({ service: "awa-edura-api", ok: true, version: "1.1.0" }));
 
 app.get("/health", async (_req, res) => {
@@ -676,10 +826,13 @@ app.post("/api/auth/session", rateLimit, async (req, res) => {
     classId: role === "wali" ? process.env.HOMEROOM_CLASS || null : null,
     studentId: role === "wali_murid" ? process.env.PARENT_STUDENT_ID || null : null,
   };
-  res.json({ token: makeToken({ email: "local-session", role, local: true, ...scope }), role, scope });
+  const token = makeToken({ email: "local-session", role, local: true, ...scope });
+  setSessionCookie(res, token);
+  const csrf = issueCsrf(res);
+  res.json({ token, csrf, role, scope });
 });
 
-app.post("/api/auth/login", rateLimit, async (req, res) => {
+app.post("/api/auth/login", rateLimit, loginGuard, async (req, res) => {
   const { email, password, role = "admin", username } = req.body || {};
   const identifier = email || username;
   const env = ROLE_ENV[role];
@@ -691,19 +844,37 @@ app.post("/api/auth/login", rateLimit, async (req, res) => {
     return res.status(503).json({ error: "Peran ini belum dikonfigurasi di server", role, unconfigured: true });
   }
   if (String(identifier || "").trim().toLowerCase() !== String(configured[0]).trim().toLowerCase() || !secretMatches(password, configured[1])) {
+    noteLoginFail(req);
     return res.status(401).json({ error: "Email atau password salah" });
   }
+  clearLoginFail(req);
   const scope = {
     classId: role === "wali" ? process.env.HOMEROOM_CLASS || null : null,
     studentId: role === "wali_murid" ? process.env.PARENT_STUDENT_ID || null : null,
   };
-  res.json({ token: makeToken({ email: configured[0], role, ...scope }), role, email: configured[0], scope });
+  const token = makeToken({ email: configured[0], role, ...scope });
+  setSessionCookie(res, token);
+  const csrf = issueCsrf(res);
+  res.json({ token, csrf, role, email: configured[0], scope });
 });
 
 app.get("/api/auth/me", (req, res) => {
   const token = readToken(req);
   if (!token) return res.status(401).json({ error: "Sesi tidak valid" });
-  res.json({ email: token.email, role: token.role, issuedAt: token.issuedAt });
+  // sliding session: refresh the cookie once it is past half its life
+  const halfLife = TOKEN_TTL_MS / 2;
+  if (req.cookies?.[COOKIE_NAME] && token.exp && token.exp - Date.now() < halfLife) {
+    const fresh = makeToken({ email: token.email, role: token.role, local: Boolean(token.local), classId: token.classId || null, studentId: token.studentId || null });
+    setSessionCookie(res, fresh);
+    issueCsrf(res);
+  }
+  res.json({ email: token.email, role: token.role, issuedAt: token.issuedAt, exp: token.exp, local: Boolean(token.local), scope: { classId: token.classId || null, studentId: token.studentId || null } });
+});
+
+app.post("/api/auth/logout", (req, res) => {
+  clearSessionCookie(res);
+  res.append("Set-Cookie", `${CSRF_COOKIE}=; Path=/; SameSite=Lax; Max-Age=0${isProd ? "; Secure" : ""}`);
+  res.json({ ok: true });
 });
 
 /* ---- state ---- */
