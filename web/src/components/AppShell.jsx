@@ -356,7 +356,7 @@ function roleLabel(role) {
       edura_admin: "EDURA Admin",
       admin: "Kepala Sekolah",
       wali: "Wali Kelas",
-      scan: "Petugas Scan",
+      scan: "Petugas Gerbang",
       wali_murid: "Wali Murid",
     }[role] || String(role || "").replace("_", " ")
   );

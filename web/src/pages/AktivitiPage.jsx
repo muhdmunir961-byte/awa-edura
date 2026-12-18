@@ -70,6 +70,7 @@ export default function AktivitiPage({ navigate }) {
   } = useEdura();
   const t = useT(lang);
   const canManage = ["owner", "edura_admin", "admin", "wali"].includes(user.role);
+  const canScan = ["owner", "edura_admin", "admin", "wali", "scan"].includes(user.role);
 
   const [openId, setOpenId] = useState(activities[0]?.id || "");
   const [showCreate, setShowCreate] = useState(false);
@@ -352,7 +353,7 @@ export default function AktivitiPage({ navigate }) {
               )}
 
               {/* scan box */}
-              {active.status !== "selesai" && canManage && (
+              {active.status !== "selesai" && canScan && (
                 <form onSubmit={doScan} className="glass-tile p-3.5 space-y-2.5">
                   <span className="t-300 font-extrabold block">Scan QR murid</span>
                   <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2">

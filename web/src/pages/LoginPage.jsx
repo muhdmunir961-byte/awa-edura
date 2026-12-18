@@ -273,7 +273,7 @@ export default function LoginPage({ navigate }) {
 
 function roleLabel(id, lang) {
   const map = {
-    scan: lang === "en" ? "Scanner" : "Petugas",
+    scan: lang === "en" ? "Gate Scanner" : "Petugas Gerbang",
     wali: lang === "en" ? "Homeroom" : "Wali Kelas",
     admin: lang === "en" ? "Principal" : "Kepsek",
     edura_admin: "EDURA",

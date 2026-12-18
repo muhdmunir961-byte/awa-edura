@@ -21,7 +21,8 @@ const CHANNEL_LABEL = {
 };
 
 export default function NotifikasiPage({ navigate }) {
-  const { lang, notifications, retryNotification, markNotificationRead, markAllNotificationsRead, hydrating, offline } = useEdura();
+  const { lang, notifications, retryNotification, markNotificationRead, markAllNotificationsRead, hydrating, offline, user } = useEdura();
+  const canRetry = ["owner", "edura_admin", "admin", "wali", "scan"].includes(user?.role);
   const t = useT(lang);
   const [filter, setFilter] = useState("ALL");
   const [query, setQuery] = useState("");
@@ -139,7 +140,7 @@ export default function NotifikasiPage({ navigate }) {
 
                       <div className="flex items-center gap-2 shrink-0">
                         <span className={`badge ${n.status === "terkirim" ? "badge-ok" : "badge-danger"}`}>{n.status}</span>
-                        {n.status === "gagal" && (
+                        {n.status === "gagal" && canRetry && (
                           <button type="button" onClick={() => retryNotification(n.id)} disabled={offline} className="btn btn-primary btn-sm">
                             <Icon name="refresh" size={13} /> Kirim ulang
                           </button>

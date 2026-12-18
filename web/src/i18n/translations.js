@@ -6,7 +6,7 @@ export const DICT = {
     loginBtn: "Masuk ke Sistem",
     username: "Email atau username",
     password: "Kata Sandi",
-    roleScan: "Petugas Scan",
+    roleScan: "Petugas Gerbang",
     roleWali: "Wali Kelas",
     roleAdmin: "Admin / Pengurus",
     roleWaliMurid: "Wali Murid",

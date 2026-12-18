@@ -73,6 +73,11 @@ export default function ScanPage({ navigate }) {
         </span>
       }
     >
+      {user?.role === "scan" && (
+        <p className="badge badge-muted">
+          <Icon name="info" size={12} /> Peran Petugas Gerbang: catat kehadiran masuk/pulang sahaja — data kelas, siswa dan tetapan diurus admin sekolah.
+        </p>
+      )}
       <section className="glass-card p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
