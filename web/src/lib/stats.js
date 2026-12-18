@@ -106,3 +106,50 @@ export function statusBadge(status) {
   if (status === "alpa") return "badge-danger";
   return "badge-muted";
 }
+
+/** Attendance counts over a date range (inclusive ISO dates). Pure so it can
+ *  be unit-tested; used by /rekap for the class + student tables. */
+export const RECAP_STATUSES = ["hadir", "terlambat", "izin", "sakit", "alpa"];
+
+export function inDateRange(date, from, to) {
+  if (!date) return false;
+  if (from && date < from) return false;
+  if (to && date > to) return false;
+  return true;
+}
+
+export function recapRows(students = [], history = [], { from = "", to = "", classId = "" } = {}) {
+  const active = students.filter((s) => s.status === "aktif" && (!classId || s.classId === classId));
+  const ids = new Set(active.map((s) => s.id));
+  const inRange = history.filter((a) => ids.has(a.studentId) && inDateRange(a.date, from, to));
+  const perStudent = new Map();
+  for (const a of inRange) {
+    const cur = perStudent.get(a.studentId) || { hadir: 0, terlambat: 0, izin: 0, sakit: 0, alpa: 0, total: 0 };
+    const key = RECAP_STATUSES.includes(a.status) ? a.status : null;
+    if (key) {
+      cur[key] += 1;
+      cur.total += 1;
+    }
+    perStudent.set(a.studentId, cur);
+  }
+  return active.map((s) => {
+    const c = perStudent.get(s.id) || { hadir: 0, terlambat: 0, izin: 0, sakit: 0, alpa: 0, total: 0 };
+    const present = c.hadir + c.terlambat;
+    return {
+      student: s,
+      ...c,
+      present,
+      percent: c.total ? Math.round((present / c.total) * 100) : null,
+    };
+  });
+}
+
+export function tallyStatuses(rows = []) {
+  const out = { hadir: 0, terlambat: 0, izin: 0, sakit: 0, alpa: 0, total: 0 };
+  for (const r of rows) {
+    for (const k of RECAP_STATUSES) out[k] += r[k] || 0;
+    out.total += r.total || 0;
+  }
+  out.percent = out.total ? Math.round(((out.hadir + out.terlambat) / out.total) * 100) : null;
+  return out;
+}

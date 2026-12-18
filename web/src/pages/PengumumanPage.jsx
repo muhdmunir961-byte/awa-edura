@@ -4,6 +4,7 @@ import GlassSelect from "../components/GlassSelect";
 import { SkeletonList } from "../components/Skeleton";
 import Icon from "../components/Icon";
 import { compressImageFile } from "../lib/image";
+import { StudentPortrait } from "../components/StudentPortrait";
 import { useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
 
@@ -11,7 +12,7 @@ const SCHEDULES = ["Kirim Sekarang", "Besok, 07.00 WIB", "Jumat, 19.00 WIB"];
 const SUBJECTS = ["Matematika", "Bahasa Indonesia", "IPA", "IPS", "Pendidikan Pancasila", "Seni Budaya", "PJOK"];
 
 export default function PengumumanPage({ navigate }) {
-  const { lang, classes, announcements, tasks, createAnnouncement, deleteAnnouncement, createTask, deleteTask, toggleTaskReminder, hydrating, students } = useEdura();
+  const { lang, classes, announcements, tasks, createAnnouncement, deleteAnnouncement, createTask, deleteTask, toggleTaskReminder, hydrating, students, merits, activities } = useEdura();
   const t = useT(lang);
   const [tab, setTab] = useState("acara");
 
@@ -59,6 +60,12 @@ export default function PengumumanPage({ navigate }) {
 
   return (
     <AppShell route="/pengumuman" navigate={navigate} title={t("eventsTitle")} subtitle={t("eventsSub")}>
+      <p className="t-300 text-[var(--text-muted)] max-w-[70ch]">
+        Satu tempat untuk <strong className="text-[var(--text-main)]">mengumumkan acara ke wali murid</strong> dan{" "}
+        <strong className="text-[var(--text-main)]">memberi tugas per kelas</strong> (dengan pengingat otomatis H-1 19.00 dan
+        06.00 WIB).
+      </p>
+
       <div className="inline-flex glass-card p-1.5 rounded-full" role="tablist" aria-label="Jenis publikasi">
         {[
           { id: "acara", label: "Acara & pengumuman" },
@@ -99,6 +106,9 @@ export default function PengumumanPage({ navigate }) {
               <GlassSelect value={annForm.target} onChange={(v) => setAnnForm({ ...annForm, target: v })} ariaLabel="Target penerima" options={["Semua Wali Murid", ...classes.map((c) => c.name)]} />
               <GlassSelect value={annForm.schedule} onChange={(v) => setAnnForm({ ...annForm, schedule: v })} ariaLabel="Jadwal kirim" options={SCHEDULES} />
             </div>
+            <button type="button" onClick={() => navigate("/kelas")} className="btn btn-ghost btn-sm w-full justify-center">
+              <Icon name="plus" size={13} /> Belum ada kelas? Buat / kelola kelas
+            </button>
             <textarea
               rows={4}
               required
@@ -164,6 +174,36 @@ export default function PengumumanPage({ navigate }) {
               </div>
             )}
           </section>
+
+          {merits.length > 0 && (
+            <section className="lg:col-span-12 glass-card p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="t-400 font-extrabold">Kad apresiasi murid</h2>
+                <span className="badge badge-ok num">{merits.length} apresiasi</span>
+              </div>
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 list-none p-0 m-0">
+                {merits.slice(0, 6).map((m) => {
+                  const stu = students.find((s) => s.id === m.studentId);
+                  if (!stu) return null;
+                  const act = activities.find((a) => a.id === m.activityId);
+                  return (
+                    <li key={m.id} className="glass-tile p-3 flex items-center gap-3">
+                      <StudentPortrait index={students.findIndex((s) => s.id === stu.id)} name={stu.name} photoUrl={stu.photoUrl} className="w-12 h-12 shrink-0" />
+                      <div className="min-w-0">
+                        <strong className="t-300 block truncate">{stu.name}</strong>
+                        <span className="t-200 text-[var(--text-muted)] block">
+                          Kelas {stu.classId} · +{m.points} merit{m.badge ? ` · ${m.badge}` : ""}
+                        </span>
+                        <span className="t-200 text-[var(--text-muted)] block truncate">
+                          {m.reason || act?.title || "Apresiasi sekolah"}
+                        </span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
@@ -173,6 +213,9 @@ export default function PengumumanPage({ navigate }) {
               <GlassSelect value={taskForm.classId} onChange={(v) => setTaskForm({ ...taskForm, classId: v })} ariaLabel="Kelas" options={classes.map((c) => ({ value: c.id, label: c.name }))} />
               <GlassSelect value={taskForm.subject} onChange={(v) => setTaskForm({ ...taskForm, subject: v })} ariaLabel="Mata pelajaran" options={SUBJECTS} />
             </div>
+            <button type="button" onClick={() => navigate("/kelas")} className="btn btn-ghost btn-sm w-full justify-center">
+              <Icon name="plus" size={13} /> Buat / kelola kelas (wali, nama, hapus)
+            </button>
             <textarea
               rows={3}
               required
@@ -226,48 +269,95 @@ export default function PengumumanPage({ navigate }) {
             {hydrating ? (
               <SkeletonList rows={3} avatar={false} />
             ) : tasks.length === 0 ? (
-              <p className="glass-tile p-6 text-center t-300 text-[var(--text-muted)]">Belum ada tugas aktif.</p>
+              <p className="glass-tile p-6 text-center t-300 text-[var(--text-muted)]">
+                Belum ada tugas aktif. Isi form di sebelah untuk menambah tugas pertama.
+              </p>
             ) : (
-              <div className="space-y-2.5">
-                {tasks.map((tk) => (
-                  <article key={tk.id} className="glass-tile p-4 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <span className="t-200 font-extrabold uppercase tracking-wide fg-ok">
-                          Kelas {tk.classId} · {tk.subject}
-                        </span>
-                        <h3 className="t-400 font-bold">{tk.title}</h3>
-                        <p className="t-200 text-[var(--text-muted)]">Batas: {tk.dueDate}</p>
-                      </div>
-                      <span className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => toggleTaskReminder(tk.id)}
-                          aria-pressed={tk.reminderEnabled}
-                          className={`btn btn-sm cursor-pointer ${tk.reminderEnabled ? "btn-primary" : "btn-ghost"}`}
-                        >
-                          {tk.reminderEnabled ? "Pengingat aktif" : "Pengingat mati"}
-                        </button>
+              <>
+                <div className="hidden md:block overflow-x-auto scroll-thin">
+                  <table className="data-table min-w-[560px]">
+                    <caption className="sr-only">Daftar tugas per kelas</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Judul</th>
+                        <th scope="col">Kelas</th>
+                        <th scope="col">Mapel</th>
+                        <th scope="col">Batas</th>
+                        <th scope="col">Pengingat</th>
+                        <th scope="col" className="text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {tasks.map((tk) => (
+                        <tr key={tk.id}>
+                          <td className="font-bold max-w-[220px]">{tk.title}</td>
+                          <td className="num font-semibold">{tk.classId}</td>
+                          <td>{tk.subject}</td>
+                          <td className="num">{tk.dueDate}</td>
+                          <td>
+                            <button
+                              type="button"
+                              onClick={() => toggleTaskReminder(tk.id)}
+                              aria-pressed={tk.reminderEnabled}
+                              className={`badge cursor-pointer ${tk.reminderEnabled ? "badge-ok" : "badge-muted"}`}
+                            >
+                              {tk.reminderEnabled ? "aktif" : "mati"}
+                            </button>
+                          </td>
+                          <td className="text-right">
+                            <button
+                              type="button"
+                              onClick={() => deleteTask(tk.id)}
+                              className="btn btn-ghost btn-sm"
+                              aria-label={`Hapus tugas ${tk.title}`}
+                            >
+                              <Icon name="trash" size={13} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <ul className="md:hidden space-y-2.5">
+                  {tasks.map((tk) => (
+                    <li key={tk.id} className="glass-tile p-3.5 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="t-200 font-extrabold uppercase tracking-wide fg-ok">
+                            Kelas {tk.classId} · {tk.subject}
+                          </span>
+                          <h3 className="t-300 font-bold break-words">{tk.title}</h3>
+                          <p className="t-200 text-[var(--text-muted)]">Batas: {tk.dueDate}</p>
+                        </div>
                         <button
                           type="button"
                           onClick={() => deleteTask(tk.id)}
-                          className="btn btn-ghost btn-sm"
+                          className="btn btn-ghost btn-sm shrink-0"
                           aria-label={`Hapus tugas ${tk.title}`}
                         >
                           <Icon name="trash" size={13} />
                         </button>
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {tk.reminders.map((r, i) => (
-                        <span key={i} className="inset px-2.5 py-1 rounded-full t-200 text-[var(--text-muted)]">
-                          {r}
-                        </span>
-                      ))}
-                    </div>
-                  </article>
-                ))}
-              </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => toggleTaskReminder(tk.id)}
+                          aria-pressed={tk.reminderEnabled}
+                          className={`badge cursor-pointer ${tk.reminderEnabled ? "badge-ok" : "badge-muted"}`}
+                        >
+                          Pengingat {tk.reminderEnabled ? "aktif" : "mati"}
+                        </button>
+                        {tk.reminders.map((r, i) => (
+                          <span key={i} className="inset px-2.5 py-1 rounded-full t-200 text-[var(--text-muted)]">
+                            {r}
+                          </span>
+                        ))}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
           </section>
         </div>

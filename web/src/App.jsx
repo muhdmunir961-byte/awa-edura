@@ -23,6 +23,7 @@ const GuruPage = lazy(() => import("./pages/GuruPage"));
 const PenilaianPage = lazy(() => import("./pages/PenilaianPage"));
 const InfoPage = lazy(() => import("./pages/InfoPage"));
 const InformasiPage = lazy(() => import("./pages/InformasiPage"));
+const AktivitiPage = lazy(() => import("./pages/AktivitiPage"));
 
 function normalizePath(p) {
   if (!p || p === "/") return "/";
@@ -109,6 +110,9 @@ function RouterView() {
       break;
     case "/informasi":
       element = <InformasiPage navigate={navigate} />;
+      break;
+    case "/aktiviti":
+      element = <AktivitiPage navigate={navigate} />;
       break;
     default:
       element = <LoginPage navigate={navigate} />;

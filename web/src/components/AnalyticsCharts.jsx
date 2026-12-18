@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useId, useMemo, useRef, useState } from "react";
 
 /* ---------------------------------------------------------------------------
    Chart primitives. Rules of the house:
@@ -404,6 +404,7 @@ export function TrendChart({
       ? `${linePath} L${xOf(lastNumericIdx).toFixed(2)},${padT + plotH} L${xOf(firstNumericIdx).toFixed(2)},${padT + plotH} Z`
       : "";
 
+  const gradId = `eduraTrendFill-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const activePoint = active !== null ? data[active] : null;
 
   return (
@@ -411,7 +412,7 @@ export function TrendChart({
       <div className="relative" style={{ height }}>
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full h-full overflow-visible">
           <defs>
-            <linearGradient id="eduraTrendFill" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="var(--ok)" stopOpacity="0.34" />
               <stop offset="100%" stopColor="var(--ok)" stopOpacity="0.02" />
             </linearGradient>
@@ -439,7 +440,7 @@ export function TrendChart({
             </g>
           ))}
 
-          {areaPath && <path d={areaPath} fill="url(#eduraTrendFill)" />}
+          {areaPath && <path d={areaPath} fill={`url(#${gradId})`} />}
           {linePath && (
             <path
               d={linePath}

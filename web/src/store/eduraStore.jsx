@@ -15,11 +15,11 @@ export const THEMES = [
 ];
 
 export const ROLE_ROUTES = {
-  owner: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/pengumuman", "/info", "/informasi", "/edura-canvas", "/tv", "/integrasi", "/rekap", "/notifikasi", "/pengaturan"],
-  edura_admin: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/pengumuman", "/info", "/informasi", "/edura-canvas", "/tv", "/integrasi", "/rekap", "/notifikasi", "/pengaturan"],
-  admin: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/pengumuman", "/info", "/informasi", "/tv", "/rekap", "/notifikasi"],
-  wali: ["/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/penilaian", "/kartu-qr", "/pengumuman", "/info", "/informasi", "/edura-canvas", "/rekap", "/notifikasi"],
-  scan: ["/scan", "/info", "/informasi", "/notifikasi"],
+  owner: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/info", "/informasi", "/edura-canvas", "/tv", "/integrasi", "/rekap", "/notifikasi", "/pengaturan"],
+  edura_admin: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/info", "/informasi", "/edura-canvas", "/tv", "/integrasi", "/rekap", "/notifikasi", "/pengaturan"],
+  admin: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/info", "/informasi", "/tv", "/rekap", "/notifikasi"],
+  wali: ["/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/info", "/informasi", "/edura-canvas", "/rekap", "/notifikasi"],
+  scan: ["/scan", "/aktiviti", "/info", "/informasi", "/notifikasi"],
   wali_murid: ["/info", "/informasi", "/edura-canvas", "/notifikasi", "/kartu-qr"],
 };
 
@@ -222,6 +222,145 @@ const INITIAL_LEAVE = [
   { id: "lv-1", studentId: "stu-7", type: "Sakit", date: "Hari ini", reason: "Demam, surat orang tua via Telegram", attachment: "surat-dokter.jpg", status: "disetujui" },
   { id: "lv-2", studentId: "stu-6", type: "Izin", date: "Besok", reason: "Acara keluarga", attachment: "", status: "menunggu" },
 ];
+
+const INITIAL_ACTIVITIES = [
+  {
+    id: "act-1",
+    kind: "pulang",
+    title: "Pulang sekolah",
+    date: isoDate(),
+    startTime: "12.30",
+    endTime: "13.30",
+    place: "Gerbang sekolah",
+    quota: 0,
+    classScope: "ALL",
+    pic: "Petugas gerbang",
+    status: "aktif",
+    autoNotify: true,
+  },
+  {
+    id: "act-2",
+    kind: "kehadiran",
+    title: "Kehadiran Koko (Kegiatan Kokurikuler)",
+    date: isoDate(),
+    startTime: "14.00",
+    endTime: "15.30",
+    place: "Aula sekolah",
+    quota: 0,
+    classScope: "ALL",
+    pic: "Bu Ratna Sari",
+    status: "aktif",
+    autoNotify: false,
+  },
+  {
+    id: "act-3",
+    kind: "event",
+    title: "Lomba Cerdas Cermat Antar Kelas",
+    date: isoDate(),
+    startTime: "09.00",
+    endTime: "11.30",
+    place: "Aula sekolah",
+    quota: 30,
+    classScope: "ALL",
+    pic: "Pak Hendra",
+    status: "aktif",
+    autoNotify: true,
+  },
+  {
+    id: "act-4",
+    kind: "merit",
+    title: "Apresiasi Bintang Dedikasi Minggu Ini",
+    date: isoDate(),
+    startTime: "07.30",
+    endTime: "08.00",
+    place: "Halaman upacara",
+    quota: 0,
+    classScope: "ALL",
+    pic: "Kepala Sekolah",
+    status: "aktif",
+    autoNotify: true,
+  },
+];
+const INITIAL_ACTIVITY_SLOTS = [
+  { id: "slot-1", activityId: "act-3", startTime: "09.00", endTime: "09.30", title: "Pendaftaran & pembukaan", pic: "Pak Hendra", place: "Aula", sort: 1 },
+  { id: "slot-2", activityId: "act-3", startTime: "09.30", endTime: "10.15", title: "Babak penyisihan", pic: "Bu Ratna Sari", place: "Aula", sort: 2 },
+  { id: "slot-3", activityId: "act-3", startTime: "10.15", endTime: "11.00", title: "Babak final", pic: "Pak Hendra", place: "Aula", sort: 3 },
+  { id: "slot-4", activityId: "act-3", startTime: "11.00", endTime: "11.30", title: "Penutupan & foto bersama", pic: "Kepala Sekolah", place: "Aula", sort: 4 },
+];
+const INITIAL_SIGNUPS = [
+  { id: "sup-1", activityId: "act-4", studentId: "stu-1", status: "hadir", merit: 20, reason: "Aktif membantu teman dan tertib di kelas", badge: "Bintang Dedikasi", scannedAt: "07.40" },
+  { id: "sup-2", activityId: "act-3", studentId: "stu-2", status: "hadir", merit: 5, reason: "Hadir di lomba cerdas cermat", badge: "Peserta", scannedAt: "09.05" },
+];
+const INITIAL_MERITS = [
+  { id: "mrt-1", studentId: "stu-1", activityId: "act-4", points: 20, reason: "Aktif membantu teman dan tertib di kelas", badge: "Bintang Dedikasi", createdAt: isoDate() },
+];
+
+const toActivity = (r) => ({
+  id: r.id,
+  kind: r.kind || "kehadiran",
+  title: r.title,
+  date: r.date || "",
+  startTime: r.start_time || "",
+  endTime: r.end_time || "",
+  place: r.place || "",
+  quota: Number(r.quota) || 0,
+  classScope: r.class_scope || "ALL",
+  pic: r.pic || "",
+  status: r.status || "aktif",
+  autoNotify: Boolean(Number(r.auto_notify)),
+});
+const activityRow = (a) => ({
+  id: a.id,
+  kind: a.kind,
+  title: a.title,
+  date: a.date || "",
+  start_time: a.startTime || "",
+  end_time: a.endTime || "",
+  place: a.place || "",
+  quota: a.quota || 0,
+  class_scope: a.classScope || "ALL",
+  pic: a.pic || "",
+  status: a.status || "aktif",
+  auto_notify: a.autoNotify ? 1 : 0,
+  created_at: a.createdAt || new Date().toISOString(),
+});
+const toSlot = (r) => ({
+  id: r.id,
+  activityId: r.activity_id,
+  startTime: r.start_time || "",
+  endTime: r.end_time || "",
+  title: r.title || "",
+  pic: r.pic || "",
+  place: r.place || "",
+  sort: Number(r.sort) || 0,
+});
+const slotRow = (x) => ({ id: x.id, activity_id: x.activityId, start_time: x.startTime || "", end_time: x.endTime || "", title: x.title || "", pic: x.pic || "", place: x.place || "", sort: x.sort || 0 });
+const toSignup = (r) => ({
+  id: r.id,
+  activityId: r.activity_id,
+  studentId: r.student_id,
+  status: r.status || "hadir",
+  merit: Number(r.merit) || 0,
+  reason: r.reason || "",
+  badge: r.badge || "",
+  scannedAt: r.scanned_at || "",
+  scannedBy: r.scanned_by || "",
+  note: r.note || "",
+});
+const signupRow = (x) => ({
+  id: x.id,
+  activity_id: x.activityId,
+  student_id: x.studentId,
+  status: x.status || "hadir",
+  merit: x.merit || 0,
+  reason: x.reason || "",
+  badge: x.badge || "",
+  scanned_at: x.scannedAt || "",
+  scanned_by: x.scannedBy || "",
+  note: x.note || "",
+});
+const toMerit = (r) => ({ id: r.id, studentId: r.student_id, activityId: r.activity_id || "", points: Number(r.points) || 0, reason: r.reason || "", badge: r.badge || "", createdAt: r.created_at || "" });
+const meritRow = (x) => ({ id: x.id, student_id: x.studentId, activity_id: x.activityId || "", points: x.points || 0, reason: x.reason || "", badge: x.badge || "", created_at: x.createdAt || "", created_by: x.createdBy || "" });
 
 const INITIAL_ASSESSMENTS = [
   { id: "as-1", type: "siswa", studentId: "stu-1", subject: "Matematika", score: 95, note: "Sangat teliti" },
@@ -449,9 +588,38 @@ const toLeave = (r) => ({
   studentId: r.student_id,
   type: r.type,
   date: r.date,
+  startDate: r.start_date || "",
+  endDate: r.end_date || "",
+  timeFrom: r.time_from || "",
+  timeTo: r.time_to || "",
+  classId: r.class_id || "",
+  template: r.template || "",
+  note: r.note || "",
   reason: r.reason,
   attachment: r.attachment || "",
+  evidence: r.evidence || r.attachment_url || "",
   status: r.status,
+  reviewedBy: r.reviewed_by || "",
+  reviewedAt: r.reviewed_at || "",
+});
+const leaveRow = (lv) => ({
+  id: lv.id,
+  student_id: lv.studentId,
+  type: lv.type,
+  date: lv.date || "Hari ini",
+  start_date: lv.startDate || "",
+  end_date: lv.endDate || "",
+  time_from: lv.timeFrom || "",
+  time_to: lv.timeTo || "",
+  class_id: lv.classId || "",
+  template: lv.template || "",
+  note: lv.note || "",
+  reason: lv.reason,
+  attachment: lv.attachment || "",
+  evidence: lv.evidence || "",
+  status: lv.status,
+  reviewed_by: lv.reviewedBy || "",
+  reviewed_at: lv.reviewedAt || "",
 });
 const toTv = (r) => ({
   id: r.id,
@@ -500,6 +668,10 @@ export function EduraProvider({ children }) {
   const [teachers, setTeachers] = useState(INITIAL_TEACHERS);
   const [infoPosts, setInfoPosts] = useState(INITIAL_INFO);
   const [leaveLetters, setLeaveLetters] = useState(INITIAL_LEAVE);
+  const [activities, setActivities] = useState(INITIAL_ACTIVITIES);
+  const [activitySlots, setActivitySlots] = useState(INITIAL_ACTIVITY_SLOTS);
+  const [activitySignups, setActivitySignups] = useState(INITIAL_SIGNUPS);
+  const [merits, setMerits] = useState(INITIAL_MERITS);
   const [assessments, setAssessments] = useState(INITIAL_ASSESSMENTS);
   const [telegram, setTelegram] = useState({ connected: false, token: "", botUsername: INITIAL_SCHOOL.botUsername, chatId: "", lastCheck: null, alertSent: false });
 
@@ -726,6 +898,10 @@ export function EduraProvider({ children }) {
     if (rows.info_posts?.length) setInfoPosts(rows.info_posts.map(toInfo));
     if (rows.assessments?.length) setAssessments(rows.assessments.map(toAssessment));
     if (rows.leave_letters?.length) setLeaveLetters(rows.leave_letters.map(toLeave));
+    if (rows.activities?.length) setActivities(rows.activities.map(toActivity));
+    if (rows.activity_slots?.length) setActivitySlots(rows.activity_slots.map(toSlot));
+    if (rows.activity_signups?.length) setActivitySignups(rows.activity_signups.map(toSignup));
+    if (rows.merits?.length) setMerits(rows.merits.map(toMerit));
     if (rows.tv_accounts?.length) setTvAccounts(rows.tv_accounts.map(toTv));
     if (rows.meta) {
       if (rows.meta.maintenance !== undefined) setMaintenance(rows.meta.maintenance === "1");
@@ -1043,6 +1219,23 @@ export function EduraProvider({ children }) {
     [addAudit, persist, toast, getUser]
   );
 
+  const renameClass = useCallback(
+    (classId, name) => {
+      const clean = String(name || "").trim();
+      if (clean.length < 3) return false;
+      setClasses((prev) => {
+        const next = prev.map((c) => (c.id === classId ? { ...c, name: clean } : c));
+        const changed = next.find((c) => c.id === classId);
+        if (changed) persist("classes", classRow(changed));
+        return next;
+      });
+      addAudit(getUser().name, "Ubah Nama Kelas", `${classId} → ${clean}`);
+      toast(`Nama kelas ${classId} diperbarui.`, "ok");
+      return true;
+    },
+    [addAudit, persist, toast, getUser]
+  );
+
   const deleteClass = useCallback(
     (classId) => {
       if (studentsRef.current.some((s) => s.classId === classId && s.status === "aktif")) {
@@ -1232,49 +1425,97 @@ export function EduraProvider({ children }) {
 
   const addLeaveLetter = useCallback(
     (lv) => {
-      const item = { id: `lv-${Date.now()}`, studentId: lv.studentId, type: lv.type, date: lv.date || "Hari ini", reason: lv.reason, attachment: lv.attachment || "", status: "menunggu" };
+      const stu = studentsRef.current.find((s) => s.id === lv.studentId);
+      const item = {
+        id: `lv-${Date.now()}`,
+        studentId: lv.studentId,
+        classId: lv.classId || stu?.classId || "",
+        type: lv.type || "Izin",
+        date: lv.date || "Hari ini",
+        startDate: lv.startDate || "",
+        endDate: lv.endDate || lv.startDate || "",
+        timeFrom: lv.timeFrom || "",
+        timeTo: lv.timeTo || "",
+        template: lv.template || "",
+        note: lv.note || "",
+        reason: lv.reason,
+        attachment: lv.attachment || "",
+        evidence: lv.evidence || "",
+        status: "menunggu",
+      };
       setLeaveLetters((prev) => {
         const next = [item, ...prev];
         broadcast("SYNC_LEAVE", next);
         return next;
       });
-      persist("leave_letters", { id: item.id, student_id: item.studentId, type: item.type, date: item.date, reason: item.reason, attachment: item.attachment, status: item.status });
-      addAudit(getUser().name, "Surat Izin/Sakit", `${lv.type} · ${lv.reason}`);
-      toast(`Surat ${lv.type} dikirim, menunggu verifikasi.`, "ok");
+      persist("leave_letters", leaveRow(item));
+      addAudit(getUser().name, "Kirim Surat Izin/Sakit", `${item.type} · ${stu?.name || lv.studentId} · ${item.reason}`);
+      toast(`Surat ${item.type} dikirim, menunggu verifikasi wali kelas.`, "ok");
       return item;
     },
     [addAudit, broadcast, persist, toast, getUser]
   );
 
   const approveLeave = useCallback(
-    (id) => {
+    (id, decision = "disetujui", note = "") => {
       const lv = leaveLettersRef.current.find((l) => l.id === id);
       if (!lv) return;
-      const status = lv.type.toLowerCase() === "sakit" ? "sakit" : "izin";
+      const reviewer = getUser().name;
+      const at = new Date().toISOString();
+      const status = decision === "ditolak" ? "ditolak" : "disetujui";
       setLeaveLetters((prev) => {
-        const next = prev.map((l) => (l.id === id ? { ...l, status: "disetujui" } : l));
+        const next = prev.map((l) => (l.id === id ? { ...l, status, reviewedBy: reviewer, reviewedAt: at, note: note || l.note } : l));
         broadcast("SYNC_LEAVE", next);
         return next;
       });
-      persist("leave_letters", { id: lv.id, student_id: lv.studentId, type: lv.type, date: lv.date || "Hari ini", reason: lv.reason, attachment: lv.attachment || "", status: "disetujui" });
-      setHistory((prev) => {
-        const day = isoDate();
-        const existing = prev.find((a) => a.studentId === lv.studentId && a.date === day);
-        const next = existing
-          ? prev.map((a) => (a.id === existing.id ? { ...a, status, note: lv.reason } : a))
-          : [...prev, { id: `att-${lv.studentId}-${day}`, studentId: lv.studentId, date: day, timeIn: null, timeOut: null, status, lateMinutes: 0, note: lv.reason }];
-        broadcast("SYNC_ATTENDANCE", next);
-        const updated = next.find((a) => a.studentId === lv.studentId && a.date === day);
-        if (updated) persist("attendance", attendanceRow(updated));
-        return next;
-      });
+      persist("leave_letters", leaveRow({ ...lv, status, reviewedBy: reviewer, reviewedAt: at, note: note || lv.note }));
       const stu = studentsRef.current.find((s) => s.id === lv.studentId);
-      addAudit(getUser().name, "Setujui Surat", `${lv.type} · ${stu?.name || lv.studentId}`);
-      toast("Surat disetujui dan status absensi diperbarui.", "ok");
+
+      if (status === "disetujui") {
+        const attStatus = lv.type.toLowerCase() === "sakit" ? "sakit" : "izin";
+        const start = lv.startDate || isoDate();
+        const end = lv.endDate || start;
+        const days = [];
+        const [sy, sm, sd] = start.split("-").map(Number);
+        const [ey, em, ed] = end.split("-").map(Number);
+        if (sy && ey) {
+          const cur = wibNow(new Date(sy, sm - 1, sd));
+          const last = wibNow(new Date(ey, em - 1, ed));
+          for (let i = 0; i < 60 && cur <= last; i++) {
+            days.push(isoDate(cur));
+            cur.setDate(cur.getDate() + 1);
+          }
+        }
+        if (!days.length) days.push(isoDate());
+        const updatedRows = [];
+        setHistory((prev) => {
+          let next = [...prev];
+          for (const day of days) {
+            const existing = next.find((a) => a.studentId === lv.studentId && a.date === day);
+            const row = existing
+              ? { ...existing, status: attStatus, note: lv.reason }
+              : { id: `att-${lv.studentId}-${day}`, studentId: lv.studentId, date: day, timeIn: null, timeOut: null, status: attStatus, lateMinutes: 0, note: lv.reason };
+            next = existing ? next.map((a) => (a.id === existing.id ? row : a)) : [...next, row];
+            updatedRows.push(row);
+          }
+          broadcast("SYNC_ATTENDANCE", next);
+          return next;
+        });
+        for (const row of updatedRows) persist("attendance", attendanceRow(row));
+        addAudit(reviewer, "Setujui Surat", `${lv.type} · ${stu?.name || lv.studentId} · ${days.length} hari → ${attStatus}`);
+        toast(`Surat disetujui — absensi ${stu?.name || "siswa"} ${days.length} hari ditandai ${attStatus}.`, "ok");
+      } else {
+        addAudit(reviewer, "Tolak Surat", `${lv.type} · ${stu?.name || lv.studentId}${note ? ` · ${note}` : ""}`);
+        toast("Surat ditolak.", "warn");
+      }
     },
     [addAudit, broadcast, persist, toast, getUser]
   );
+
   const { ref: leaveLettersRef } = useRefValue(leaveLetters);
+  const { ref: activitiesRef } = useRefValue(activities);
+  const { ref: activitySignupsRef } = useRefValue(activitySignups);
+  const { ref: meritsRef } = useRefValue(merits);
 
   /* ----------------------------------------------------------- assessments */
 
@@ -1409,6 +1650,185 @@ export function EduraProvider({ children }) {
       toast("Notifikasi Telegram berhasil dikirim ulang.", "ok");
     },
     [broadcast, persist, toast]
+  );
+
+  /* ---------------------------------------------------------- aktiviti */
+
+  const createActivity = useCallback(
+    (input) => {
+      const item = {
+        id: `act-${Date.now()}`,
+        kind: input.kind || "kehadiran",
+        title: String(input.title || "").trim() || "Aktiviti baru",
+        date: input.date || isoDate(),
+        startTime: input.startTime || "",
+        endTime: input.endTime || "",
+        place: input.place || "",
+        quota: Number(input.quota) || 0,
+        classScope: input.classScope || "ALL",
+        pic: input.pic || "",
+        status: input.status || "aktif",
+        autoNotify: input.autoNotify !== false,
+        createdAt: new Date().toISOString(),
+      };
+      setActivities((prev) => [item, ...prev]);
+      persist("activities", activityRow(item));
+      addAudit(getUser().name, "Tambah Aktiviti", `${item.title} (${item.kind})`);
+      toast(`Aktiviti "${item.title}" dibuat.`, "ok");
+      return item;
+    },
+    [addAudit, persist, toast, getUser]
+  );
+
+  const updateActivity = useCallback(
+    (id, patch) => {
+      setActivities((prev) => {
+        const next = prev.map((a) => (a.id === id ? { ...a, ...patch } : a));
+        const changed = next.find((a) => a.id === id);
+        if (changed) persist("activities", activityRow(changed));
+        return next;
+      });
+    },
+    [persist]
+  );
+
+  const deleteActivity = useCallback(
+    (id) => {
+      setActivities((prev) => prev.filter((a) => a.id !== id));
+      setActivitySlots((prev) => prev.filter((s) => s.activityId !== id));
+      settle(api.remove("activities", id));
+      addAudit(getUser().name, "Hapus Aktiviti", id);
+      toast("Aktiviti dihapus.", "ok");
+    },
+    [addAudit, toast, getUser]
+  );
+
+  const addActivitySlot = useCallback(
+    (activityId, slot) => {
+      const item = {
+        id: `slot-${Date.now()}`,
+        activityId,
+        startTime: slot.startTime || "",
+        endTime: slot.endTime || "",
+        title: String(slot.title || "").trim(),
+        pic: slot.pic || "",
+        place: slot.place || "",
+        sort: Number(slot.sort) || 0,
+      };
+      setActivitySlots((prev) => [...prev, item]);
+      persist("activity_slots", slotRow(item));
+      return item;
+    },
+    [persist]
+  );
+
+  const deleteActivitySlot = useCallback(
+    (id) => {
+      setActivitySlots((prev) => prev.filter((s) => s.id !== id));
+      settle(api.remove("activity_slots", id));
+    },
+    []
+  );
+
+  /** Scan a student into an activity. Quota + duplicate + merit rules live here. */
+  const scanActivity = useCallback(
+    (activityId, qrCodeOrStudentId, opts = {}) => {
+      const activity = activitiesRef.current.find((a) => a.id === activityId);
+      const student = studentsRef.current.find((s) => s.qrCode === qrCodeOrStudentId || s.id === qrCodeOrStudentId);
+      if (!activity) return { ok: false, reason: "no-activity" };
+      if (!student) {
+        toast("Kode QR tidak dikenali.", "danger");
+        return { ok: false, reason: "unknown" };
+      }
+      if (!student.qrActive || student.status !== "aktif") {
+        toast(`Kartu ${student.name} nonaktif.`, "warn");
+        return { ok: false, reason: "inactive", student };
+      }
+      if (activity.classScope && activity.classScope !== "ALL" && activity.classScope !== student.classId) {
+        toast(`${student.name} bukan dari kelas ${activity.classScope}.`, "warn");
+        return { ok: false, reason: "wrong-class", student };
+      }
+      const list = activitySignupsRef.current;
+      const already = list.find((x) => x.activityId === activityId && x.studentId === student.id);
+      if (already) {
+        toast(`${student.name} sudah tercatat di ${activity.title} — anti dobel scan.`, "warn");
+        return { ok: false, reason: "duplicate", student, activity, signup: already };
+      }
+      if (activity.quota > 0) {
+        const filled = list.filter((x) => x.activityId === activityId).length;
+        if (filled >= activity.quota) {
+          toast(`Kuota penuh (${filled}/${activity.quota}) — ${student.name} tidak bisa masuk.`, "danger");
+          return { ok: false, reason: "quota-full", student, activity, filled };
+        }
+      }
+      const meritPoints = activity.kind === "merit" ? 20 : activity.kind === "event" ? 5 : activity.kind === "kehadiran" ? 2 : 0;
+      const badge = activity.kind === "merit" ? "Bintang Dedikasi" : activity.kind === "event" ? "Peserta" : "";
+      const signup = {
+        id: `sup-${Date.now()}`,
+        activityId,
+        studentId: student.id,
+        status: "hadir",
+        merit: meritPoints,
+        reason: activity.kind === "merit" ? String(opts.reason || "Apresiasi dari sekolah") : "",
+        badge,
+        scannedAt: hhmm(),
+        scannedBy: getUser().name,
+        note: "",
+      };
+      setActivitySignups((prev) => [signup, ...prev]);
+      persist("activity_signups", signupRow(signup));
+      if (meritPoints > 0) {
+        const merit = { id: `mrt-${Date.now()}`, studentId: student.id, activityId, points: meritPoints, reason: signup.reason, badge, createdAt: isoDate(), createdBy: getUser().name };
+        setMerits((prev) => [merit, ...prev]);
+        persist("merits", meritRow(merit));
+      }
+      const filled = list.filter((x) => x.activityId === activityId).length + 1;
+      addAudit(getUser().name, "Scan Aktiviti", `${activity.title} · ${student.name} · +${meritPoints} merit`);
+      const msg =
+        activity.kind === "merit"
+          ? `${student.name} menerima apresiasi "${signup.reason || "Bintang Dedikasi"}" (+${meritPoints} merit).`
+          : `${student.name} tercatat hadir di ${activity.title} pukul ${signup.scannedAt}.`;
+      queueNotification(student, msg, signup.scannedAt);
+      toast(`${student.name} · ${activity.title}${meritPoints ? ` (+${meritPoints} merit)` : ""}`, "ok");
+      return { ok: true, student, activity, signup, filled, quota: activity.quota };
+    },
+    [addAudit, persist, queueNotification, toast, getUser]
+  );
+
+  /** Close an activity and (optionally) notify every guardian of participants. */
+  const finishActivity = useCallback(
+    (activityId) => {
+      const activity = activitiesRef.current.find((a) => a.id === activityId);
+      if (!activity) return;
+      setActivities((prev) => {
+        const next = prev.map((a) => (a.id === activityId ? { ...a, status: "selesai" } : a));
+        const changed = next.find((a) => a.id === activityId);
+        if (changed) persist("activities", activityRow(changed));
+        return next;
+      });
+      if (!activity.autoNotify) {
+        addAudit(getUser().name, "Selesai Aktiviti", `${activity.title} (notifikasi manual dimatikan)`);
+        toast(`Aktiviti "${activity.title}" ditutup.`, "ok");
+        return;
+      }
+      const signups = activitySignupsRef.current.filter((x) => x.activityId === activityId);
+      const seen = new Set();
+      for (const su of signups) {
+        const stu = studentsRef.current.find((s) => s.id === su.studentId);
+        if (!stu || seen.has(stu.id)) continue;
+        seen.add(stu.id);
+        const meritText = su.merit ? ` Merit +${su.merit}${su.badge ? ` (${su.badge})` : ""}.` : "";
+        queueNotification(stu, `Program "${activity.title}" selesai. ${stu.name} tercatat hadir.${meritText}`, hhmm());
+      }
+      addAudit(getUser().name, "Selesai Aktiviti", `${activity.title} · ${seen.size} wali murid diberi tahu`);
+      toast(`Aktiviti "${activity.title}" selesai — ${seen.size} wali murid dinotifikasi.`, "ok");
+    },
+    [addAudit, persist, queueNotification, toast, getUser]
+  );
+
+  const studentMerits = useCallback(
+    (studentId) => meritsRef.current.filter((m) => m.studentId === studentId).reduce((sum, m) => sum + (Number(m.points) || 0), 0),
+    []
   );
 
   /* ----------------------------------------------------------- scan & QR */
@@ -2178,17 +2598,30 @@ export function EduraProvider({ children }) {
     teachers,
     infoPosts,
     leaveLetters,
+    activities,
+    activitySlots,
+    activitySignups,
+    merits,
     assessments,
     telegram,
     // actions
     addClass,
     updateClassWali,
+    renameClass,
     deleteClass,
     addTeacher,
     updateTeacher,
     deleteTeacher,
     addLeaveLetter,
     approveLeave,
+    createActivity,
+    updateActivity,
+    deleteActivity,
+    addActivitySlot,
+    deleteActivitySlot,
+    scanActivity,
+    finishActivity,
+    studentMerits,
     saveAssessment,
     connectTelegram,
     saveTelegramChatId,

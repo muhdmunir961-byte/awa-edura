@@ -17,6 +17,7 @@ const NAV = [
   { path: "/info", key: "navInfo", icon: "info" },
   { path: "/informasi", key: "navInformasi", icon: "globe" },
   { path: "/kartu-qr", key: "navKartu", icon: "scan" },
+  { path: "/aktiviti", key: "navAktiviti", icon: "sparkles" },
   { path: "/pengumuman", key: "navAcara", icon: "send" },
   { path: "/edura-canvas", key: "navCanvas", icon: "sparkles" },
   { path: "/tv", key: "navTv", icon: "tv" },

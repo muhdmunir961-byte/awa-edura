@@ -46,10 +46,14 @@ CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, to_label TEXT, ch
 CREATE TABLE IF NOT EXISTS audit_log (id TEXT PRIMARY KEY, time TEXT, actor TEXT, action TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS teachers (id TEXT PRIMARY KEY, name TEXT, nip TEXT, role TEXT, subject TEXT, class_id TEXT, phone TEXT, status TEXT DEFAULT 'aktif');
 CREATE TABLE IF NOT EXISTS assessments (id TEXT PRIMARY KEY, type TEXT, student_id TEXT, teacher_id TEXT, subject TEXT, score REAL, note TEXT, created_at TEXT);
-CREATE TABLE IF NOT EXISTS leave_letters (id TEXT PRIMARY KEY, student_id TEXT, type TEXT, date TEXT, reason TEXT, attachment TEXT, status TEXT DEFAULT 'menunggu');
+CREATE TABLE IF NOT EXISTS leave_letters (id TEXT PRIMARY KEY, student_id TEXT, type TEXT, date TEXT, reason TEXT, attachment TEXT, status TEXT DEFAULT 'menunggu', start_date TEXT, end_date TEXT, time_from TEXT, time_to TEXT, class_id TEXT, template TEXT, note TEXT, reviewed_by TEXT, reviewed_at TEXT, evidence TEXT);
 CREATE TABLE IF NOT EXISTS tv_accounts (id TEXT PRIMARY KEY, label TEXT, username TEXT, token TEXT, created_via TEXT, active INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS ai_chat (id TEXT PRIMARY KEY, agent_id TEXT, role TEXT, content TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS ai_usage (id TEXT PRIMARY KEY, agent_id TEXT, model TEXT, tokens INTEGER, latency_ms INTEGER, created_at TEXT);
+CREATE TABLE IF NOT EXISTS activities (id TEXT PRIMARY KEY, kind TEXT, title TEXT, date TEXT, start_time TEXT, end_time TEXT, place TEXT, quota INTEGER DEFAULT 0, class_scope TEXT, pic TEXT, status TEXT DEFAULT 'draf', auto_notify INTEGER DEFAULT 1, created_at TEXT);
+CREATE TABLE IF NOT EXISTS activity_slots (id TEXT PRIMARY KEY, activity_id TEXT, start_time TEXT, end_time TEXT, title TEXT, pic TEXT, place TEXT, sort INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS activity_signups (id TEXT PRIMARY KEY, activity_id TEXT, student_id TEXT, status TEXT DEFAULT 'hadir', merit INTEGER DEFAULT 0, reason TEXT, badge TEXT, scanned_at TEXT, scanned_by TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS merits (id TEXT PRIMARY KEY, student_id TEXT, activity_id TEXT, points INTEGER DEFAULT 0, reason TEXT, badge TEXT, created_at TEXT, created_by TEXT);
 `;
 
 const STATE_TABLES = [
@@ -66,11 +70,35 @@ const STATE_TABLES = [
   "assessments",
   "leave_letters",
   "tv_accounts",
+  "activities",
+  "activity_slots",
+  "activity_signups",
+  "merits",
 ];
 
 async function ensureSchema() {
   for (const stmt of SCHEMA.split(";").map((s) => s.trim()).filter(Boolean)) {
     await db.execute(stmt);
+  }
+  // lightweight migrations for columns added after first deploy
+  const EXTRA = [
+    ["leave_letters", "start_date", "TEXT"],
+    ["leave_letters", "end_date", "TEXT"],
+    ["leave_letters", "time_from", "TEXT"],
+    ["leave_letters", "time_to", "TEXT"],
+    ["leave_letters", "class_id", "TEXT"],
+    ["leave_letters", "template", "TEXT"],
+    ["leave_letters", "note", "TEXT"],
+    ["leave_letters", "reviewed_by", "TEXT"],
+    ["leave_letters", "reviewed_at", "TEXT"],
+    ["leave_letters", "evidence", "TEXT"],
+  ];
+  for (const [table, col, type] of EXTRA) {
+    try {
+      await db.execute(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
+    } catch {
+      /* already exists */
+    }
   }
 }
 

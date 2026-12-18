@@ -106,7 +106,8 @@ test("trendSeries uses real records and leaves empty days null", () => {
   ];
   const series = trendSeries(students, history, 7);
   const todayPoint = series[series.length - 1];
-  assert.equal(todayPoint.label, "Jum"); // 2026-12-18 is a Friday
+  // label follows the real WIB weekday, so it stays correct on any date
+  assert.equal(todayPoint.label, ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"][wibNow().getDay()]);
   // 3 active students, 2 present today → 67%
   assert.equal(todayPoint.value, 67);
   const noData = series.find((p) => p.value === null);
@@ -150,4 +151,50 @@ test("randomQrCode matches the EDURA format", () => {
     const code = randomQrCode();
     assert.match(code, QR_PATTERN);
   }
+});
+
+import { recapRows, tallyStatuses, inDateRange } from "../src/lib/stats.js";
+
+test("recapRows counts per student inside the range only", () => {
+  const hist = [
+    { studentId: "a", date: "2026-12-15", status: "hadir" },
+    { studentId: "a", date: "2026-12-16", status: "terlambat" },
+    { studentId: "a", date: "2026-12-20", status: "alpa" },
+    { studentId: "b", date: "2026-12-16", status: "izin" },
+    { studentId: "d", date: "2026-12-16", status: "hadir" },
+  ];
+  const rows = recapRows(students, hist, { from: "2026-12-15", to: "2026-12-16", classId: "6A" });
+  assert.deepEqual(rows.map((r) => r.student.id), ["a", "b"]);
+  const a = rows.find((r) => r.student.id === "a");
+  assert.equal(a.hadir, 1);
+  assert.equal(a.terlambat, 1);
+  assert.equal(a.alpa, 0);
+  assert.equal(a.percent, 100);
+  const b = rows.find((r) => r.student.id === "b");
+  assert.equal(b.izin, 1);
+  assert.equal(b.percent, 0);
+});
+
+test("recapRows returns null percent when there are no records", () => {
+  const rows = recapRows(students, [], { from: "2026-12-15", to: "2026-12-16" });
+  assert.equal(rows.every((r) => r.percent === null && r.total === 0), true);
+});
+
+test("tallyStatuses sums rows and keeps percent null when empty", () => {
+  const rows = [
+    { hadir: 2, terlambat: 1, izin: 0, sakit: 0, alpa: 1, total: 4 },
+    { hadir: 1, terlambat: 0, izin: 1, sakit: 1, alpa: 0, total: 3 },
+  ];
+  const t = tallyStatuses(rows);
+  assert.equal(t.hadir, 3);
+  assert.equal(t.total, 7);
+  assert.equal(t.percent, 57);
+  assert.equal(tallyStatuses([]).percent, null);
+});
+
+test("inDateRange is inclusive on both ends", () => {
+  assert.equal(inDateRange("2026-12-15", "2026-12-15", "2026-12-16"), true);
+  assert.equal(inDateRange("2026-12-16", "2026-12-15", "2026-12-16"), true);
+  assert.equal(inDateRange("2026-12-17", "2026-12-15", "2026-12-16"), false);
+  assert.equal(inDateRange("2026-12-14", "2026-12-15", "2026-12-16"), false);
 });
