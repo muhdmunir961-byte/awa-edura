@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import dns from "node:dns/promises";
 import net from "node:net";
 import { createClient } from "@libsql/client";
+import { ROLES, escapeTg, generatePassword, hashPassword, normalizeClassId, parentEmail, parseRoster, parseStudentLine, randomQr, verifyPassword } from "./accounts.js";
 
 const app = express();
 
@@ -77,6 +78,7 @@ CREATE TABLE IF NOT EXISTS activities (id TEXT PRIMARY KEY, kind TEXT, title TEX
 CREATE TABLE IF NOT EXISTS activity_slots (id TEXT PRIMARY KEY, activity_id TEXT, start_time TEXT, end_time TEXT, title TEXT, pic TEXT, place TEXT, sort INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS activity_signups (id TEXT PRIMARY KEY, activity_id TEXT, student_id TEXT, status TEXT DEFAULT 'hadir', merit INTEGER DEFAULT 0, reason TEXT, badge TEXT, scanned_at TEXT, scanned_by TEXT, note TEXT);
 CREATE TABLE IF NOT EXISTS merits (id TEXT PRIMARY KEY, student_id TEXT, activity_id TEXT, points INTEGER DEFAULT 0, reason TEXT, badge TEXT, created_at TEXT, created_by TEXT);
+CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT, password_hash TEXT, role TEXT, name TEXT, class_id TEXT, student_id TEXT, active INTEGER DEFAULT 1, created_at TEXT, created_by TEXT, source TEXT DEFAULT 'app');
 `;
 
 const STATE_TABLES = [
@@ -133,6 +135,7 @@ async function ensureSchema() {
     "CREATE INDEX IF NOT EXISTS idx_merits_student ON merits (student_id)",
     "CREATE INDEX IF NOT EXISTS idx_leave_student ON leave_letters (student_id)",
     "CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_log (time)",
+    "CREATE INDEX IF NOT EXISTS idx_accounts_email ON accounts (email)",
   ];
   for (const stmt of INDEXES) {
     try {
@@ -169,19 +172,7 @@ function secretMatches(value, expected) {
  *  is preferred because Coolify/docker interpolates `$` in env values) and the
  *  legacy plaintext env value, so existing env vars keep working. */
 function passwordMatches(input, stored) {
-  if (!input || !stored) return false;
-  const s = String(stored);
-  if (s.startsWith("scrypt:") || s.startsWith("scrypt$")) {
-    const [, salt, key] = s.split(/[$:]/);
-    if (!salt || !key) return false;
-    try {
-      const got = crypto.scryptSync(String(input), salt, 32).toString("hex");
-      return secretMatches(got, key);
-    } catch {
-      return false;
-    }
-  }
-  return secretMatches(input, s);
+  return verifyPassword(input, stored);
 }
 
 /** CLI helper: `node src/index.js --hash "password"` prints a scrypt hash. */
@@ -908,11 +899,69 @@ const ROLE_ENV = {
   wali_murid: ["PARENT_EMAIL", "PARENT_PASSWORD"],
 };
 
-app.get("/api/auth/roles", (_req, res) => {
+const TG_API = (process.env.TELEGRAM_API_BASE || "https://api.telegram.org").replace(/\/+$/, "");
+const PUBLIC_API_URL = (process.env.PUBLIC_API_URL || "https://sdncb09-api.awatech.my.id").replace(/\/+$/, "");
+
+/* ---- accounts (DB-managed logins) ---- */
+
+async function accountByEmail(email, role) {
+  const clean = String(email || "").trim();
+  if (!clean) return null;
+  const rs = role
+    ? await db.execute({ sql: "SELECT * FROM accounts WHERE lower(email) = lower(?) AND role = ? AND active = 1 LIMIT 1", args: [clean, role] })
+    : await db.execute({ sql: "SELECT * FROM accounts WHERE lower(email) = lower(?) AND active = 1 LIMIT 1", args: [clean] });
+  return rs.rows[0] || null;
+}
+
+async function accountRolesCount() {
+  const out = {};
+  try {
+    const rs = await db.execute("SELECT role, COUNT(*) AS n FROM accounts WHERE active = 1 GROUP BY role");
+    for (const r of rs.rows) out[r.role] = Number(r.n) || 0;
+  } catch {
+    /* table may not exist yet */
+  }
+  return out;
+}
+
+async function createAccountRow({ id, email, name, role, password, classId, studentId, createdBy, source }) {
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  const row = {
+    id: id || `acc-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`,
+    email: cleanEmail,
+    password_hash: hashPassword(password),
+    role,
+    name: String(name || "").slice(0, 80),
+    class_id: classId || null,
+    student_id: studentId || null,
+    active: 1,
+    created_at: new Date().toISOString(),
+    created_by: createdBy || "system",
+    source: source || "app",
+  };
+  await db.execute({
+    sql: "INSERT INTO accounts (id, email, password_hash, role, name, class_id, student_id, active, created_at, created_by, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    args: [row.id, row.email, row.password_hash, row.role, row.name, row.class_id, row.student_id, row.active, row.created_at, row.created_by, row.source],
+  });
+  return row;
+}
+
+function envClass(role) {
+  return role === "wali" ? process.env.HOMEROOM_CLASS || null : null;
+}
+function envStudent(role) {
+  return role === "wali_murid" ? process.env.PARENT_STUDENT_ID || null : null;
+}
+
+app.get("/api/auth/roles", async (_req, res) => {
+  const counts = await accountRolesCount();
   const roles = {};
-  for (const [role, [e, p]] of Object.entries(ROLE_ENV)) roles[role] = Boolean(process.env[e] && process.env[p]);
+  for (const [role, [e, p]] of Object.entries(ROLE_ENV)) {
+    roles[role] = Boolean(process.env[e] && process.env[p]) || (counts[role] || 0) > 0;
+  }
   res.json({
     roles,
+    accounts: counts,
     localSessions: process.env.DISABLE_LOCAL_SESSIONS !== "1",
     privilegedLocal: process.env.ALLOW_PRIVILEGED_LOCAL_SESSIONS === "1",
     homeroomClass: process.env.HOMEROOM_CLASS || null,
@@ -929,11 +978,17 @@ app.post("/api/auth/session", rateLimit, async (req, res) => {
   if (process.env[env[0]] && process.env[env[1]]) {
     return res.status(409).json({ error: "Peran ini memakai email & kata sandi", configured: true });
   }
+  try {
+    const has = await db.execute({ sql: "SELECT 1 FROM accounts WHERE role = ? AND active = 1 LIMIT 1", args: [role] });
+    if (has.rows.length) return res.status(409).json({ error: "Peran ini memakai email & kata sandi", configured: true });
+  } catch {
+    /* ignore */
+  }
   if (process.env.DISABLE_LOCAL_SESSIONS === "1") {
     return res.status(403).json({ error: "Sesi lokal dimatikan di server" });
   }
   // In production, privileged roles never get password-less sessions unless
-  // explicitly allowed — they must sign in with an env account.
+  // explicitly allowed — they must sign in with an account.
   const privileged = ["owner", "edura_admin", "admin"];
   const allowPrivileged = process.env.NODE_ENV === "production" ? process.env.ALLOW_PRIVILEGED_LOCAL_SESSIONS === "1" : true;
   if (privileged.includes(role) && !allowPrivileged) {
@@ -942,10 +997,7 @@ app.post("/api/auth/session", rateLimit, async (req, res) => {
       needsAccount: true,
     });
   }
-  const scope = {
-    classId: role === "wali" ? process.env.HOMEROOM_CLASS || null : null,
-    studentId: role === "wali_murid" ? process.env.PARENT_STUDENT_ID || null : null,
-  };
+  const scope = { classId: envClass(role), studentId: envStudent(role) };
   const token = makeToken({ email: "local-session", role, local: true, ...scope });
   setSessionCookie(res, token);
   const csrf = issueCsrf(res);
@@ -954,29 +1006,167 @@ app.post("/api/auth/session", rateLimit, async (req, res) => {
 
 app.post("/api/auth/login", rateLimit, loginGuard, async (req, res) => {
   const { email, password, role = "admin", username } = req.body || {};
-  const identifier = email || username;
-  const env = ROLE_ENV[role];
-  const configured = env ? [process.env[env[0]], process.env[env[1]]] : [];
+  const identifier = String(email || username || "").trim();
+  if (!ROLES.includes(role)) return res.status(400).json({ error: "Peran tidak dikenal" });
   if (!["owner", "edura_admin"].includes(role) && (await metaGet("maintenance")) === "1") {
     return res.status(423).json({ error: "Sistem sedang dalam pemeliharaan. Akses ditutup sementara.", maintenance: true });
   }
+  const env = ROLE_ENV[role];
+  const configured = env ? [process.env[env[0]], process.env[env[1]]] : [];
+
+  // 1) DB-managed account (created in-app or by the Telegram bot)
+  let acct = null;
+  try {
+    acct = await accountByEmail(identifier, role);
+  } catch {
+    acct = null;
+  }
+  if (acct) {
+    if (!passwordMatches(password, acct.password_hash)) {
+      noteLoginFail(req);
+      return res.status(401).json({ error: "Email atau password salah" });
+    }
+    clearLoginFail(req);
+    let classId = acct.class_id || envClass(role);
+    const studentId = acct.student_id || envStudent(role);
+    if (role === "wali_murid" && studentId && !classId) {
+      try {
+        const st = await db.execute({ sql: "SELECT class_id FROM students WHERE id = ?", args: [studentId] });
+        classId = st.rows[0]?.class_id || null;
+      } catch {
+        /* ignore */
+      }
+    }
+    const scope = { classId, studentId };
+    const token = makeToken({ email: acct.email, role, accountId: acct.id, ...scope });
+    setSessionCookie(res, token);
+    const csrf = issueCsrf(res);
+    return res.json({ token, csrf, role, email: acct.email, name: acct.name || "", scope });
+  }
+
+  // 2) env-configured account (legacy)
   if (!configured[0] || !configured[1]) {
     return res.status(503).json({ error: "Peran ini belum dikonfigurasi di server", role, unconfigured: true });
   }
-  if (String(identifier || "").trim().toLowerCase() !== String(configured[0]).trim().toLowerCase() || !passwordMatches(password, configured[1])) {
+  if (String(identifier).toLowerCase() !== String(configured[0]).trim().toLowerCase() || !passwordMatches(password, configured[1])) {
     noteLoginFail(req);
     return res.status(401).json({ error: "Email atau password salah" });
   }
-  // (debug note: passwordMatches accepts scrypt$salt$key or legacy plaintext)
   clearLoginFail(req);
-  const scope = {
-    classId: role === "wali" ? process.env.HOMEROOM_CLASS || null : null,
-    studentId: role === "wali_murid" ? process.env.PARENT_STUDENT_ID || null : null,
-  };
+  const scope = { classId: envClass(role), studentId: envStudent(role) };
   const token = makeToken({ email: configured[0], role, ...scope });
   setSessionCookie(res, token);
   const csrf = issueCsrf(res);
   res.json({ token, csrf, role, email: configured[0], scope });
+});
+
+/* ---- account management (owner / EDURA admin) ---- */
+
+const ACCOUNT_ADMIN = ["owner", "edura_admin"];
+
+app.get("/api/accounts", requireRole(ACCOUNT_ADMIN), async (_req, res) => {
+  try {
+    const rs = await db.execute("SELECT id, email, role, name, class_id, student_id, active, created_at, created_by, source FROM accounts ORDER BY role, email");
+    res.json({
+      accounts: rs.rows.map((r) => ({
+        id: r.id, email: r.email, role: r.role, name: r.name || "", classId: r.class_id || "", studentId: r.student_id || "",
+        active: Boolean(Number(r.active)), createdAt: r.created_at || "", createdBy: r.created_by || "", source: r.source || "app",
+      })),
+    });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.post("/api/accounts", requireRole(ACCOUNT_ADMIN), async (req, res) => {
+  const who = req.caller || caller(req);
+  const { id, name, role, email, password, classId, studentId } = req.body || {};
+  if (!ROLES.includes(role)) return res.status(400).json({ error: "Peran tidak dikenal" });
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  if (cleanEmail.length < 3 || /\s/.test(cleanEmail)) return res.status(400).json({ error: "Email / username minimal 3 karakter tanpa spasi" });
+  try {
+    if (id) {
+      const rs = await db.execute({ sql: "SELECT * FROM accounts WHERE id = ?", args: [id] });
+      if (!rs.rows[0]) return res.status(404).json({ error: "Akun tidak ditemukan" });
+      const patch = { name: String(name || "").slice(0, 80), role, class_id: classId || null, student_id: studentId || null, email: cleanEmail };
+      if (password) patch.password_hash = hashPassword(String(password));
+      await db.execute({
+        sql: "UPDATE accounts SET email = ?, name = ?, role = ?, class_id = ?, student_id = ?, password_hash = ? WHERE id = ?",
+        args: [patch.email, patch.name, patch.role, patch.class_id, patch.student_id, patch.password_hash || rs.rows[0].password_hash, id],
+      });
+      return res.json({ ok: true, id, password: password ? String(password) : undefined });
+    }
+    const taken = await db.execute({ sql: "SELECT id FROM accounts WHERE lower(email) = lower(?) LIMIT 1", args: [cleanEmail] });
+    if (taken.rows.length) return res.status(409).json({ error: "Email sudah dipakai akun lain" });
+    const plain = password ? String(password) : generatePassword();
+    if (plain.length < 6) return res.status(400).json({ error: "Kata sandi minimal 6 karakter" });
+    const row = await createAccountRow({
+      email: cleanEmail, name, role, password: plain, classId, studentId, createdBy: who?.email || who?.role || "owner", source: "app",
+    });
+    res.json({ ok: true, id: row.id, account: { id: row.id, email: row.email, role: row.role, name: row.name, classId: row.class_id || "", studentId: row.student_id || "", active: true }, password: plain });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.post("/api/accounts/:id/reset", requireRole(ACCOUNT_ADMIN), async (req, res) => {
+  const plain = generatePassword();
+  try {
+    const rs = await db.execute({ sql: "SELECT id FROM accounts WHERE id = ?", args: [req.params.id] });
+    if (!rs.rows[0]) return res.status(404).json({ error: "Akun tidak ditemukan" });
+    await db.execute({ sql: "UPDATE accounts SET password_hash = ? WHERE id = ?", args: [hashPassword(plain), req.params.id] });
+    res.json({ ok: true, id: req.params.id, password: plain });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.delete("/api/accounts/:id", requireRole(ACCOUNT_ADMIN), async (req, res) => {
+  try {
+    await db.execute({ sql: "DELETE FROM accounts WHERE id = ?", args: [req.params.id] });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+/** Creates a parent login for every active student that has none, like SISTER. */
+app.post("/api/accounts/provision-parents", requireRole(ACCOUNT_ADMIN), async (req, res) => {
+  const who = req.caller || caller(req);
+  try {
+    const students = (await db.execute("SELECT id, name, class_id, status FROM students ORDER BY class_id, name")).rows;
+    const guardians = (await db.execute("SELECT student_id, name FROM guardians")).rows;
+    const accounts = (await db.execute("SELECT email, student_id FROM accounts WHERE role = 'wali_murid'")).rows;
+    const takenEmails = new Set();
+    const all = (await db.execute("SELECT email FROM accounts")).rows;
+    for (const a of all) takenEmails.add(String(a.email || "").split("@")[0].toLowerCase());
+    const haveStudent = new Set(accounts.map((a) => a.student_id));
+    const created = [];
+    let skipped = 0;
+    for (const st of students) {
+      if (String(st.status || "aktif") !== "aktif") { skipped += 1; continue; }
+      if (haveStudent.has(st.id)) { skipped += 1; continue; }
+      const g = guardians.find((x) => x.student_id === st.id);
+      const email = parentEmail(st.name, takenEmails);
+      takenEmails.add(email.split("@")[0].toLowerCase());
+      const plain = generatePassword();
+      await createAccountRow({
+        email,
+        name: g?.name || `Wali ${st.name.split(/\s+/)[0]}`,
+        role: "wali_murid",
+        password: plain,
+        classId: st.class_id || null,
+        studentId: st.id,
+        createdBy: who?.email || who?.role || "owner",
+        source: "auto-parent",
+      });
+      haveStudent.add(st.id);
+      created.push({ student: st.name, classId: st.class_id || "", email, password: plain });
+    }
+    res.json({ ok: true, created, skipped });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
 });
 
 app.get("/api/auth/me", (req, res) => {
@@ -1375,11 +1565,274 @@ app.get("/api/fetch", async (req, res) => {
 
 /* ---- telegram (real) ---- */
 
+async function tgToken() {
+  return await metaGet("telegram_token");
+}
+
+async function tgSendMessage(chatId, text, extra = {}) {
+  const token = await tgToken();
+  if (!token) return { ok: false, error: "Bot Telegram belum tersambung" };
+  const chunks = [];
+  let rest = String(text || "");
+  while (rest.length > 3800) {
+    const cut = rest.lastIndexOf("\n", 3800) > 0 ? rest.lastIndexOf("\n", 3800) : 3800;
+    chunks.push(rest.slice(0, cut));
+    rest = rest.slice(cut).trimStart();
+  }
+  if (rest) chunks.push(rest);
+  let last = { ok: true };
+  for (const chunk of chunks) {
+    const r = await fetch(`${TG_API}/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text: chunk, parse_mode: "HTML", disable_web_page_preview: true, ...extra }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !data.ok) return { ok: false, error: data.description || `Telegram ${r.status}` };
+    last = { ok: true, messageId: data.result?.message_id };
+  }
+  return last;
+}
+
+async function ensureOwnerCode() {
+  let code = await metaGet("telegram_owner_code");
+  if (!code) {
+    code = crypto.randomBytes(4).toString("hex").toUpperCase();
+    await metaSet("telegram_owner_code", code);
+  }
+  return code;
+}
+
+async function tgOwnerChatIds() {
+  try {
+    const raw = await metaGet("telegram_owner_chats");
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function addOwnerChat(chatId) {
+  const list = await tgOwnerChatIds();
+  const id = String(chatId);
+  if (!list.includes(id)) {
+    list.push(id);
+    await metaSet("telegram_owner_chats", JSON.stringify(list.slice(-20)));
+  }
+}
+
+async function isTgOwnerChat(chatId) {
+  const id = String(chatId);
+  if ((await tgOwnerChatIds()).includes(id)) return true;
+  const dataChat = await metaGet("telegram_data_chat_id");
+  return Boolean(dataChat && String(dataChat) === id);
+}
+
+/** Creates one student + guardian + parent login. Used by the bot and the app. */
+async function provisionStudent(entry, { actor = "Bot Telegram", source = "telegram" } = {}) {
+  const classId = normalizeClassId(entry.classId);
+  if (!classId) return { ok: false, error: `Kelas tidak valid: ${entry.classId || "-"}` };
+  // make sure the class exists
+  try {
+    const cls = await db.execute({ sql: "SELECT id FROM classes WHERE id = ?", args: [classId] });
+    if (!cls.rows.length) {
+      await db.execute({ sql: "INSERT INTO classes (id, name, grade, wali, rating, pulang_mode) VALUES (?, ?, ?, ?, 0, 0)", args: [classId, `Kelas ${classId}`, parseInt(classId, 10) || 1, "Belum ditentukan"] });
+    }
+  } catch {
+    /* ignore */
+  }
+  const studentId = `stu-${Date.now().toString(36)}${crypto.randomBytes(2).toString("hex")}`;
+  const qr = randomQr();
+  const nowIso = new Date().toISOString();
+  await db.execute({
+    sql: "INSERT INTO students (id, name, class_id, dob, status, photo_url, input_by, qr_code, qr_active, qr_issued_at, score_avg) VALUES (?, ?, ?, ?, 'aktif', '', ?, ?, 1, ?, 0)",
+    args: [studentId, entry.name, classId, entry.dob || "", actor, qr, nowIso.slice(0, 10)],
+  });
+  await db.execute({
+    sql: "INSERT INTO guardians (id, student_id, name, relation, phone, telegram_linked, tg_handle, tg_chat_id) VALUES (?, ?, ?, ?, ?, 0, '', '')",
+    args: [`gd-${studentId}`, studentId, entry.guardianName || "-", entry.relation || "Wali", entry.phone || ""],
+  });
+  // parent login, like SISTER
+  const existing = (await db.execute("SELECT email FROM accounts")).rows.map((r) => String(r.email || "").split("@")[0].toLowerCase());
+  const email = parentEmail(entry.name, new Set(existing));
+  const password = generatePassword();
+  const acct = await createAccountRow({
+    email,
+    name: entry.guardianName || `Wali ${entry.name.split(/\s+/)[0]}`,
+    role: "wali_murid",
+    password,
+    classId,
+    studentId,
+    createdBy: actor,
+    source,
+  });
+  await db.execute({
+    sql: "INSERT INTO audit_log (id, time, actor, action, detail) VALUES (?, ?, ?, ?, ?)",
+    args: [`aud-${Date.now().toString(36)}-${crypto.randomBytes(2).toString("hex")}`, wibParts().hhmm, actor, "Tambah Siswa", `${entry.name} (${classId}) + QR ${qr} · akun wali ${email}`],
+  });
+  return { ok: true, studentId, name: entry.name, classId, qrCode: qr, email: acct.email, password, guardian: entry.guardianName || "-" };
+}
+
+/** Handles one Telegram update (message). Returns the reply text sent to the chat. */
+async function handleTelegramUpdate(update) {
+  const msg = update?.message || update?.edited_message || update?.channel_post;
+  if (!msg) return { ok: true, ignored: true };
+  const chatId = String(msg.chat?.id ?? "");
+  const chatTitle = msg.chat?.title || msg.chat?.username || msg.from?.username || chatId;
+  const text = String(msg.text || "").trim();
+  if (!chatId || !text) return { ok: true, ignored: true };
+  const cmd = (text.match(/^\/(\w+)(?:@\w+)?/) || [])[1]?.toLowerCase() || "";
+  const rest = text.replace(/^\/(\w+)(?:@\w+)?\s*/i, "").trim();
+
+  if (!cmd) return { ok: true, ignored: true };
+
+  if (cmd === "start" || cmd === "id" || cmd === "help" || cmd === "bantuan") {
+    const isOwner = await isTgOwnerChat(chatId);
+    const reply =
+      `🆔 <b>Chat ID:</b> <code>${escapeTg(chatId)}</code>\n` +
+      `🏷 <b>Nama:</b> ${escapeTg(chatTitle)}\n` +
+      `🔑 <b>Status:</b> ${isOwner ? "grup data / owner" : "belum diizinkan"}\n\n` +
+      `<b>Perintah</b>\n` +
+      `/murid — tambah murid + akun wali (satu murid per baris)\n` +
+      `/akun — ringkasan jumlah akun\n` +
+      `/id — tampilkan chat ID\n` +
+      `/owner KODE — daftarkan grup ini sebagai grup owner\n\n` +
+      `Format /murid: <code>Nama | Kelas | Nama Wali | Hubungan | No HP | TTL</code>`;
+    await tgSendMessage(chatId, reply);
+    return { ok: true, reply: "info" };
+  }
+
+  if (cmd === "owner") {
+    const code = await ensureOwnerCode();
+    if (rest.toUpperCase() !== code.toUpperCase()) {
+      await tgSendMessage(chatId, "❌ Kode owner salah. Ambil kode di <b>Integrasi → Bot Telegram</b>.");
+      return { ok: true, reply: "owner-denied" };
+    }
+    await addOwnerChat(chatId);
+    await tgSendMessage(chatId, `✅ Grup <b>${escapeTg(chatTitle)}</b> terdaftar sebagai grup owner. Bot sekarang menerima data murid dari sini.`);
+    return { ok: true, reply: "owner-ok" };
+  }
+
+  if (cmd === "akun") {
+    const counts = await accountRolesCount();
+    const lines = Object.entries(counts).map(([r, n]) => `• ${r}: ${n}`).join("\n") || "Belum ada akun.";
+    const students = (await db.execute("SELECT COUNT(*) AS n FROM students")).rows[0]?.n || 0;
+    await tgSendMessage(chatId, `<b>Ringkasan akun</b>\n${lines}\n• siswa: ${students}`);
+    return { ok: true, reply: "akun" };
+  }
+
+  if (cmd === "murid") {
+    if (!(await isTgOwnerChat(chatId))) {
+      await tgSendMessage(chatId, "❌ Grup ini belum diizinkan. Owner kirim <code>/owner KODE</code> (kode ada di Pengaturan → Integrasi).");
+      return { ok: true, reply: "murid-denied" };
+    }
+    const entries = parseRoster(text);
+    if (!entries.length) {
+      await tgSendMessage(chatId, "Format: <code>Nama | Kelas | Nama Wali | Hubungan | No HP | TTL</code>\nContoh:\n<code>Aisyah Rahma | 6A | Bu Ratna | Ibu | 08123456789</code>");
+      return { ok: true, reply: "murid-empty" };
+    }
+    const created = [];
+    const errors = [];
+    for (const e of entries) {
+      if (e.error) {
+        errors.push(e.error);
+        continue;
+      }
+      try {
+        const res = await provisionStudent(e, { actor: `Telegram · ${chatTitle}`, source: "telegram" });
+        if (res.ok) created.push(res);
+        else errors.push(`${e.name}: ${res.error}`);
+      } catch (err) {
+        errors.push(`${e.name}: ${String(err.message || err)}`);
+      }
+    }
+    if (created.length) {
+      const lines = created.map(
+        (c) =>
+          `✅ <b>${escapeTg(c.name)}</b> · kelas ${escapeTg(c.classId)}\n` +
+          `   QR: <code>${escapeTg(c.qrCode)}</code>\n` +
+          `   Akun wali: <code>${escapeTg(c.email)}</code>\n` +
+          `   Sandi: <code>${escapeTg(c.password)}</code>`
+      );
+      await tgSendMessage(chatId, `<b>${created.length} murid ditambahkan</b>\n\n${lines.join("\n\n")}\n\n<i>Simpan sandi ini — tidak ditampilkan lagi.</i>`);
+    }
+    if (errors.length) {
+      await tgSendMessage(chatId, `⚠️ ${errors.length} baris dilewati:\n${errors.map((e) => `• ${escapeTg(e)}`).join("\n")}`);
+    }
+    return { ok: true, reply: `murid-created:${created.length}` };
+  }
+
+  return { ok: true, ignored: true };
+}
+
+app.post("/api/telegram/webhook/:secret", async (req, res) => {
+  const expected = await metaGet("telegram_webhook_secret");
+  if (!expected || String(req.params.secret) !== expected) return res.status(404).json({ ok: false });
+  try {
+    await handleTelegramUpdate(req.body || {});
+  } catch (err) {
+    console.error("telegram webhook error", err);
+  }
+  res.json({ ok: true });
+});
+
+app.post("/api/telegram/webhook", requireRole(ACCOUNT_ADMIN), async (req, res) => {
+  const token = await tgToken();
+  if (!token) return res.status(400).json({ ok: false, error: "Bot Telegram belum tersambung" });
+  const secret = (await metaGet("telegram_webhook_secret")) || crypto.randomBytes(16).toString("hex");
+  await metaSet("telegram_webhook_secret", secret);
+  const url = `${PUBLIC_API_URL}/api/telegram/webhook/${secret}`;
+  try {
+    const r = await fetch(`${TG_API}/bot${token}/setWebhook`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url, allowed_updates: ["message", "edited_message", "channel_post"], drop_pending_updates: true }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !data.ok) return res.status(400).json({ ok: false, error: data.description || "Telegram menolak webhook" });
+    await metaSet("telegram_webhook_url", url);
+    if (req.body?.dataChatId !== undefined) await metaSet("telegram_data_chat_id", String(req.body.dataChatId || "").trim());
+    const ownerCode = await ensureOwnerCode();
+    res.json({ ok: true, url, ownerCode });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
+/** Pulls pending updates manually (useful when webhooks are blocked). */
+app.post("/api/telegram/poll", requireRole(ACCOUNT_ADMIN), async (_req, res) => {
+  const token = await tgToken();
+  if (!token) return res.status(400).json({ ok: false, error: "Bot Telegram belum tersambung" });
+  try {
+    const offset = Number((await metaGet("telegram_offset")) || 0);
+    const r = await fetch(`${TG_API}/bot${token}/getUpdates?timeout=0&offset=${offset}`);
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !data.ok) return res.status(400).json({ ok: false, error: data.description || "getUpdates gagal" });
+    let handled = 0;
+    let lastId = offset;
+    for (const upd of data.result || []) {
+      if (upd.update_id >= lastId) lastId = upd.update_id + 1;
+      try {
+        const out = await handleTelegramUpdate(upd);
+        if (!out.ignored) handled += 1;
+      } catch (err) {
+        console.error("poll handler error", err);
+      }
+    }
+    if (lastId !== offset) await metaSet("telegram_offset", String(lastId));
+    res.json({ ok: true, handled, nextOffset: lastId });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
+
+
 app.post("/api/telegram/connect", async (req, res) => {
   const token = String(req.body?.token || "").trim();
   if (!/^\d{6,12}:[\w-]{20,}$/.test(token)) return res.status(400).json({ ok: false, error: "Format token BotFather tidak valid" });
   try {
-    const r = await fetch(`https://api.telegram.org/bot${token}/getMe`);
+    const r = await fetch(`${TG_API}/bot${token}/getMe`);
     const data = await r.json().catch(() => ({}));
     if (!r.ok || !data.ok) return res.status(400).json({ ok: false, error: data.description || "Token ditolak Telegram" });
     await metaSet("telegram_token", token);
@@ -1393,14 +1846,18 @@ app.post("/api/telegram/connect", async (req, res) => {
 app.get("/api/telegram/status", async (_req, res) => {
   try {
     const token = await metaGet("telegram_token");
-    if (!token) return res.json({ ok: true, connected: false, chatId: (await metaGet("telegram_chat_id")) || "" });
-    const r = await fetch(`https://api.telegram.org/bot${token}/getMe`);
+    if (!token) return res.json({ ok: true, connected: false, chatId: (await metaGet("telegram_chat_id")) || "", ownerCode: await ensureOwnerCode(), ownerChats: await tgOwnerChatIds(), webhookUrl: "" });
+    const r = await fetch(`${TG_API}/bot${token}/getMe`);
     const data = await r.json().catch(() => ({}));
     res.json({
       ok: true,
       connected: Boolean(data.ok),
       botUsername: data.result?.username || (await metaGet("telegram_bot")),
       chatId: (await metaGet("telegram_chat_id")) || "",
+      webhookUrl: (await metaGet("telegram_webhook_url")) || "",
+      ownerCode: await ensureOwnerCode(),
+      ownerChats: await tgOwnerChatIds(),
+      dataChatId: (await metaGet("telegram_data_chat_id")) || "",
     });
   } catch {
     res.json({ ok: true, connected: false });
@@ -1413,7 +1870,7 @@ app.post("/api/telegram/send", async (req, res) => {
     if (!token) return res.status(400).json({ ok: false, error: "Bot Telegram belum tersambung" });
     const { chatId, text } = req.body || {};
     if (!chatId || !text) return res.status(400).json({ ok: false, error: "chatId dan text wajib" });
-    const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    const r = await fetch(`${TG_API}/bot${token}/sendMessage`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true }),
@@ -1448,6 +1905,12 @@ app.post("/api/:table", async (req, res) => {
   const allowed = ["classes", "info_posts", "announcements", "tasks", "notifications", "audit_log"];
   const t = req.params.table;
   if (!allowed.includes(t)) return res.status(400).json({ error: "invalid table" });
+  const who = caller(req);
+  if (!who || !canWriteTable(who.role, t)) return res.status(403).json({ error: "Tidak diizinkan menulis tabel ini" });
+  const bearer = (req.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!(bearer && verifyTokenString(bearer)) && !csrfMatches(req)) {
+    return res.status(403).json({ error: "CSRF token tidak valid. Muat ulang halaman." });
+  }
   const body = req.body || {};
   const keys = Object.keys(body);
   if (!keys.length) return res.status(400).json({ error: "empty body" });
@@ -1474,7 +1937,7 @@ async function sendTelegramText(text) {
   const chatId = await metaGet("telegram_chat_id");
   if (!token || !chatId) return { ok: false, error: "Bot token atau chat ID channel belum diatur" };
   try {
-    const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    const r = await fetch(`${TG_API}/bot${token}/sendMessage`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true }),
@@ -1557,6 +2020,32 @@ async function runScheduler() {
             args: [`aud-reset-${date}`, "00.05", "Penjadwal EDURA", "Reset mode pulang harian", `${active.rows.length} kelas dikembalikan ke mode belajar`],
           });
         }
+      }
+    }
+
+    // Telegram bot: when no webhook is registered, poll getUpdates so the
+    // /murid command still works (and always when SCHEDULER_POLL=1).
+    const tgTok = await metaGet("telegram_token");
+    const tgHook = await metaGet("telegram_webhook_url");
+    if (tgTok && (!tgHook || process.env.SCHEDULER_POLL === "1")) {
+      try {
+        const offset = Number((await metaGet("telegram_offset")) || 0);
+        const r = await fetch(`${TG_API}/bot${tgTok}/getUpdates?timeout=0&offset=${offset}`);
+        const data = await r.json().catch(() => ({}));
+        if (r.ok && data.ok) {
+          let lastId = offset;
+          for (const upd of data.result || []) {
+            if (upd.update_id >= lastId) lastId = upd.update_id + 1;
+            try {
+              await handleTelegramUpdate(upd);
+            } catch (err) {
+              console.error("telegram poll error", err);
+            }
+          }
+          if (lastId !== offset) await metaSet("telegram_offset", String(lastId));
+        }
+      } catch {
+        /* best effort */
       }
     }
 

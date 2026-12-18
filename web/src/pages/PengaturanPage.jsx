@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import AppShell from "../components/AppShell";
 import GlassSelect from "../components/GlassSelect";
 import Icon from "../components/Icon";
@@ -63,13 +63,24 @@ const AGENT_TASKS = [
   },
 ];
 import { useT } from "../i18n/translations";
+import { api, settle } from "../lib/api";
 
 const TABS = [
   { id: "sekolah", label: "Sekolah & sistem" },
+  { id: "akun", label: "Akun login" },
   { id: "pengumuman", label: "Pengumuman" },
   { id: "ai", label: "Agen AI" },
   { id: "audit", label: "Audit log" },
 ];
+
+const ROLE_LABELS = {
+  owner: "Owner EDURA",
+  edura_admin: "EDURA Admin",
+  admin: "Kepsek / Admin Sekolah",
+  wali: "Wali Kelas",
+  scan: "Petugas Gerbang",
+  wali_murid: "Wali Murid",
+};
 
 export default function PengaturanPage({ navigate }) {
   const {
@@ -105,6 +116,8 @@ export default function PengaturanPage({ navigate }) {
     refresh,
     user,
     toast,
+    students,
+    classes,
   } = useEdura();
   const t = useT(lang);
 
@@ -126,6 +139,79 @@ export default function PengaturanPage({ navigate }) {
   const [tab, setTab] = useState("sekolah");
 
   const isOwner = ["owner", "edura_admin"].includes(user.role);
+
+  /* ---- accounts tab ---- */
+  const [accounts, setAccounts] = useState([]);
+  const [accBusy, setAccBusy] = useState(false);
+  const [accLoading, setAccLoading] = useState(false);
+  const [accMsg, setAccMsg] = useState("");
+  const [accCreds, setAccCreds] = useState([]);
+  const [accForm, setAccForm] = useState({ email: "", name: "", role: "wali", password: "", classId: "", studentId: "" });
+  const [accReset, setAccReset] = useState({}); // id → new password shown once
+
+  const loadAccounts = useCallback(async () => {
+    setAccLoading(true);
+    const res = await settle(api.accounts());
+    setAccLoading(false);
+    if (res.ok && res.data?.accounts) setAccounts(res.data.accounts);
+    else setAccMsg(res.error?.message || "Gagal memuat akun");
+  }, []);
+
+  useEffect(() => {
+    if (tab === "akun" && isOwner) loadAccounts();
+  }, [tab, isOwner, loadAccounts]);
+
+  const submitAccount = async (e) => {
+    e.preventDefault();
+    setAccMsg("");
+    if (accForm.email.trim().length < 3) return setAccMsg("Email / username minimal 3 karakter.");
+    if (accForm.password && accForm.password.length < 6) return setAccMsg("Kata sandi minimal 6 karakter.");
+    setAccBusy(true);
+    const res = await settle(api.createAccount({
+      email: accForm.email.trim(),
+      name: accForm.name.trim(),
+      role: accForm.role,
+      password: accForm.password || undefined,
+      classId: accForm.role === "wali" ? accForm.classId || null : null,
+      studentId: accForm.role === "wali_murid" ? accForm.studentId || null : null,
+    }));
+    setAccBusy(false);
+    if (res.ok && res.data?.ok) {
+      setAccCreds([{ email: res.data.account?.email || accForm.email.trim(), role: accForm.role, password: res.data.password }]);
+      toast(`Akun ${ROLE_LABELS[accForm.role] || accForm.role} dibuat. Salin kata sandi sekarang.`, "ok");
+      setAccForm({ email: "", name: "", role: accForm.role, password: "", classId: "", studentId: "" });
+      loadAccounts();
+    } else {
+      setAccMsg(res.error?.message || "Gagal membuat akun");
+    }
+  };
+
+  const resetAccountPassword = async (id) => {
+    const res = await settle(api.resetAccount(id));
+    if (res.ok && res.data?.password) {
+      setAccReset((prev) => ({ ...prev, [id]: res.data.password }));
+      toast("Kata sandi baru dibuat.", "ok");
+    } else toast(res.error?.message || "Gagal mereset sandi", "danger");
+  };
+
+  const removeAccount = async (id) => {
+    const res = await settle(api.deleteAccount(id));
+    if (res.ok) {
+      setAccounts((prev) => prev.filter((a) => a.id !== id));
+      toast("Akun dihapus.", "ok");
+    } else toast(res.error?.message || "Gagal menghapus akun", "danger");
+  };
+
+  const provisionParents = async () => {
+    setAccBusy(true);
+    const res = await settle(api.provisionParents());
+    setAccBusy(false);
+    if (res.ok && res.data?.ok) {
+      setAccCreds(res.data.created || []);
+      toast(`${res.data.created?.length || 0} akun wali murid dibuat${res.data.skipped ? `, ${res.data.skipped} dilewati` : ""}.`, "ok");
+      loadAccounts();
+    } else setAccMsg(res.error?.message || "Gagal membuat akun wali");
+  };
 
   const auditActions = useMemo(() => ["ALL", ...Array.from(new Set(auditLog.map((a) => a.action)))], [auditLog]);
 
@@ -239,7 +325,7 @@ export default function PengaturanPage({ navigate }) {
   return (
     <AppShell route="/pengaturan" navigate={navigate} title={t("settingsTitle")} subtitle={t("settingsSub")}>
       <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Bagian pengaturan">
-        {TABS.filter((x) => x.id !== "pengumuman" || isOwner).map((x) => (
+        {TABS.filter((x) => (x.id !== "pengumuman" && x.id !== "akun") || isOwner).map((x) => (
           <button
             key={x.id}
             type="button"
@@ -501,6 +587,138 @@ export default function PengaturanPage({ navigate }) {
           </div>
         </form>
       </section>
+      )}
+
+      {tab === "akun" && isOwner && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="lg:col-span-5 space-y-4">
+            <div className="glass-card p-5 space-y-4">
+              <div>
+                <h2 className="t-500 font-extrabold">Buat akun login</h2>
+                <p className="t-300 text-[var(--text-muted)] max-w-[52ch]">
+                  Semua peran boleh dibuat dari sini — kepsek, wali kelas, petugas gerbang, wali murid, owner. Kata sandi kosong = dibuatkan otomatis.
+                </p>
+              </div>
+              <form onSubmit={submitAccount} className="space-y-3">
+                <div>
+                  <label htmlFor="acc-role" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Peran</label>
+                  <GlassSelect
+                    id="acc-role"
+                    value={accForm.role}
+                    onChange={(v) => setAccForm((f) => ({ ...f, role: v }))}
+                    className="w-full"
+                    ariaLabel="Peran akun"
+                    options={Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }))}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="acc-name" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Nama</label>
+                  <input id="acc-name" value={accForm.name} onChange={(e) => setAccForm((f) => ({ ...f, name: e.target.value }))} placeholder="Bu Ratna Sari" className="w-full glass-input rounded-xl px-3.5 py-2.5 t-300" />
+                </div>
+                <div>
+                  <label htmlFor="acc-email" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Email / username</label>
+                  <input id="acc-email" value={accForm.email} onChange={(e) => setAccForm((f) => ({ ...f, email: e.target.value }))} placeholder="wali.kelas6b" className="w-full glass-input rounded-xl px-3.5 py-2.5 t-300 mono" autoComplete="off" />
+                </div>
+                <div>
+                  <label htmlFor="acc-pass" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Kata sandi (kosong = otomatis)</label>
+                  <input id="acc-pass" type="text" value={accForm.password} onChange={(e) => setAccForm((f) => ({ ...f, password: e.target.value }))} placeholder="minimal 6 karakter" className="w-full glass-input rounded-xl px-3.5 py-2.5 t-300 mono" autoComplete="off" />
+                </div>
+                {accForm.role === "wali" && (
+                  <div>
+                    <label htmlFor="acc-class" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Kelas yang diampu</label>
+                    <GlassSelect
+                      id="acc-class"
+                      value={accForm.classId}
+                      onChange={(v) => setAccForm((f) => ({ ...f, classId: v }))}
+                      className="w-full"
+                      ariaLabel="Kelas wali"
+                      options={[{ value: "", label: "— pilih kelas (opsional) —" }, ...classes.map((c) => ({ value: c.id, label: `Kelas ${c.id}` }))]}
+                    />
+                  </div>
+                )}
+                {accForm.role === "wali_murid" && (
+                  <div>
+                    <label htmlFor="acc-student" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Terhubung ke siswa</label>
+                    <GlassSelect
+                      id="acc-student"
+                      value={accForm.studentId}
+                      onChange={(v) => setAccForm((f) => ({ ...f, studentId: v }))}
+                      className="w-full"
+                      ariaLabel="Siswa untuk wali murid"
+                      options={[{ value: "", label: "— pilih siswa —" }, ...students.map((s) => ({ value: s.id, label: `${s.name} · ${s.classId}` }))]}
+                    />
+                  </div>
+                )}
+                {accMsg && <p role="alert" className="badge badge-danger">{accMsg}</p>}
+                <button type="submit" disabled={accBusy} className="btn btn-primary w-full justify-center">
+                  <Icon name={accBusy ? "loader" : "plus"} size={14} className={accBusy ? "animate-spin" : ""} />
+                  Buat akun
+                </button>
+              </form>
+              <div className="glass-tile p-3.5 space-y-2">
+                <p className="t-300 font-extrabold">Buat akun wali untuk semua siswa</p>
+                <p className="t-200 text-[var(--text-muted)]">Seperti SISTER: setiap siswa aktif dapat 1 akun wali murid dengan sandi acak. Siswa yang sudah punya akun dilewati.</p>
+                <button type="button" onClick={provisionParents} disabled={accBusy} className="btn btn-ghost btn-sm w-full justify-center">
+                  <Icon name="users" size={13} /> Buat akun wali massal
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-7 space-y-4">
+            {accCreds.length > 0 && (
+              <div className="glass-card p-5 space-y-2" role="status">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="t-400 font-extrabold">Kata sandi baru (tampil sekali)</h2>
+                  <button type="button" onClick={() => setAccCreds([])} className="btn btn-ghost btn-sm">Tutup</button>
+                </div>
+                <ul className="space-y-1.5">
+                  {accCreds.map((c) => (
+                    <li key={c.email} className="glass-tile p-3 t-200 flex flex-wrap items-center justify-between gap-2">
+                      <span className="mono break-all">{c.student ? `${c.student} → ` : ""}{c.email}</span>
+                      <span className="mono font-bold">{c.password}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="t-100 text-[var(--text-muted)]">Salin sekarang — sandi disimpan sebagai hash dan tidak bisa dilihat lagi.</p>
+              </div>
+            )}
+            <div className="glass-card p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="t-500 font-extrabold">Akun terdaftar ({accounts.length})</h2>
+                <button type="button" onClick={loadAccounts} className="btn btn-ghost btn-sm">{accLoading ? "Memuat…" : "Muat ulang"}</button>
+              </div>
+              {accounts.length === 0 ? (
+                <p className="glass-tile p-5 text-center t-300 text-[var(--text-muted)]">Belum ada akun dari aplikasi. Akun env Coolify tetap berfungsi.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {accounts.map((a) => (
+                    <li key={a.id} className="glass-tile p-3.5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="t-300 font-bold break-all">{a.email}</p>
+                          <p className="t-200 text-[var(--text-muted)]">
+                            {ROLE_LABELS[a.role] || a.role}
+                            {a.name ? ` · ${a.name}` : ""}
+                            {a.source === "telegram" ? " · dari Telegram" : a.source === "auto-parent" ? " · auto wali" : ""}
+                          </p>
+                        </div>
+                        <span className={`badge ${a.active ? "badge-ok" : "badge-muted"}`}>{a.active ? "aktif" : "nonaktif"}</span>
+                      </div>
+                      {accReset[a.id] && (
+                        <p className="t-200">Sandi baru: <span className="mono font-bold">{accReset[a.id]}</span></p>
+                      )}
+                      <div className="flex flex-wrap gap-1.5">
+                        <button type="button" onClick={() => resetAccountPassword(a.id)} className="btn btn-ghost btn-sm">Reset sandi</button>
+                        <button type="button" onClick={() => removeAccount(a.id)} className="btn btn-danger btn-sm">Hapus</button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {tab === "ai" && (

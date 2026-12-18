@@ -130,6 +130,13 @@ export const api = {
   telegramConnect: (token) => req("/api/telegram/connect", { method: "POST", body: { token }, timeout: 12000 }),
   telegramStatus: () => req("/api/telegram/status", { timeout: 8000 }),
   telegramSend: (chatId, text) => req("/api/telegram/send", { method: "POST", body: { chatId, text } }),
+  telegramWebhook: (dataChatId) => req("/api/telegram/webhook", { method: "POST", body: { dataChatId }, auth: true, timeout: 15000 }),
+  telegramPoll: () => req("/api/telegram/poll", { method: "POST", body: {}, auth: true, timeout: 15000 }),
+  accounts: () => req("/api/accounts", { auth: true }),
+  createAccount: (body) => req("/api/accounts", { method: "POST", body, auth: true }),
+  resetAccount: (id) => req(`/api/accounts/${encodeURIComponent(id)}/reset`, { method: "POST", body: {}, auth: true }),
+  deleteAccount: (id) => req(`/api/accounts/${encodeURIComponent(id)}`, { method: "DELETE", auth: true }),
+  provisionParents: () => req("/api/accounts/provision-parents", { method: "POST", body: {}, auth: true, timeout: 20000 }),
 };
 
 /** Direct browser → provider model list (used when the backend is unreachable). */

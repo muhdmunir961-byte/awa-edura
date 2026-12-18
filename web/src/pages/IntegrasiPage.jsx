@@ -31,6 +31,8 @@ export default function IntegrasiPage({ navigate }) {
     toast,
     telegram,
     connectTelegram,
+    setupTelegramWebhook,
+    pollTelegram,
     saveTelegramChatId,
     reportTelegramDisconnect,
     createAnnouncement,
@@ -50,6 +52,9 @@ export default function IntegrasiPage({ navigate }) {
   const [tgError, setTgError] = useState("");
   const [chatId, setChatId] = useState(telegram.chatId || "");
   const [chatBusy, setChatBusy] = useState(false);
+  const [dataChat, setDataChat] = useState(telegram.dataChatId || "");
+  const [hookBusy, setHookBusy] = useState(false);
+  const [pollBusy, setPollBusy] = useState(false);
 
   const tapBotMenu = async (item) => {
     setBotChat((c) => [...c, { from: "user", text: item.label }]);
@@ -181,6 +186,64 @@ export default function IntegrasiPage({ navigate }) {
               Penjadwal mengirim pengingat tugas (H-1 19.00 dan 06.00 WIB) ke channel ini. Tanpa chat ID, pengingat hanya masuk ke daftar notifikasi dengan status gagal.
             </p>
           </form>
+
+          <div className="glass-tile p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="t-300 font-extrabold block">Ambil data murid dari grup Telegram</span>
+              <span className={`badge ${telegram.webhookUrl ? "badge-ok" : "badge-muted"}`}>{telegram.webhookUrl ? "webhook aktif" : "belum aktif"}</span>
+            </div>
+            <p className="t-200 text-[var(--text-muted)]">
+              Letak bot dalam grup khas (pendiri &amp; petinggi). Dari grup itu kepsek / wakil sekolah taip <code className="mono">/murid</code> dengan satu baris satu murid:
+              <br />
+              <code className="mono">Nama | Kelas | Nama Wali | Hubungan | No HP | TTL</code>
+              <br />
+              Bot terus cipta murid, QR acak, dan <strong>akaun wali murid</strong> (email + sandi) yang dihantar balik ke grup.
+            </p>
+            <ol className="t-200 text-[var(--text-muted)] list-decimal pl-4 space-y-1">
+              <li>Buka Telegram, buat grup baru (contoh “Pendiri &amp; Petinggi SDN CB 09”).</li>
+              <li>Tambah bot {telegram.botUsername || "sekolah"} ke grup.</li>
+              <li>
+                Dari dalam grup, hantar <code className="mono">/owner {telegram.ownerCode || "KODE"}</code> untuk mendaftarkan grup sebagai grup data.
+              </li>
+              <li>Taip <code className="mono">/murid</code> diikuti senarai murid, atau <code className="mono">/id</code> untuk lihat chat ID.</li>
+            </ol>
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="flex-1 min-w-[160px]">
+                <label htmlFor="tg-data-chat" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Chat ID grup data (opsional)</label>
+                <input id="tg-data-chat" value={dataChat} onChange={(e) => setDataChat(e.target.value)} placeholder="-1001234567890" className="w-full glass-input rounded-xl px-3.5 py-2.5 t-200 mono" />
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  setHookBusy(true);
+                  await setupTelegramWebhook(dataChat.trim());
+                  setHookBusy(false);
+                }}
+                disabled={hookBusy || !telegram.connected}
+                className="btn btn-primary btn-sm"
+              >
+                {hookBusy ? "Mendaftar…" : telegram.webhookUrl ? "Perbarui webhook" : "Aktifkan webhook"}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setPollBusy(true);
+                  await pollTelegram();
+                  setPollBusy(false);
+                }}
+                disabled={pollBusy || !telegram.connected}
+                className="btn btn-ghost btn-sm"
+              >
+                {pollBusy ? "Memeriksa…" : "Periksa pesan bot"}
+              </button>
+            </div>
+            {telegram.ownerCode && (
+              <p className="t-200 text-[var(--text-muted)]">
+                Kode owner: <span className="mono font-bold">{telegram.ownerCode}</span>
+                {telegram.ownerChats?.length ? ` · grup terdaftar: ${telegram.ownerChats.join(", ")}` : " · belum ada grup terdaftar"}
+              </p>
+            )}
+          </div>
 
           <div className="glass-tile p-3.5 space-y-2.5 max-h-[260px] overflow-y-auto scroll-thin" aria-live="polite">
             {botChat.map((m, i) => (

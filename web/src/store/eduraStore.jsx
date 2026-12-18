@@ -675,7 +675,7 @@ export function EduraProvider({ children }) {
   const [activitySignups, setActivitySignups] = useState(INITIAL_SIGNUPS);
   const [merits, setMerits] = useState(INITIAL_MERITS);
   const [assessments, setAssessments] = useState(INITIAL_ASSESSMENTS);
-  const [telegram, setTelegram] = useState({ connected: false, token: "", botUsername: INITIAL_SCHOOL.botUsername, chatId: "", lastCheck: null, alertSent: false });
+  const [telegram, setTelegram] = useState({ connected: false, token: "", botUsername: INITIAL_SCHOOL.botUsername, chatId: "", webhookUrl: "", ownerCode: "", ownerChats: [], dataChatId: "", lastCheck: null, alertSent: false });
 
   const [hydrating, setHydrating] = useState(true);
   const [offline, setOffline] = useState(false);
@@ -1018,6 +1018,10 @@ export function EduraProvider({ children }) {
           connected: Boolean(tgRes.data.connected),
           botUsername: tgRes.data.botUsername ? `@${tgRes.data.botUsername}` : prev.botUsername,
           chatId: tgRes.data.chatId || "",
+          webhookUrl: tgRes.data.webhookUrl || "",
+          ownerCode: tgRes.data.ownerCode || "",
+          ownerChats: tgRes.data.ownerChats || [],
+          dataChatId: tgRes.data.dataChatId || "",
         }));
       }
 
@@ -1604,6 +1608,30 @@ export function EduraProvider({ children }) {
     },
     [toast]
   );
+
+  const setupTelegramWebhook = useCallback(
+    async (dataChatId) => {
+      const res = await settle(api.telegramWebhook(dataChatId));
+      if (res.ok && res.data?.ok) {
+        setTelegram((prev) => ({ ...prev, webhookUrl: res.data.url || "", ownerCode: res.data.ownerCode || prev.ownerCode, dataChatId: dataChatId || prev.dataChatId }));
+        toast("Webhook Telegram aktif. Bot siap menerima data murid.", "ok");
+        return res.data;
+      }
+      toast(res.error?.message || "Gagal mendaftarkan webhook", "danger");
+      return null;
+    },
+    [toast]
+  );
+
+  const pollTelegram = useCallback(async () => {
+    const res = await settle(api.telegramPoll());
+    if (res.ok && res.data?.ok) {
+      if (res.data.handled > 0) toast(`${res.data.handled} perintah bot diproses.`, "ok");
+      return res.data;
+    }
+    toast(res.error?.message || "Gagal memeriksa pesan bot", "danger");
+    return null;
+  }, [toast]);
 
   const reportTelegramDisconnect = useCallback(() => {
     setTelegram((prev) => ({ ...prev, connected: false, alertSent: true }));
@@ -2662,6 +2690,8 @@ export function EduraProvider({ children }) {
     saveAssessment,
     connectTelegram,
     saveTelegramChatId,
+    setupTelegramWebhook,
+    pollTelegram,
     reportTelegramDisconnect,
     toast,
     toastMsg,
