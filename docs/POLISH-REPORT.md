@@ -220,6 +220,54 @@ delete announcement, delete info post.
 - Backend curl checks: 401 without token, 401/403 split, scoped parent bundle (1 student, 0
   teachers, 0 audit), chat-id validation 400, SSE stream error passthrough, scheduler tick.
 
+
+## 2e. Page passes: Rekap, Pengumuman, Kelas, Info, Canvas, Aktiviti
+
+**Rekap (`/rekap`)** — rewritten around its purpose ("laporan kehadiran siap pakai"): range shortcuts
+(Hari ini / 7 hari / 30 hari / Bulan ini / custom) with from–to dates, class + sort pickers, five
+status totals, **per-class table** with presence bar and **per-student table** (desktop tables,
+mobile cards), CSV export and print with school header + signature block. Pure helpers
+`recapRows` / `tallyStatuses` / `inDateRange` added to `lib/stats.js` with 4 new unit tests.
+
+**Pengumuman (`/pengumuman`)** — purpose line, "Buat / kelola kelas" shortcut in both forms,
+tasks listed as a proper table on ≥768px (Judul · Kelas · Mapel · Batas · Pengingat · Aksi) and as
+cards on mobile. Merit appreciation cards appear in the announcement panel (from real `merits`).
+
+**Kelas (`/kelas`)** — prominent "Kelas baru" form (kode + wali), editable **nama kelas**
+(`renameClass`), wali picker, delete disabled with reason while active students exist, mode pulang
+toggle. Reached from the nav and from Pengumuman.
+
+**Info (`/info`)** — 3-step explainer (kirim surat → wali kelas periksa → absensi berubah), leave
+form with siswa (nama · kelas), jenis Izin/Sakit/Cuti, start–end dates + shortcuts, jam keluar /
+kembali, **reason templates**, **photo evidence** from camera (`capture`) or album/file with
+compression + preview, table on desktop / cards on mobile, filter Semua/Menunggu/Disetujui/Ditolak,
+approve or reject with note; approval writes attendance for every day in the range. Backend gained
+`leave_letters` columns (start_date, end_date, time_from, time_to, class_id, template, note,
+reviewed_by, reviewed_at, evidence) with ALTER migrations.
+
+**Canvas (`/edura-canvas`)** — explains the workflow in 4 steps and where the AI actually runs
+(server `/api/ai/chat/stream` → OpenAI-compatible provider; browser token fallback; local fallback),
+three study modes (Socratic / jawab langsung / buat latihan soal) that change the prompt, subject
+prompt starters, and a "Dijawab: agent · model" badge on every reply.
+
+**Aktiviti (`/aktiviti`)** — new model: `activities`, `activity_slots`, `activity_signups`,
+`merits`. Kinds: pulang, kehadiran aktiviti, event berkuota, merit/badge. Live tentative table
+(slot state belum/sekarang/selesai from WIB time, refresh 30 s), quota bar with rejection when full,
+duplicate guard, appreciation card on merit scan (photo + reason + merit + badge) that also shows
+in Pengumuman, merit leaderboard, and "Selesai & notifikasi" closes the activity and notifies every
+guardian of participants (recorded in notifications with real status).
+
+**SVG cleanup** — `AnalyticsCharts` gradient id is now per-instance (`useId`) so two charts on one
+page no longer share `id="eduraTrendFill"`; the duplicated legacy `site/` folder (old copies of
+`sdn-cb-logo.svg` / `awa-logo.svg` with different content) was removed.
+
+**Verification** — `node --test`: 16/16 (4 new recap tests). Playwright page suite 30/30 (rekap,
+pengumuman, kelas create→rename→delete, info photo upload + approve, canvas workflow/modes, aktiviti
+tentatif/quota/merit card/finish). Route sweep 18 routes × 360/390/768/1440: 0 overflow, 0 console
+errors. axe-core: 0 violations on 10 pages (the 4 original plus rekap, pengumuman, kelas, info,
+canvas, aktiviti). Live: Pages `9e25e84f`, backend tables exist and accept writes (POST/DELETE
+activities 200).
+
 ## 3. Open items (need a decision or a secret)
 
 1. ~~**Backend redeploy.**~~ Done 2026-12-18: Coolify app `awa-edura-api`
