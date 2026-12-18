@@ -114,7 +114,7 @@ export default function LoginPage({ navigate }) {
           allowOwnerBypass={loginNotice.kind === "maintenance"}
           onOwnerBypass={() => {
             setOwnerBypass(true);
-            selectRole(ROLES.find((r) => r.id === "owner"));
+            selectRole(ROLES.find((r) => r.id === "edura"));
           }}
         />
       )}

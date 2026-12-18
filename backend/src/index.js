@@ -821,7 +821,16 @@ app.get("/api/system/status", async (_req, res) => {
     const cutoff = await metaGet("entry_cutoff");
     const notice = await readSystemNotice();
     const schoolName = (await metaGet("school_name")) || "";
-    res.json({ maintenance, notice, api: "online", database: "turso", entryCutoff: cutoff || "06.30", schoolName });
+    res.json({
+      maintenance,
+      notice,
+      api: "online",
+      database: "turso",
+      entryCutoff: cutoff || "06.30",
+      schoolName,
+      pulangStart: (await metaGet("pulang_start")) || "12.30",
+      pulangEnd: (await metaGet("pulang_end")) || "14.00",
+    });
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }
@@ -873,9 +882,18 @@ app.post("/api/system/settings", async (req, res) => {
   if (!token || !["owner", "edura_admin", "admin"].includes(token.role)) {
     return res.status(403).json({ error: "Butuh peran admin" });
   }
-  const { entryCutoff, telegramChatId, schoolName } = req.body || {};
+  const { entryCutoff, telegramChatId, schoolName, pulangStart, pulangEnd } = req.body || {};
+  const hhmmOk = (v) => /^([01]?\d|2[0-3])[.:][0-5]\d$/.test(String(v || "").trim());
   if (entryCutoff) await metaSet("entry_cutoff", String(entryCutoff).slice(0, 5));
   if (schoolName !== undefined) await metaSet("school_name", String(schoolName).trim().slice(0, 80));
+  if (pulangStart !== undefined) {
+    if (!hhmmOk(pulangStart)) return res.status(400).json({ error: "Jam pulang tidak sah (format 12.30)" });
+    await metaSet("pulang_start", String(pulangStart).trim());
+  }
+  if (pulangEnd !== undefined) {
+    if (!hhmmOk(pulangEnd)) return res.status(400).json({ error: "Jam hujung pulang tidak sah (format 14.00)" });
+    await metaSet("pulang_end", String(pulangEnd).trim());
+  }
   if (telegramChatId !== undefined) {
     const clean = String(telegramChatId).trim();
     if (clean && !/^-?\d{5,20}$|^@[A-Za-z0-9_]{4,}$/.test(clean)) {
@@ -887,12 +905,16 @@ app.post("/api/system/settings", async (req, res) => {
     ok: true,
     entryCutoff: (await metaGet("entry_cutoff")) || "06.30",
     schoolName: (await metaGet("school_name")) || "",
+    pulangStart: (await metaGet("pulang_start")) || "12.30",
+    pulangEnd: (await metaGet("pulang_end")) || "14.00",
     telegramChatId: (await metaGet("telegram_chat_id")) || "",
   });
 });
 
 /* ---- auth ---- */
 
+/** Env accounts. OWNER_* and EDURA_ADMIN_* are interchangeable: one account
+ *  can log in as either role (the owner row is tried first). */
 const ROLE_ENV = {
   owner: ["OWNER_EMAIL", "OWNER_PASSWORD"],
   edura_admin: ["EDURA_ADMIN_EMAIL", "EDURA_ADMIN_PASSWORD"],
@@ -901,6 +923,18 @@ const ROLE_ENV = {
   scan: ["SCANNER_EMAIL", "SCANNER_PASSWORD"],
   wali_murid: ["PARENT_EMAIL", "PARENT_PASSWORD"],
 };
+/** Fallback env pairs per role so the merged EDURA/Owner account works. */
+const ROLE_ENV_FALLBACK = {
+  owner: [["EDURA_ADMIN_EMAIL", "EDURA_ADMIN_PASSWORD"]],
+  edura_admin: [["OWNER_EMAIL", "OWNER_PASSWORD"]],
+};
+function envPairs(role) {
+  const base = ROLE_ENV[role] ? [ROLE_ENV[role]] : [];
+  return [...base, ...(ROLE_ENV_FALLBACK[role] || [])];
+}
+function roleEnvConfigured(role) {
+  return envPairs(role).some(([e, p]) => Boolean(process.env[e] && process.env[p]));
+}
 
 const TG_API = (process.env.TELEGRAM_API_BASE || "https://api.telegram.org").replace(/\/+$/, "");
 const PUBLIC_API_URL = (process.env.PUBLIC_API_URL || "https://sdncb09-api.awatech.my.id").replace(/\/+$/, "");
@@ -959,8 +993,8 @@ function envStudent(role) {
 app.get("/api/auth/roles", async (_req, res) => {
   const counts = await accountRolesCount();
   const roles = {};
-  for (const [role, [e, p]] of Object.entries(ROLE_ENV)) {
-    roles[role] = Boolean(process.env[e] && process.env[p]) || (counts[role] || 0) > 0;
+  for (const role of Object.keys(ROLE_ENV)) {
+    roles[role] = roleEnvConfigured(role) || (counts[role] || 0) > 0;
   }
   res.json({
     roles,
@@ -978,7 +1012,7 @@ app.post("/api/auth/session", rateLimit, async (req, res) => {
   if (!["owner", "edura_admin"].includes(role) && (await metaGet("maintenance")) === "1") {
     return res.status(423).json({ error: "Sistem sedang dalam pemeliharaan. Akses ditutup sementara.", maintenance: true });
   }
-  if (process.env[env[0]] && process.env[env[1]]) {
+  if (roleEnvConfigured(role)) {
     return res.status(409).json({ error: "Peran ini memakai email & kata sandi", configured: true });
   }
   try {
@@ -1014,8 +1048,7 @@ app.post("/api/auth/login", rateLimit, loginGuard, async (req, res) => {
   if (!["owner", "edura_admin"].includes(role) && (await metaGet("maintenance")) === "1") {
     return res.status(423).json({ error: "Sistem sedang dalam pemeliharaan. Akses ditutup sementara.", maintenance: true });
   }
-  const env = ROLE_ENV[role];
-  const configured = env ? [process.env[env[0]], process.env[env[1]]] : [];
+  const pairs = envPairs(role).map(([e, p]) => [process.env[e], process.env[p]]).filter(([e, p]) => e && p);
 
   // 1) DB-managed account (created in-app or by the Telegram bot)
   let acct = null;
@@ -1047,20 +1080,25 @@ app.post("/api/auth/login", rateLimit, loginGuard, async (req, res) => {
     return res.json({ token, csrf, role, email: acct.email, name: acct.name || "", scope });
   }
 
-  // 2) env-configured account (legacy)
-  if (!configured[0] || !configured[1]) {
+  // 2) env-configured account (legacy). OWNER_* and EDURA_ADMIN_* are merged:
+  //    either pair can sign in to the EDURA role.
+  if (!pairs.length) {
     return res.status(503).json({ error: "Peran ini belum dikonfigurasi di server", role, unconfigured: true });
   }
-  if (String(identifier).toLowerCase() !== String(configured[0]).trim().toLowerCase() || !passwordMatches(password, configured[1])) {
+  const hit = pairs.find(
+    ([e, p]) =>
+      String(identifier).toLowerCase() === String(e).trim().toLowerCase() && passwordMatches(password, p)
+  );
+  if (!hit) {
     noteLoginFail(req);
     return res.status(401).json({ error: "Email atau password salah" });
   }
   clearLoginFail(req);
   const scope = { classId: envClass(role), studentId: envStudent(role) };
-  const token = makeToken({ email: configured[0], role, ...scope });
+  const token = makeToken({ email: hit[0], role, ...scope });
   setSessionCookie(res, token);
   const csrf = issueCsrf(res);
-  res.json({ token, csrf, role, email: configured[0], scope });
+  res.json({ token, csrf, role, email: hit[0], scope });
 });
 
 /* ---- account management (owner / EDURA admin) ---- */

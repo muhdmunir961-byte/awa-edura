@@ -140,7 +140,10 @@ export const SYSTEM_TEMPLATES = [
 const INITIAL_SCHOOL = {
   name: "Sekolah",
   shortName: "Sekolah",
-  entryCutoff: "06.30",
+  entryCutoff: DEFAULT_SCHEDULE.entryCutoff,
+  pulangStart: DEFAULT_SCHEDULE.pulangStart,
+  pulangEnd: DEFAULT_SCHEDULE.pulangEnd,
+  lateGrace: DEFAULT_SCHEDULE.lateGrace,
   academicYear: "",
   botUsername: "",
   holidays: [],
@@ -171,6 +174,7 @@ const DAY_LONG = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"
 
 export { randomQrCode } from "../lib/qr";
 import { randomQrCode } from "../lib/qr";
+import { DEFAULT_SCHEDULE, resolveScanMode, scheduleState, scanModeToast } from "../lib/schedule";
 
 const toActivity = (r) => ({
   id: r.id,
@@ -709,6 +713,8 @@ export function EduraProvider({ children }) {
       if (rows.meta.maintenance !== undefined) setMaintenance(rows.meta.maintenance === "1");
       if (rows.meta.entry_cutoff) setSchool((s) => ({ ...s, entryCutoff: rows.meta.entry_cutoff }));
       if (rows.meta.school_name) setSchool((s) => ({ ...s, name: rows.meta.school_name, shortName: rows.meta.school_name }));
+      if (rows.meta.pulang_start) setSchool((s) => ({ ...s, pulangStart: rows.meta.pulang_start }));
+      if (rows.meta.pulang_end) setSchool((s) => ({ ...s, pulangEnd: rows.meta.pulang_end }));
     }
   }, []);
 
@@ -736,6 +742,8 @@ export function EduraProvider({ children }) {
     if (typeof res.data.maintenance === "boolean") setMaintenance(res.data.maintenance);
     if (res.data.entryCutoff) setSchool((s) => ({ ...s, entryCutoff: res.data.entryCutoff }));
     if (res.data.schoolName) setSchool((s) => ({ ...s, name: res.data.schoolName, shortName: res.data.schoolName }));
+    if (res.data.pulangStart) setSchool((s) => ({ ...s, pulangStart: res.data.pulangStart }));
+    if (res.data.pulangEnd) setSchool((s) => ({ ...s, pulangEnd: res.data.pulangEnd }));
     if (res.data.notice !== undefined) {
       const notice = res.data.notice || null;
       rememberNotice(notice);
@@ -803,6 +811,8 @@ export function EduraProvider({ children }) {
         if (typeof statusRes.data.maintenance === "boolean") setMaintenance(statusRes.data.maintenance);
         if (statusRes.data.entryCutoff) setSchool((s) => ({ ...s, entryCutoff: statusRes.data.entryCutoff }));
         if (statusRes.data.schoolName) setSchool((s) => ({ ...s, name: statusRes.data.schoolName, shortName: statusRes.data.schoolName }));
+        if (statusRes.data.pulangStart) setSchool((s) => ({ ...s, pulangStart: statusRes.data.pulangStart }));
+        if (statusRes.data.pulangEnd) setSchool((s) => ({ ...s, pulangEnd: statusRes.data.pulangEnd }));
         if (statusRes.data.notice !== undefined) {
           const notice = statusRes.data.notice || null;
           rememberNotice(notice);
@@ -961,8 +971,15 @@ export function EduraProvider({ children }) {
         ...patch,
         ...(patch.name && !patch.shortName ? { shortName: patch.name } : {}),
       }));
-      if (patch.entryCutoff || patch.name) {
-        await settle(api.saveSettings({ entryCutoff: patch.entryCutoff, ...(patch.name ? { schoolName: patch.name } : {}) }));
+      if (patch.entryCutoff || patch.name || patch.pulangStart || patch.pulangEnd) {
+        await settle(
+          api.saveSettings({
+            entryCutoff: patch.entryCutoff,
+            ...(patch.name ? { schoolName: patch.name } : {}),
+            ...(patch.pulangStart ? { pulangStart: patch.pulangStart } : {}),
+            ...(patch.pulangEnd ? { pulangEnd: patch.pulangEnd } : {}),
+          })
+        );
       }
     },
     []
@@ -1611,7 +1628,7 @@ export function EduraProvider({ children }) {
       const student = studentsRef.current.find((s) => s.qrCode === qrCodeOrStudentId || s.id === qrCodeOrStudentId);
       if (!activity) return { ok: false, reason: "no-activity" };
       if (!student) {
-        toast("Kode QR tidak dikenali.", "danger");
+        if (!opts.silentToast) toast("Kode QR tidak dikenali.", "danger");
         return { ok: false, reason: "unknown" };
       }
       if (!student.qrActive || student.status !== "aktif") {
@@ -1663,7 +1680,7 @@ export function EduraProvider({ children }) {
           ? `${student.name} menerima apresiasi "${signup.reason || "Bintang Dedikasi"}" (+${meritPoints} merit).`
           : `${student.name} tercatat hadir di ${activity.title} pukul ${signup.scannedAt}.`;
       queueNotification(student, msg, signup.scannedAt);
-      toast(`${student.name} · ${activity.title}${meritPoints ? ` (+${meritPoints} merit)` : ""}`, "ok");
+      if (!opts.silentToast) toast(`${student.name} · ${activity.title}${meritPoints ? ` (+${meritPoints} merit)` : ""}`, "ok");
       return { ok: true, student, activity, signup, filled, quota: activity.quota };
     },
     [addAudit, persist, queueNotification, toast, getUser]
@@ -1712,6 +1729,29 @@ export function EduraProvider({ children }) {
     return (h || 6) * 60 + (m || 30);
   }, [schoolRef]);
 
+  /** Mode scan ditentukan oleh jadual (auto pulang) + aktiviti sekolah yang
+   *  sedang berjalan; butang "Mulai Pulang" manual masih mengatasi semuanya. */
+  const scanModeFor = useCallback(
+    (classId, mins) => {
+      const school = schoolRef.current;
+      const cls = classesRef.current.find((c) => c.id === classId);
+      const nowMins = Number.isFinite(Number(mins)) ? Number(mins) : minutesOfDay();
+      return resolveScanMode({
+        nowMins,
+        today: isoDate(),
+        classId,
+        manualPulang: Boolean(cls?.pulangMode),
+        activities: activitiesRef.current,
+        schedule: {
+          entryCutoff: school.entryCutoff,
+          pulangStart: school.pulangStart,
+          pulangEnd: school.pulangEnd,
+        },
+      });
+    },
+    [schoolRef]
+  );
+
   const scanQr = useCallback(
     (qrCodeOrStudentId, timeMins) => {
       const student = studentsRef.current.find((s) => s.qrCode === qrCodeOrStudentId || s.id === qrCodeOrStudentId);
@@ -1728,9 +1768,22 @@ export function EduraProvider({ children }) {
       const timeStr = minutesToHHMM(mins);
       const list = getHistory();
       const existing = list.find((a) => a.studentId === student.id && a.date === day);
-      const cls = classesRef.current.find((c) => c.id === student.classId);
+      const decision = scanModeFor(student.classId, mins);
 
-      if (cls?.pulangMode) {
+      // Aktiviti sekolah sedang berjalan → catat kehadiran aktiviti (bukan pulang).
+      if (decision.mode === "aktiviti" && decision.activity) {
+        const act = decision.activity;
+        if (existing?.timeOut) {
+          toast(`${student.name} sudah tercatat pulang hari ini — scan aktiviti ditolak.`, "warn");
+          return { ok: false, reason: "duplicate", student };
+        }
+        const res = scanActivity(act.id, student.qrCode || student.id, { timeMins: mins, silentToast: true });
+        if (res && res.ok === false) return res;
+        toast(`${student.name} hadir aktiviti "${act.title}" pukul ${timeStr}`, "ok");
+        return { ok: true, mode: "aktiviti", activity: act, student, timeStr };
+      }
+
+      if (decision.mode === "pulang") {
         if (!existing || !existing.timeIn) {
           toast(`${student.name} belum tercatat masuk hari ini.`, "warn");
           return { ok: false, reason: "no-checkin", student };
@@ -1745,7 +1798,7 @@ export function EduraProvider({ children }) {
         broadcast("SYNC_ATTENDANCE", next);
         persist("attendance", attendanceRow(updated));
         queueNotification(student, `${student.name} telah pulang dari ${schoolRef.current.shortName} pukul ${timeStr}.`, timeStr);
-        toast(`${student.name} tercatat PULANG pukul ${timeStr}`, "ok");
+        toast(scanModeToast("pulang", student.name, timeStr), "ok");
         return { ok: true, mode: "pulang", student, timeStr };
       }
 
@@ -1765,10 +1818,10 @@ export function EduraProvider({ children }) {
           ? `${student.name} tiba di ${schoolRef.current.shortName} pukul ${timeStr} dan tercatat terlambat ${late} menit.`
           : `${student.name} tiba di ${schoolRef.current.shortName} pukul ${timeStr} (Hadir tepat waktu).`;
       queueNotification(student, msg, timeStr);
-      toast(late > 0 ? `${student.name} TERLAMBAT ${late} menit` : `${student.name} HADIR pukul ${timeStr}`, late > 0 ? "warn" : "ok");
+      toast(scanModeToast("masuk", student.name, timeStr, late), late > 0 ? "warn" : "ok");
       return { ok: true, mode: "masuk", student, timeStr, late, status };
     },
-    [broadcast, cutoffMinutes, getHistory, persist, queueNotification, toast]
+    [broadcast, cutoffMinutes, getHistory, persist, queueNotification, toast, scanModeFor, scanActivity]
   );
 
   const togglePulang = useCallback(

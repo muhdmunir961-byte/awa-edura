@@ -4,6 +4,7 @@ import CameraQrScanner from "./CameraQrScanner";
 import { StudentPortrait } from "./StudentPortrait";
 import Icon from "./Icon";
 import { isoDate, minutesOfDay, minutesToHHMM, useEdura } from "../store/eduraStore";
+import { scheduleState } from "../lib/schedule";
 import { useT } from "../i18n/translations";
 
 /* Bottom sheet opened by the centre QR button in the dock.
@@ -11,7 +12,7 @@ import { useT } from "../i18n/translations";
    last result card, manual code fallback. */
 
 export default function ScanSheet({ open, onClose, navigate }) {
-  const { classes, students, history, scanQr, togglePulang, user, lang } = useEdura();
+  const { classes, students, history, scanQr, togglePulang, user, lang, school } = useEdura();
   const t = useT(lang);
   const titleId = useId();
   const panelRef = useRef(null);
@@ -65,11 +66,17 @@ export default function ScanSheet({ open, onClose, navigate }) {
   if (!open) return null;
 
   const currentClass = classes.find((c) => c.id === classId);
+  const autoState = scheduleState({
+    nowMins: clock,
+    schedule: { entryCutoff: school.entryCutoff, pulangStart: school.pulangStart, pulangEnd: school.pulangEnd },
+    manualPulang: Boolean(currentClass?.pulangMode),
+  });
+  const pulangActive = autoState.id !== "belajar";
   const classStudents = students.filter((s) => s.status === "aktif" && s.classId === classId);
   const today = isoDate();
   const recorded = classStudents.filter((s) => {
     const rec = history.find((a) => a.studentId === s.id && a.date === today);
-    return currentClass?.pulangMode ? Boolean(rec?.timeOut) : Boolean(rec);
+    return pulangActive ? Boolean(rec?.timeOut) : Boolean(rec);
   }).length;
 
   const NOTICE = {
@@ -168,7 +175,7 @@ export default function ScanSheet({ open, onClose, navigate }) {
             </button>
           </div>
 
-          {currentClass?.pulangMode && (
+          {(currentClass?.pulangMode || pulangActive) && (
             <p className="badge badge-info">
               <Icon name="info" size={12} /> Mode pulang aktif — scan berikutnya mencatat jam pulang.
             </p>

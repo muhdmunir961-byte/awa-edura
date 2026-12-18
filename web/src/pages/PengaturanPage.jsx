@@ -123,6 +123,8 @@ export default function PengaturanPage({ navigate }) {
 
   const [name, setName] = useState(school.name);
   const [cutoff, setCutoff] = useState(school.entryCutoff);
+  const [pulangStart, setPulangStart] = useState(school.pulangStart || "12.30");
+  const [pulangEnd, setPulangEnd] = useState(school.pulangEnd || "14.00");
   const [sysSeverity, setSysSeverity] = useState("warning");
   const [sysAudience, setSysAudience] = useState("app");
   const [busyNotice, setBusyNotice] = useState(false);
@@ -243,7 +245,7 @@ export default function PengaturanPage({ navigate }) {
     e.preventDefault();
     if (name.trim().length < 3) return toast("Nama sekolah terlalu pendek.", "warn");
     if (!/^\d{2}[.:]\d{2}$/.test(cutoff.trim())) return toast("Format jam masuk harus HH.MM (contoh 06.30).", "warn");
-    saveSchool({ name: name.trim(), entryCutoff: cutoff.trim() });
+    saveSchool({ name: name.trim(), entryCutoff: cutoff.trim(), pulangStart: pulangStart.trim(), pulangEnd: pulangEnd.trim() });
     toast("Pengaturan sekolah disimpan.", "ok");
   };
 
@@ -434,12 +436,27 @@ export default function PengaturanPage({ navigate }) {
             <label htmlFor="school-cutoff" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
               Batas jam masuk
             </label>
-            <input id="school-cutoff" type="text" value={cutoff} onChange={(e) => setCutoff(e.target.value)} inputMode="decimal" className="w-28 glass-input rounded-2xl px-4 py-2.5 t-400 num font-bold" />
+            <input id="school-cutoff" type="text" value={cutoff} onChange={(e) => setCutoff(e.target.value)} inputMode="decimal" placeholder="06.30" className="w-24 glass-input rounded-2xl px-4 py-2.5 t-400 num font-bold" />
           </div>
-          <button type="submit" className="btn btn-primary flex-1">
+          <div>
+            <label htmlFor="school-pulang-start" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
+              Auto pulang mulai
+            </label>
+            <input id="school-pulang-start" type="text" value={pulangStart} onChange={(e) => setPulangStart(e.target.value)} inputMode="decimal" placeholder="12.30" className="w-24 glass-input rounded-2xl px-4 py-2.5 t-400 num font-bold" />
+          </div>
+          <div>
+            <label htmlFor="school-pulang-end" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
+              Hujung pulang
+            </label>
+            <input id="school-pulang-end" type="text" value={pulangEnd} onChange={(e) => setPulangEnd(e.target.value)} inputMode="decimal" placeholder="14.00" className="w-24 glass-input rounded-2xl px-4 py-2.5 t-400 num font-bold" />
+          </div>
+          <button type="submit" className="btn btn-primary flex-1 min-w-[140px]">
             Simpan sekolah
           </button>
         </div>
+        <p className="t-200 text-[var(--text-muted)] max-w-[62ch]">
+          Selepas jam <strong>auto pulang</strong>, semua scan QR terus dicatat sebagai pulang — tidak perlu tekan "Mulai Pulang". Butang manual masih boleh paksa lebih awal. Aktiviti sekolah (koko/event) yang sedang berjalan didahulukan sebagai kehadiran aktiviti.
+        </p>
       </form>
 
         </div>

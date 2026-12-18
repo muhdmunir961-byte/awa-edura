@@ -6,11 +6,12 @@ import { StudentPortrait } from "../components/StudentPortrait";
 import { SkeletonList } from "../components/Skeleton";
 import Icon from "../components/Icon";
 import { isoDate, minutesOfDay, useEdura, minutesToHHMM } from "../store/eduraStore";
+import { scheduleState, toMins } from "../lib/schedule";
 import { useT } from "../i18n/translations";
 import { classAttendanceRows } from "../lib/stats";
 
 export default function ScanPage({ navigate }) {
-  const { students, classes, history, scanQr, togglePulang, hydrating, lang, user } = useEdura();
+  const { students, classes, history, scanQr, togglePulang, hydrating, lang, user, school } = useEdura();
   const t = useT(lang);
   const [filterClass, setFilterClass] = useState(() => {
     const preferred = user?.classId && classes.some((c) => c.id === user.classId) ? user.classId : null;
@@ -33,8 +34,16 @@ export default function ScanPage({ navigate }) {
 
   const effectiveMins = useManualTime ? clock : minutesOfDay();
   const currentClass = classes.find((c) => c.id === filterClass);
+  const autoState = scheduleState({
+    nowMins: effectiveMins,
+    schedule: { entryCutoff: school.entryCutoff, pulangStart: school.pulangStart, pulangEnd: school.pulangEnd },
+    manualPulang: Boolean(currentClass?.pulangMode),
+  });
+  const pulangActive = autoState.id !== "belajar";
+  const pulangStartMins = toMins(school.pulangStart);
+  const nextPulangIn = pulangStartMins !== null && effectiveMins < pulangStartMins ? pulangStartMins - effectiveMins : null;
   const rows = classAttendanceRows(students.filter((s) => s.status === "aktif" && s.classId === filterClass), history);
-  const doneCount = rows.filter((r) => r.record && (currentClass?.pulangMode ? r.record.timeOut : r.record)).length;
+  const doneCount = rows.filter((r) => r.record && (pulangActive ? r.record.timeOut : r.record)).length;
 
   const runScan = (code) => {
     const res = scanQr(code.trim().toUpperCase(), effectiveMins);
@@ -81,7 +90,12 @@ export default function ScanPage({ navigate }) {
               <Icon name={currentClass?.pulangMode ? "logout" : "scan"} size={14} />
               {currentClass?.pulangMode ? "Selesai Pulang" : "Mulai Pulang"}
             </button>
-            {currentClass?.pulangMode && <span className="badge badge-info">{t("homeActive")}</span>}
+            <span className={`badge ${pulangActive ? "badge-info" : "badge-ok"}`} title={pulangActive ? "Scan kini dicatat sebagai pulang" : "Scan dicatat sebagai masuk"}>
+              {autoState.label}
+            </span>
+            {nextPulangIn !== null && (
+              <span className="t-200 text-[var(--text-muted)] num">auto pulang {school.pulangStart}</span>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -169,7 +183,7 @@ export default function ScanPage({ navigate }) {
               ) : (
                 rows.map(({ student, record }) => {
                   const idx = students.findIndex((s) => s.id === student.id);
-                  const done = currentClass?.pulangMode ? Boolean(record?.timeOut) : Boolean(record);
+                  const done = pulangActive ? Boolean(record?.timeOut) : Boolean(record);
                   return (
                     <div key={student.id} className="glass-tile p-2.5 flex items-center gap-3">
                       <StudentPortrait index={idx} name={student.name} photoUrl={student.photoUrl} className="w-10 h-10 shrink-0" />

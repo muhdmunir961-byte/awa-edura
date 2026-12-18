@@ -4,11 +4,12 @@ import GlassSelect from "../components/GlassSelect";
 import { StudentPortrait } from "../components/StudentPortrait";
 import { SkeletonList } from "../components/Skeleton";
 import Icon from "../components/Icon";
-import { useEdura } from "../store/eduraStore";
+import { minutesOfDay, useEdura } from "../store/eduraStore";
+import { scheduleState } from "../lib/schedule";
 import { useT } from "../i18n/translations";
 
 export default function KelasPage({ navigate }) {
-  const { classes, students, teachers, addClass, updateClassWali, renameClass, deleteClass, user, lang, hydrating, togglePulang } = useEdura();
+  const { classes, students, teachers, addClass, updateClassWali, renameClass, deleteClass, user, lang, hydrating, togglePulang, school } = useEdura();
   const t = useT(lang);
   const [form, setForm] = useState({ id: "", wali: teachers[0]?.name || "" });
   const [openClass, setOpenClass] = useState(classes[0]?.id || "6A");
@@ -19,6 +20,7 @@ export default function KelasPage({ navigate }) {
   const canManage = ["owner", "edura_admin", "admin"].includes(user.role);
 
   const activeClass = classes.find((c) => c.id === openClass) || classes[0];
+  const autoPulang = scheduleState({ nowMins: minutesOfDay(), schedule: { entryCutoff: school.entryCutoff, pulangStart: school.pulangStart, pulangEnd: school.pulangEnd } }).id !== "belajar";
   const roster = students.filter((s) => s.classId === activeClass?.id);
   const activeCount = (classId) => students.filter((s) => s.classId === classId && s.status === "aktif").length;
 
@@ -156,8 +158,8 @@ export default function KelasPage({ navigate }) {
                         {c.wali} · {count} siswa aktif
                       </span>
                     </span>
-                    <span className={`badge shrink-0 ${active ? "badge-accent" : c.pulangMode ? "badge-info" : "badge-muted"}`}>
-                      {c.pulangMode ? "Pulang" : "Belajar"}
+                    <span className={`badge shrink-0 ${active ? "badge-accent" : c.pulangMode || autoPulang ? "badge-info" : "badge-muted"}`}>
+                      {c.pulangMode ? "Pulang" : autoPulang ? "Auto pulang" : "Belajar"}
                     </span>
                   </button>
                 );
@@ -184,6 +186,9 @@ export default function KelasPage({ navigate }) {
                 <Icon name={activeClass?.pulangMode ? "check" : "clock"} size={13} />
                 {activeClass?.pulangMode ? "Selesai pulang" : "Mulai pulang"}
               </button>
+              {autoPulang && !activeClass?.pulangMode && (
+                <span className="badge badge-info">Auto pulang {school.pulangStart}</span>
+              )}
               {canManage && activeClass && (confirmDelete === activeClass.id ? (
                   <span className="flex items-center gap-1.5">
                     <button

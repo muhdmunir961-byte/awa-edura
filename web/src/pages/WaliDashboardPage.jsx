@@ -4,13 +4,14 @@ import GlassSelect from "../components/GlassSelect";
 import Dialog from "../components/Dialog";
 import { StudentPortrait } from "../components/StudentPortrait";
 import { SkeletonList } from "../components/Skeleton";
+import { scheduleState } from "../lib/schedule";
 import Icon from "../components/Icon";
-import { useEdura } from "../store/eduraStore";
+import { minutesOfDay, useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
 import { classAttendanceRows, statusBadge } from "../lib/stats";
 
 export default function WaliDashboardPage({ navigate }) {
-  const { lang, classes, students, history, tasks, togglePulang, correctAttendance, toggleTaskReminder, hydrating, user } = useEdura();
+  const { lang, classes, students, history, tasks, togglePulang, correctAttendance, toggleTaskReminder, hydrating, user, school } = useEdura();
   const t = useT(lang);
   const [selectedClass, setSelectedClass] = useState(user?.classId && classes.some((c) => c.id === user.classId) ? user.classId : classes[0]?.id || "6A");
   const [correctModal, setCorrectModal] = useState(null);
@@ -20,6 +21,7 @@ export default function WaliDashboardPage({ navigate }) {
 
   const cls = classes.find((c) => c.id === selectedClass);
   const classStudents = useMemo(() => students.filter((s) => s.classId === selectedClass && s.status === "aktif"), [students, selectedClass]);
+  const autoPulang = scheduleState({ nowMins: minutesOfDay(), schedule: { entryCutoff: school.entryCutoff, pulangStart: school.pulangStart, pulangEnd: school.pulangEnd } }).id !== "belajar";
   const rows = classAttendanceRows(classStudents, history);
   const classTasks = tasks.filter((t2) => t2.classId === selectedClass);
   const recorded = rows.filter((r) => r.record).length;
@@ -72,9 +74,9 @@ export default function WaliDashboardPage({ navigate }) {
             </button>
           </div>
         </div>
-        {cls?.pulangMode && (
+        {(cls?.pulangMode || autoPulang) && (
           <p className="badge badge-info">
-            <Icon name="info" size={12} /> Mode pulang aktif {cls.pulangTime ? `· ${cls.pulangTime}` : ""} — scan berikutnya mencatat jam pulang.
+            <Icon name="info" size={12} /> {cls?.pulangMode ? "Mode pulang manual" : `Auto pulang ${school.pulangStart}`} — scan berikutnya mencatat jam pulang.
           </p>
         )}
       </section>
