@@ -268,6 +268,45 @@ errors. axe-core: 0 violations on 10 pages (the 4 original plus rekap, pengumuma
 canvas, aktiviti). Live: Pages `9e25e84f`, backend tables exist and accept writes (POST/DELETE
 activities 200).
 
+
+## 2f. Notifications inbox + hardened sessions
+
+**Notifications (`/notifikasi`)** — rebuilt as a real in-app inbox: header counters (belum dibaca /
+terkirim / gagal), filter (Semua, Belum dibaca, Terkirim, Gagal), search, day grouping (Hari ini /
+tanggal / Sebelumnya), unread dot + left accent, per-item toggle read/unread and "Tandai semua
+dibaca". Bell badge in the app shell now counts unread first, falls back to failed. The Telegram bot
+status card and channel framing were dropped from the page; `notifications` gained a `read` column
+(with ALTER migration) and `markNotificationRead` / `markAllNotificationsRead` persist through the
+normal state queue.
+
+**Login screen** — the three footer buttons (Telegram, WhatsApp, Informasi) are removed.
+
+**Sessions & security**
+- `POST /api/auth/session`, `POST /api/auth/login` and `GET /api/auth/me` now set an **HttpOnly,
+  SameSite=Lax, Secure (in production) cookie** `edura_session` plus a signed `edura_csrf` cookie.
+  The response still returns the bearer token for API clients.
+- **CSRF**: every unsafe request that carries the session cookie must echo the CSRF cookie in
+  `x-edura-csrf`; bearer-token requests are exempt. Verified: cookie write without header → 403,
+  with header → 200, anonymous → 401, bearer → 200.
+- **Sliding session**: `/api/auth/me` re-issues the cookie once it is past half its TTL (12 h
+  default, `TOKEN_TTL_HOURS`).
+- **Logout**: `POST /api/auth/logout` clears both cookies; the client calls it on sign-out. After
+  logout a cookie-only request gets 401 again.
+- **Login lockout**: after 6 failed attempts per IP+role within 15 minutes, login answers 429 with
+  `Retry-After` (`LOGIN_MAX_FAIL`).
+- **Security headers** on every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy:
+  camera=(self), microphone=(), geolocation=()`, HSTS in production, `x-powered-by` disabled.
+- CORS now sends `Access-Control-Allow-Credentials: true` and allows `x-edura-csrf`.
+
+**Verification** — curl against local and production: cookies set (2), cookie-only bundle 200,
+cookie write without CSRF 403 / with CSRF 200, anonymous 401, logout → 401, security headers
+present, `read` flag round-trips. Playwright: notification inbox suite 6/6 (no login channel
+buttons, counters, mark-all-read clears the bell badge, read toggle, 390 no overflow, 0 console
+errors), feature suite 15/15 (incl. the CSRF matrix), page suite 30/30, system suite 20/20, route
+sweep 18 routes × 390/1440 clean, axe 0 violations, `node --test` 16/16. Deployed: Pages
+`75b98f4a` (bundle `index-Dh27qrEK.js`), Coolify finished, `/health` v1.1.0.
+
 ## 3. Open items (need a decision or a secret)
 
 1. ~~**Backend redeploy.**~~ Done 2026-12-18: Coolify app `awa-edura-api`
