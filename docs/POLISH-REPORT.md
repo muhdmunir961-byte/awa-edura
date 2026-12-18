@@ -393,6 +393,27 @@ feat/pages/system/notif/ai semua lulus, axe 0 pelanggaran. Produksi: owner login
 di `/api/accounts` (403), reset/delete 200. Deploy: Coolify `finished` + `/health` v1.1.0,
 Pages `656587d0` (bundle `index-ytoKvlMK.js`).
 
+
+## 2i. Demo data removed
+
+- `web/src/store/eduraStore.jsx` no longer ships sample classes, students, attendance,
+  announcements, tasks, notifications, audit rows, TV accounts, teachers, info posts, leave
+  letters, activities, merits or assessments. Every list starts empty and fills only from
+  `/api/state/bundle` (or the last local cache). `seedAttendanceForDemo()` is gone.
+- Default school identity is neutral ("Sekolah", empty bot username, no holidays). The real name
+  is saved to `meta.school_name` through `/api/system/settings` (Pengaturan → Sekolah & sistem)
+  and read back by `/api/system/status` + bundle meta, so login, dashboard, TV, cards and Rekap
+  all show the school the admin typed.
+- Login role cards no longer prefill demo usernames/names; placeholders use `EDURA-XXXX-XXX` /
+  `TV-XXXX-0000`; Informasi page shows `school.address` (or "Belum diisi") and an empty state for
+  holidays; WhatsApp default text no longer names a school.
+- `/demo` route alias removed. Service worker bumped to `edura-v5` so old shells are purged.
+- Playwright suites now seed the backend through the API before running (no test assertions
+  changed); a11y: scrollable lists got `role="region"` for their `aria-label`.
+- Verified: all suites 0 failures (pages 30, features 15, system 20, notif 6, ai 9, akun 6, axe 6),
+  route sweep on an empty database shows no demo names and 0 overflow, `node --test` 22/22.
+  Deployed: Coolify `finished` + `/health`, Pages `0cf50b05` (bundle `index-PMYAlDRN.js`).
+
 ## 3. Open items (need a decision or a secret)
 
 1. ~~**Backend redeploy.**~~ Done 2026-12-18: Coolify app `awa-edura-api`
