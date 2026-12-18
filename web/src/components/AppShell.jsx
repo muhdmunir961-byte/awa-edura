@@ -5,7 +5,7 @@ import EduraAiBubble from "./EduraAiBubble";
 import SystemBroadcastModal from "./SystemBroadcastModal";
 
 export default function AppShell({ route, navigate, title, subtitle, children }) {
-  const { school, user, theme, setTheme, lang, setLang, toastMsg, notifications } = useEdura();
+  const { school, user, theme, setTheme, lang, setLang, toastMsg, notifications, maintenance } = useEdura();
   const t = useT(lang);
   const [menuOpen, setMenuOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
@@ -215,6 +215,13 @@ export default function AppShell({ route, navigate, title, subtitle, children })
 
       {/* Main Container */}
       <main className="relative z-10 max-w-[1140px] mx-auto px-4 pt-4 space-y-4">
+        {maintenance && !["owner", "edura_admin"].includes(user.role) && (
+          <section className="glass-card-strong border border-amber-400/30 p-7 text-center space-y-3 anim-pop-in">
+            <div className="mx-auto w-12 h-12 rounded-full bg-amber-400/15 text-amber-300 flex items-center justify-center text-xl font-bold">!</div>
+            <h1 className="text-[20px] font-extrabold">Sistem sedang dalam pemeliharaan</h1>
+            <p className="text-[13px] text-[var(--text-muted)] max-w-md mx-auto">Akses dihentikan sementara. Coba lagi setelah pemeliharaan selesai.</p>
+          </section>
+        )}
         {title && (
           <div className="px-1">
             <h1 className="text-[22px] sm:text-[27px] font-extrabold tracking-tight leading-tight">{title}</h1>
@@ -223,7 +230,7 @@ export default function AppShell({ route, navigate, title, subtitle, children })
         )}
 
         <div key={route} className="page-enter space-y-4">
-          {pageAllowed ? children : (
+          {maintenance && !["owner", "edura_admin"].includes(user.role) ? null : pageAllowed ? children : (
             <div className="glass-card p-8 text-center space-y-3 anim-pop-in">
               <h2 className="text-[18px] font-extrabold">Akses ditolak</h2>
               <p className="text-[12.5px] text-[var(--text-muted)]">

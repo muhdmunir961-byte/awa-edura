@@ -19,6 +19,8 @@ export default function PengaturanPage({ navigate }) {
     auditLog,
     addAudit,
     triggerSystemAlert,
+    maintenance,
+    setMaintenance,
     toast,
   } = useEdura();
   const t = useT(lang);
@@ -149,6 +151,15 @@ export default function PengaturanPage({ navigate }) {
           </div>
 
           <div className="glass-tile p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-[13px] font-extrabold">Mode Pemeliharaan</div>
+                <div className="text-[10.5px] text-[var(--text-muted)]">Semua akses sekolah berhenti; Owner dan EDURA Admin tetap masuk.</div>
+              </div>
+              <button type="button" onClick={() => setMaintenance(!maintenance)} className={`px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer ${maintenance ? "bg-amber-500/20 text-amber-300" : "glass-tile"}`}>
+                {maintenance ? "Aktif" : "Nonaktif"}
+              </button>
+            </div>
             <div className="flex items-center justify-between gap-2">
               <div>
                 <div className="text-[13px] font-extrabold">AI Model Pool &amp; Kuota Bersama</div>

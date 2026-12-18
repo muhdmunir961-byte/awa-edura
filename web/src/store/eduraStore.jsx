@@ -344,6 +344,7 @@ export function EduraProvider({ children }) {
     toast("Peringatan: bot Telegram terputus.");
   };
   const [systemAlert, setSystemAlert] = useState(null);
+  const [maintenance, setMaintenance] = useState(() => localStorage.getItem("edura_maintenance") === "1");
   const [aiPool, setAiPool] = useState(() => {
     try {
       const saved = localStorage.getItem("edura_ai_pool");
@@ -403,6 +404,10 @@ export function EduraProvider({ children }) {
   useEffect(() => {
     localStorage.setItem("edura_lang", lang);
   }, [lang]);
+
+  useEffect(() => {
+    localStorage.setItem("edura_maintenance", maintenance ? "1" : "0");
+  }, [maintenance]);
 
   useEffect(() => {
     try {
@@ -879,6 +884,8 @@ export function EduraProvider({ children }) {
         connectTelegram,
         reportTelegramDisconnect,
         systemAlert,
+        maintenance,
+        setMaintenance,
         aiConfig,
         setAiConfig,
         aiPool,
