@@ -307,6 +307,55 @@ errors), feature suite 15/15 (incl. the CSRF matrix), page suite 30/30, system s
 sweep 18 routes × 390/1440 clean, axe 0 violations, `node --test` 16/16. Deployed: Pages
 `75b98f4a` (bundle `index-Dh27qrEK.js`), Coolify finished, `/health` v1.1.0.
 
+
+## 2g. Hardening pass + remaining backlog
+
+**Accounts & sessions (production)**
+- Six real accounts created in Coolify env: `owner.edura`, `admin.edura`, `kepsek.sdncb09`,
+  `wali.kelas6a`, `petugas.gerbang`, `wali.aisyah`. Passwords are stored as scrypt hashes in the
+  `scrypt:salt:key` form (colons, not `$` — Coolify/docker interpolates `$name` in env values, which
+  silently corrupted the first batch). Generated via `node backend/src/hash.js "password"`.
+- `POST /api/auth/session` now refuses password-less sessions for `owner` / `edura_admin` / `admin`
+  when `NODE_ENV=production` unless `ALLOW_PRIVILEGED_LOCAL_SESSIONS=1`; non-privileged roles still
+  work. `/api/auth/roles` reports `privilegedLocal`.
+- Passwords printed once to `~/edura-accounts.txt` (mode 600, outside the repo).
+
+**API hardening**
+- Per-table write permissions: `classes`, `students`, `guardians`, `teachers`, `tv_accounts`,
+  `info_posts`, `announcements` are admin-only; `assessments`, `tasks`, `activities`, slots,
+  merits are admin+wali; `attendance`, `notifications`, `activity_signups`, `audit_log` also allow
+  `scan`. Verified: scan token writes `attendance` (200) and is refused `classes` (403).
+- Token revocation: every token carries a `jti`; logout adds it to a persisted revocation list
+  (`meta.revoked_jti`, 500 newest). Verified: bundle 200 before logout, 401 after, using the same
+  bearer token.
+- Login rate limit raised to 60/5 min (was 12) while the per-IP+role lockout stays at 6 failures.
+
+**Database**
+- Indexes on hot columns (attendance student+date, attendance date, notifications read,
+  activity_signups activity, merits student, leave_letters student, audit_log time).
+- `audit_log` capped at 1500 newest rows (`AUDIT_MAX_ROWS`), pruned once a day by the scheduler.
+
+**UI / features**
+- `/aktiviti`: camera QR scanner inside the scan box (uses `CameraQrScanner` + jsQR), so events and
+  merit cards can be scanned without typing a code.
+- `/integrasi`: WhatsApp panel now honest — badge "belum tersambung", "Contoh pairing (bukan QR
+  asli)", button "Catat sebagai pengumuman", toast says the message was recorded as an
+  announcement and not sent.
+- `/pengaturan` split into four tabs: Sekolah & sistem · Pengumuman · Agen AI · Audit log.
+- Bottom dock clearance raised (128 px + safe area), `scroll-padding-bottom: 120px`, smallest text
+  token bumped from 0.625rem to 0.6875rem.
+- Root `package.json` with `"test": "node --test web/tests/"` so the app's own verification finds a
+  test command (16 tests).
+
+**Verification** — local curl: privileged local session refused in prod mode, scan role write matrix
+200/403, logout revokes bearer (200 → 401), scrypt login 200 / wrong password 401, lockout 429 after
+6 fails. Production: all six accounts log in (200), privileged local session refused (409
+"memakai email & kata sandi"), `/api/auth/roles` shows all roles configured, live browser login as
+wali reaches `/dashboard/wali-kelas` with `edura_session` (HttpOnly) + `edura_csrf` cookies.
+Playwright suites: features 15/15, system 20/20, pages 30/30, notif 6/6, route sweep clean, axe 0
+violations, `node --test` 16/16. Deployed: Pages `214d7545` (bundle `index-stVfUhU7.js`), Coolify
+finished (two deploys: hardening + scrypt colon format), `/health` v1.1.0.
+
 ## 3. Open items (need a decision or a secret)
 
 1. ~~**Backend redeploy.**~~ Done 2026-12-18: Coolify app `awa-edura-api`
