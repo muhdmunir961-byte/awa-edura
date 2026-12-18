@@ -285,27 +285,67 @@ function resolveAgent(req, agentId) {
 }
 
 async function callProvider(agent, messages, { maxTokens = 900, timeoutMs = 25000 } = {}) {
+  const run = async (body) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${agent.baseUrl}/chat/completions`, {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "content-type": "application/json",
+          ...(agent.token ? { authorization: `Bearer ${agent.token}` } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const err = new Error(data?.error?.message || `Provider error ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      const raw = data.choices?.[0]?.message?.content;
+      const text = Array.isArray(raw) ? raw.map((p) => p?.text || "").join("").trim() : typeof raw === "string" ? raw.trim() : "";
+      return { text, usage: data.usage || null, raw: null };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const base = { model: agent.model, temperature: agent.temperature, messages };
+  try {
+    return await run({ ...base, max_tokens: maxTokens });
+  } catch (err) {
+    // reasoning models (o-series, gpt-5) reject max_tokens — retry once with max_completion_tokens
+    if (/max_tokens/i.test(String(err.message || ""))) return await run({ ...base, max_completion_tokens: maxTokens });
+    throw err;
+  }
+}
+
+/** List the models a provider exposes (OpenAI-compatible GET /models). */
+async function listProviderModels(agent, timeoutMs = 12000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(`${agent.baseUrl}/chat/completions`, {
-      method: "POST",
+    const res = await fetch(`${agent.baseUrl}/models`, {
       signal: controller.signal,
-      headers: {
-        "content-type": "application/json",
-        ...(agent.token ? { authorization: `Bearer ${agent.token}` } : {}),
-      },
-      body: JSON.stringify({
-        model: agent.model,
-        temperature: agent.temperature,
-        max_tokens: maxTokens,
-        messages,
-      }),
+      headers: { accept: "application/json", ...(agent.token ? { authorization: `Bearer ${agent.token}` } : {}) },
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data?.error?.message || `Provider error ${res.status}`);
-    const text = data.choices?.[0]?.message?.content?.trim() || "";
-    return { text, usage: data.usage || null, raw: null };
+    if (!res.ok) {
+      return { ok: false, status: res.status, detail: data?.error?.message || `Provider menjawab HTTP ${res.status}`, models: [] };
+    }
+    const rows = Array.isArray(data.data) ? data.data : Array.isArray(data.models) ? data.models : [];
+    const models = rows
+      .map((m) => (typeof m === "string" ? { id: m } : { id: m.id || m.name || "", ownedBy: m.owned_by || m.ownedBy || "", contextLength: m.context_length || m.contextLength || null }))
+      .filter((m) => m.id);
+    return { ok: true, status: res.status, detail: `${models.length} model tersedia`, models };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      detail: err.name === "AbortError" ? "Timeout 12 detik" : String(err.message || err),
+      models: [],
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -730,45 +770,51 @@ app.get("/api/ai/agents", (_req, res) => {
   });
 });
 
+app.post("/api/ai/models", async (req, res) => {
+  const agent = resolveAgent(req, req.body?.agentId);
+  const started = Date.now();
+  const list = await listProviderModels(agent);
+  res.json({
+    ok: list.ok,
+    detail: list.detail,
+    status: list.status,
+    models: list.models,
+    count: list.models.length,
+    latencyMs: Date.now() - started,
+    agent: { id: agent.id, name: agent.name, model: agent.model, baseUrl: agent.baseUrl },
+  });
+});
+
 app.post("/api/ai/test", async (req, res) => {
   const agent = resolveAgent(req, req.body?.agentId);
   const started = Date.now();
+  const list = await listProviderModels(agent, 12000);
+  const listed = list.ok ? list.models.some((m) => m.id === agent.model) : null;
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
-    let ok = false;
-    let detail = "";
-    let models = [];
-    try {
-      const r = await fetch(`${agent.baseUrl}/models`, {
-        signal: controller.signal,
-        headers: agent.token ? { authorization: `Bearer ${agent.token}` } : {},
-      });
-      if (r.ok) {
-        const data = await r.json().catch(() => ({}));
-        models = (data.data || data.models || []).map((m) => m.id || m.name).slice(0, 40);
-        ok = true;
-        detail = `${models.length} model tersedia`;
-      } else {
-        detail = `HTTP ${r.status}`;
-      }
-    } finally {
-      clearTimeout(timer);
-    }
-    if (!ok) {
-      const started2 = Date.now();
-      const probe = await callProvider(agent, [{ role: "user", content: "ping" }], { maxTokens: 5, timeoutMs: 15000 });
-      ok = Boolean(probe.text || probe.usage);
-      detail = ok ? "Chat completion merespons" : "Respons kosong";
-      return res.json({ ok, agent: { id: agent.id, name: agent.name, model: agent.model, baseUrl: agent.baseUrl }, latencyMs: Date.now() - started2, detail, models });
-    }
-    res.json({ ok, agent: { id: agent.id, name: agent.name, model: agent.model, baseUrl: agent.baseUrl }, latencyMs: Date.now() - started, detail, models });
+    const probe = await callProvider(agent, [{ role: "user", content: "ping" }], { maxTokens: 5, timeoutMs: 15000 });
+    const ok = Boolean(probe.text || probe.usage);
+    let detail = ok ? `Model ${agent.model} menjawab` : "Respons kosong";
+    if (ok && listed === false) detail += " · nama model tidak ada di daftar provider";
+    if (!ok && list.ok) detail = `Respons kosong · ${list.detail}`;
+    res.json({
+      ok,
+      agent: { id: agent.id, name: agent.name, model: agent.model, baseUrl: agent.baseUrl },
+      latencyMs: Date.now() - started,
+      detail,
+      models: list.models.map((m) => m.id).slice(0, 60),
+      modelListed: listed,
+      listDetail: list.detail,
+    });
   } catch (err) {
+    const detail = err.name === "AbortError" ? "Timeout 15 detik" : String(err.message || err);
     res.status(200).json({
       ok: false,
       agent: { id: agent.id, name: agent.name, model: agent.model, baseUrl: agent.baseUrl },
       latencyMs: Date.now() - started,
-      detail: err.name === "AbortError" ? "Timeout 15 detik" : String(err.message || err),
+      detail,
+      models: list.models.map((m) => m.id).slice(0, 60),
+      modelListed: listed,
+      listDetail: list.detail,
     });
   }
 });

@@ -4,6 +4,64 @@ import GlassSelect from "../components/GlassSelect";
 import Icon from "../components/Icon";
 import { SkeletonList } from "../components/Skeleton";
 import { SYSTEM_TEMPLATES, THEMES, useEdura } from "../store/eduraStore";
+
+/* Task presets: a new agent usually needs one of these jobs, not a blank persona. */
+const AGENT_TASKS = [
+  {
+    id: "admin",
+    label: "Admin operasional sekolah",
+    tag: "Operasional sekolah",
+    temperature: 0.2,
+    supportsVision: true,
+    persona:
+      "Kamu Edura Admin, asisten operasional sekolah. Jawab ringkas dan berbasis data yang diberikan di konteks. Jangan mengarang angka: jika data tidak ada, katakan belum tersedia dan sebutkan menunya. Sebutkan peran pengguna dan apakah ia punya hak tulis.",
+  },
+  {
+    id: "tutor",
+    label: "Tutor siswa (Socratic)",
+    tag: "Socratic, ramah siswa",
+    temperature: 0.4,
+    supportsVision: true,
+    persona:
+      "Kamu Edura Tutor untuk siswa sekolah dasar. Bimbing memahami soal langkah demi langkah dengan pertanyaan pancingan, jangan langsung memberi jawaban akhir. Bahasa Indonesia hangat, kalimat pendek, satu langkah per paragraf.",
+  },
+  {
+    id: "writer",
+    label: "Penulis pengumuman",
+    tag: "Draft pengumuman",
+    temperature: 0.5,
+    supportsVision: false,
+    persona:
+      "Kamu Edura Writer. Ubah instruksi singkat menjadi draft pengumuman sekolah siap kirim ke wali murid: judul jelas, satu kalimat pembuka, poin bila perlu, ajakan tindakan dengan tanggal dan jam. Bahasa Indonesia baku, ramah, tanpa emoji.",
+  },
+  {
+    id: "research",
+    label: "Peneliti tautan (rangkum URL)",
+    tag: "Rangkum tautan",
+    temperature: 0.2,
+    supportsVision: false,
+    persona:
+      "Kamu Edura Research. Saat pengguna memberi URL, rangkum isinya dalam 5 poin dan sebutkan satu hal yang perlu diverifikasi. Selalu tulis url sumber yang dipakai. Jangan menambahkan fakta yang tidak ada di sumber.",
+  },
+  {
+    id: "finance",
+    label: "Bendahara / laporan iuran",
+    tag: "Laporan & rekap",
+    temperature: 0.2,
+    supportsVision: false,
+    persona:
+      "Kamu asisten bendahara sekolah. Bantu menyusun rekap iuran dan pengeluaran dari data yang diberikan. Tampilkan angka dalam tabel ringkas, sebutkan total, dan jangan menambah angka yang tidak ada di data. Jika data kurang, sebutkan kolom yang perlu dilengkapi.",
+  },
+  {
+    id: "counselor",
+    label: "Guru BK / wali kelas",
+    tag: "Pendampingan siswa",
+    temperature: 0.35,
+    supportsVision: false,
+    persona:
+      "Kamu pendamping wali kelas. Bantu menyusun catatan observasi siswa, saran komunikasi dengan wali murid, dan langkah tindak lanjut. Bahasa Indonesia empatik, tidak menghakimi, tidak membuat diagnosis medis, dan selalu menyarankan konfirmasi ke guru/orang tua.",
+  },
+];
 import { useT } from "../i18n/translations";
 
 export default function PengaturanPage({ navigate }) {
@@ -23,6 +81,8 @@ export default function PengaturanPage({ navigate }) {
     updateAgent,
     removeAgent,
     testAgent,
+    agentModels,
+    fetchAgentModels,
     serverAgents,
     aiAccess,
     auditLog,
@@ -47,6 +107,9 @@ export default function PengaturanPage({ navigate }) {
   const [auditQuery, setAuditQuery] = useState("");
   const [auditAction, setAuditAction] = useState("ALL");
   const [testing, setTesting] = useState({});
+  const [fetchingModels, setFetchingModels] = useState({});
+  const [modelFilter, setModelFilter] = useState("");
+  const [showModels, setShowModels] = useState(false);
   const [openAgent, setOpenAgent] = useState(selectedAgentId || aiAgents[0]?.id);
   const [expandedAudit, setExpandedAudit] = useState(false);
 
@@ -112,6 +175,36 @@ export default function PengaturanPage({ navigate }) {
   };
 
   const agentForm = aiAgents.find((a) => a.id === openAgent) || aiAgents[0];
+  const modelState = agentForm ? agentModels[agentForm.id] : null;
+
+  const runFetchModels = async (agent) => {
+    setFetchingModels((prev) => ({ ...prev, [agent.id]: true }));
+    const res = await fetchAgentModels(agent.id);
+    setFetchingModels((prev) => ({ ...prev, [agent.id]: false }));
+    if (res.ok) {
+      setShowModels(true);
+      setModelFilter("");
+      toast(`${agent.name}: ${res.detail}`, "ok");
+      if (res.models?.length && !res.models.some((m) => m.id === agent.model)) {
+        toast("Model sekarang tidak ada di daftar provider — pilih dari daftar.", "warn");
+      }
+    } else {
+      toast(`${agent.name}: ${res.detail || "gagal mengambil model"}`, "danger");
+    }
+  };
+
+  const applyTaskPreset = (id) => {
+    if (!agentForm || id === "custom") return;
+    const preset = AGENT_TASKS.find((x) => x.id === id);
+    if (!preset) return;
+    updateAgent(agentForm.id, {
+      tag: preset.tag,
+      persona: preset.persona,
+      temperature: preset.temperature,
+      supportsVision: preset.supportsVision,
+    });
+    toast(`Tugas agen diset: ${preset.label}`, "ok");
+  };
 
   return (
     <AppShell route="/pengaturan" navigate={navigate} title={t("settingsTitle")} subtitle={t("settingsSub")}>
@@ -357,10 +450,126 @@ export default function PengaturanPage({ navigate }) {
                     <input id={`base-${agentForm.id}`} type="url" value={agentForm.baseUrl} onChange={(e) => updateAgent(agentForm.id, { baseUrl: e.target.value })} placeholder="https://api.openai.com/v1" className="w-full glass-input rounded-xl px-3.5 py-2.5 t-200 mono" />
                   </div>
                   <div>
-                    <label htmlFor={`model-${agentForm.id}`} className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
-                      Model
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label htmlFor={`model-${agentForm.id}`} className="t-200 font-bold text-[var(--text-muted)]">
+                        Model
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => runFetchModels(agentForm)}
+                        disabled={fetchingModels[agentForm.id]}
+                        className="btn btn-ghost btn-sm"
+                        aria-label="Ambil daftar model dari provider"
+                      >
+                        <Icon name={fetchingModels[agentForm.id] ? "loader" : "refresh"} size={12} className={fetchingModels[agentForm.id] ? "animate-spin" : ""} />
+                        {fetchingModels[agentForm.id] ? "Mengambil…" : "Ambil model"}
+                      </button>
+                    </div>
+                    <input
+                      id={`model-${agentForm.id}`}
+                      type="text"
+                      value={agentForm.model}
+                      onChange={(e) => updateAgent(agentForm.id, { model: e.target.value })}
+                      placeholder="gpt-4o-mini"
+                      className="w-full glass-input rounded-xl px-3.5 py-2.5 t-200 mono"
+                    />
+                  </div>
+                </div>
+
+                {(fetchingModels[agentForm.id] || modelState) && (
+                  <div className="glass-tile p-3 space-y-2">
+                    {fetchingModels[agentForm.id] && !modelState?.models?.length && (
+                      <p className="t-200 text-[var(--text-muted)]">Mengambil daftar model dari {agentForm.baseUrl}…</p>
+                    )}
+                    {!fetchingModels[agentForm.id] && modelState && (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className={`badge ${modelState.ok ? "badge-ok" : "badge-danger"}`}>
+                            {modelState.ok ? `${modelState.count} model tersedia` : "gagal ambil model"}
+                          </span>
+                          {modelState.ok && modelState.models?.length > 0 && (
+                            <button type="button" onClick={() => setShowModels((v) => !v)} className="btn btn-ghost btn-sm">
+                              {showModels ? "Sembunyikan daftar" : "Pilih dari daftar"}
+                            </button>
+                          )}
+                        </div>
+                        {!modelState.ok && (
+                          <p className="t-200 fg-danger break-words">
+                            {modelState.detail}
+                          </p>
+                        )}
+                        {modelState.ok && modelState.detail && (
+                          <p className="t-200 text-[var(--text-muted)]">
+                            {modelState.detail}
+                            {modelState.via === "browser" ? " · langsung dari browser" : ""}
+                          </p>
+                        )}
+                        {modelState.ok && showModels && modelState.models?.length > 0 && (
+                          <div className="space-y-2">
+                            <input
+                              type="search"
+                              value={modelFilter}
+                              onChange={(e) => setModelFilter(e.target.value)}
+                              placeholder="Cari model… (mis. gpt-4o, llama)"
+                              aria-label="Cari model"
+                              className="w-full glass-input rounded-xl px-3 py-2 t-200"
+                            />
+                            <ul className="max-h-56 overflow-y-auto pr-1 scroll-thin space-y-1" aria-label="Daftar model provider">
+                              {modelState.models
+                                .filter((m) => !modelFilter.trim() || m.id.toLowerCase().includes(modelFilter.trim().toLowerCase()))
+                                .slice(0, 120)
+                                .map((m) => (
+                                  <li key={m.id}>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        updateAgent(agentForm.id, { model: m.id });
+                                        toast(`Model diset: ${m.id}`, "ok");
+                                      }}
+                                      aria-pressed={agentForm.model === m.id}
+                                      className={`w-full text-left px-3 py-2 rounded-xl t-200 mono flex items-center justify-between gap-2 cursor-pointer transition ${
+                                        agentForm.model === m.id ? "bg-[var(--accent)] text-[var(--accent-ink)] font-bold" : "glass-tile hover:bg-[var(--surface-2-hover)]"
+                                      }`}
+                                    >
+                                      <span className="truncate">{m.id}</span>
+                                      {agentForm.model === m.id && <Icon name="check" size={13} />}
+                                    </button>
+                                  </li>
+                                ))}
+                            </ul>
+                            <p className="t-200 text-[var(--text-muted)]">
+                              {modelState.models.length} model dari provider — klik satu untuk mengisi kolom Model.
+                            </p>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label htmlFor={`task-${agentForm.id}`} className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
+                      Tugas agen (preset)
                     </label>
-                    <input id={`model-${agentForm.id}`} type="text" value={agentForm.model} onChange={(e) => updateAgent(agentForm.id, { model: e.target.value })} className="w-full glass-input rounded-xl px-3.5 py-2.5 t-200 mono" />
+                    <GlassSelect
+                      id={`task-${agentForm.id}`}
+                      value={AGENT_TASKS.find((x) => x.persona === agentForm.persona)?.id || "custom"}
+                      onChange={applyTaskPreset}
+                      ariaLabel="Tugas agen"
+                      options={[...AGENT_TASKS.map((x) => ({ value: x.id, label: x.label })), { value: "custom", label: "Kustom (tulis sendiri)" }]}
+                    />
+                  </div>
+                  <div className="flex items-end">
+                    <button
+                      type="button"
+                      onClick={() => runTest(agentForm)}
+                      disabled={testing[agentForm.id]}
+                      className="btn btn-ghost w-full justify-center"
+                    >
+                      <Icon name={testing[agentForm.id] ? "loader" : "sparkles"} size={13} className={testing[agentForm.id] ? "animate-spin" : ""} />
+                      {testing[agentForm.id] ? "Menguji model…" : "Cek model ini berhasil?"}
+                    </button>
                   </div>
                 </div>
 
@@ -416,6 +625,11 @@ export default function PengaturanPage({ navigate }) {
                   {agentForm.latencyMs > 0 && <span className="num">{agentForm.latencyMs} ms</span>}
                   <span className="num">{Math.round(agentForm.used || 0).toLocaleString("id-ID")} token terpakai</span>
                 </div>
+                {agentForm.statusDetail && (
+                  <p className={`t-200 break-words ${agentForm.status === "siap" ? "fg-ok" : "fg-danger"}`} role="status">
+                    {agentForm.statusDetail}
+                  </p>
+                )}
               </div>
             )}
           </div>

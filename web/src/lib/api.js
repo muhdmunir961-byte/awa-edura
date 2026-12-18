@@ -104,13 +104,42 @@ export const api = {
   telegramChatId: (chatId) => req("/api/system/settings", { method: "POST", body: { telegramChatId: chatId }, auth: true }),
   fetchUrl: (url) => req(`/api/fetch?url=${encodeURIComponent(url)}`, { timeout: 15000 }),
   agents: () => req("/api/ai/agents"),
-  aiTest: (agentId, agent) => req("/api/ai/test", { method: "POST", body: { agentId, agent }, timeout: 20000 }),
+  aiTest: (agentId, agent) => req("/api/ai/test", { method: "POST", body: { agentId, agent }, timeout: 24000 }),
+  aiModels: (agentId, agent) => req("/api/ai/models", { method: "POST", body: { agentId, agent }, timeout: 18000 }),
   aiChat: (payload) => req("/api/ai/chat", { method: "POST", body: payload, timeout: 32000 }),
   aiLog: (row) => req("/api/ai/log", { method: "POST", body: row }),
   telegramConnect: (token) => req("/api/telegram/connect", { method: "POST", body: { token }, timeout: 12000 }),
   telegramStatus: () => req("/api/telegram/status", { timeout: 8000 }),
   telegramSend: (chatId, text) => req("/api/telegram/send", { method: "POST", body: { chatId, text } }),
 };
+
+/** Direct browser → provider model list (used when the backend is unreachable). */
+export async function directModels({ baseUrl, token, timeout = 15000 }) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  const root = (baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
+  try {
+    const res = await fetch(`${root}/models`, {
+      signal: controller.signal,
+      headers: { accept: "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new ApiError(data?.error?.message || `Provider menjawab HTTP ${res.status}`, { status: res.status });
+    }
+    const rows = Array.isArray(data.data) ? data.data : Array.isArray(data.models) ? data.models : [];
+    const models = rows
+      .map((m) => (typeof m === "string" ? { id: m } : { id: m.id || m.name || "", ownedBy: m.owned_by || m.ownedBy || "", contextLength: m.context_length || m.contextLength || null }))
+      .filter((m) => m.id);
+    return { models, count: models.length, detail: `${models.length} model tersedia` };
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    const timedOut = err?.name === "AbortError";
+    throw new ApiError(timedOut ? "Provider tidak menjawab (timeout)" : "Tidak dapat menghubungi provider (CORS/jaringan)", { url: `${root}/models` });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** Direct browser → provider call (OpenAI-compatible /chat/completions only). */
 export async function directChat({ baseUrl, model, token, messages, temperature = 0.3, timeout = 30000 }) {

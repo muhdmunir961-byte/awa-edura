@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { api, settle, tokenStore, directChat, chatStream } from "../lib/api";
+import { api, settle, tokenStore, directChat, directModels, chatStream } from "../lib/api";
 
 const EduraContext = createContext(null);
 const CACHE_KEY = "awa_edura_cache_v3";
@@ -534,6 +534,7 @@ export function EduraProvider({ children }) {
     }
   });
   const [serverAgents, setServerAgents] = useState({ configured: [], hasServerKey: false, catalog: [], providers: [], custom: [] });
+  const [agentModels, setAgentModels] = useState({});
   const [aiChatMessages, setAiChatMessages] = useState([
     {
       id: "m-0",
@@ -1808,6 +1809,35 @@ export function EduraProvider({ children }) {
     [aiAgentsRef, aiConfigRef]
   );
 
+  const fetchAgentModels = useCallback(
+    async (agentId) => {
+      const agent = aiAgentsRef.current.find((a) => a.id === agentId);
+      if (!agent) return { ok: false, detail: "Agen tidak ditemukan", models: [] };
+      setAgentModels((prev) => ({ ...prev, [agentId]: { ...(prev[agentId] || {}), loading: true } }));
+      const cfg = {
+        name: agent.name,
+        persona: agent.persona,
+        baseUrl: agent.baseUrl,
+        model: agent.model,
+        token: agent.token || aiConfigRef.current?.apiKey || "",
+      };
+      const res = await settle(api.aiModels(agent.id, cfg));
+      let out = null;
+      if (res.ok && res.data) {
+        out = { ok: Boolean(res.data.ok), detail: res.data.detail || "", models: res.data.models || [], count: res.data.count || (res.data.models || []).length, via: "server" };
+      } else if (cfg.token.trim()) {
+        const direct = await settle(directModels({ baseUrl: cfg.baseUrl, token: cfg.token }));
+        if (direct.ok && direct.data) out = { ok: true, detail: direct.data.detail, models: direct.data.models, count: direct.data.count, via: "browser" };
+        else out = { ok: false, detail: direct.error?.message || "Provider tidak menjawab", models: [], count: 0 };
+      } else {
+        out = { ok: false, detail: res.error?.message || "Server tidak menjawab", models: [], count: 0 };
+      }
+      setAgentModels((prev) => ({ ...prev, [agentId]: { loading: false, ...out } }));
+      return out;
+    },
+    [aiAgentsRef, aiConfigRef]
+  );
+
   const addAgent = useCallback(() => {
     const id = `agent-${Date.now()}`;
     const item = {
@@ -2094,6 +2124,8 @@ export function EduraProvider({ children }) {
     setAiConfig,
     aiAgents,
     aiPool: aiAgents,
+    agentModels,
+    fetchAgentModels,
     setAiPool: setAiAgents,
     selectedAgentId,
     setSelectedAgentId: setSelectedAgent,
