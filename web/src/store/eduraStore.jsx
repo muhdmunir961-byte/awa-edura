@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import { api } from "../lib/api";
 
 const EduraContext = createContext(null);
 const SYNC_KEY = "awa_edura_live_v2";
@@ -269,6 +270,7 @@ export function EduraProvider({ children }) {
   const addInfoPost = (post) => {
     const item = { id: `info-${Date.now()}`, title: post.title, category: post.category || "Event", date: post.date, time: post.time || "", target: post.target || "Semua Wali Murid", channel: post.channel || "Telegram", body: post.body, sent: 0 };
     setInfoPosts((prev) => [item, ...prev]);
+    api.push("info_posts", { id: item.id, title: item.title, category: item.category, date: item.date, time: item.time, target: item.target, channel: item.channel, body: item.body, created_at: new Date().toISOString() });
     addAudit(user.name, "Info Sekolah", `${item.title} (${item.category})`);
     toast(`Info "${item.title}" dipublikasikan.`);
     return item;
@@ -424,7 +426,9 @@ export function EduraProvider({ children }) {
   const addAudit = (actor, action, detail) => {
     const now = new Date();
     const t = `${String(now.getHours()).padStart(2, "0")}.${String(now.getMinutes()).padStart(2, "0")}`;
-    setAuditLog((prev) => [{ id: `aud-${Date.now()}`, time: t, actor, action, detail }, ...prev]);
+    const entry = { id: `aud-${Date.now()}`, time: t, actor, action, detail };
+    setAuditLog((prev) => [entry, ...prev]);
+    api.push("audit_log", entry);
   };
 
   const queueNotification = (student, message, timeStr) => {
@@ -438,6 +442,7 @@ export function EduraProvider({ children }) {
       status: linked ? "terkirim" : "gagal",
       error: linked ? null : "Akun Telegram belum ditautkan",
     };
+    api.push("notifications", { id: n.id, to_label: n.to, channel: n.channel, message: n.message, time: n.time, status: n.status, error: n.error || "" });
     setNotifications((prev) => {
       const next = [n, ...prev];
       broadcast("SYNC_NOTIFICATIONS", next);
@@ -446,6 +451,7 @@ export function EduraProvider({ children }) {
   };
 
   const scanQr = (qrCodeOrStudentId, timeMins) => {
+    api.scan(qrCodeOrStudentId, timeMins);
     const student = students.find((s) => s.qrCode === qrCodeOrStudentId || s.id === qrCodeOrStudentId);
     if (!student) {
       toast("Kode QR tidak dikenali atau sudah dinonaktifkan.");
@@ -608,6 +614,7 @@ export function EduraProvider({ children }) {
       broadcast("SYNC_ANNOUNCEMENTS", next);
       return next;
     });
+    api.push("announcements", { id: item.id, title: item.title, target: item.target, schedule: item.schedule, body: item.body, photo_url: item.photoUrl, sent_count: item.sentCount, total_count: item.totalCount, status: item.status });
     addAudit(user.name, "Kirim Pengumuman Sekolah", `${ann.title} (${ann.target})`);
     toast(`Pengumuman "${ann.title}" masuk antrean Telegram.`);
     return item;
@@ -628,6 +635,7 @@ export function EduraProvider({ children }) {
       broadcast("SYNC_TASKS", next);
       return next;
     });
+    api.push("tasks", { id: item.id, class_id: item.classId, subject: item.subject, title: item.title, due_date: item.dueDate, reminder_enabled: 1 });
     addAudit(user.name, "Tambah Tugas Kelas", `${tsk.classId} — ${tsk.subject}: ${tsk.title}`);
     toast(`Tugas ${tsk.subject} dibuat & pengingat Telegram dijadwalkan.`);
     return item;
