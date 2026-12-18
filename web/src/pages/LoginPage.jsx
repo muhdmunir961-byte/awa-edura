@@ -10,8 +10,7 @@ const ROLES = [
   { id: "scan", name: "Petugas Gerbang", username: "", dest: "/scan", icon: "scan" },
   { id: "wali", name: "Wali Kelas", username: "", dest: "/dashboard/wali-kelas", icon: "users" },
   { id: "admin", name: "Kepala Sekolah", username: "", dest: "/dashboard/admin", icon: "home" },
-  { id: "edura_admin", name: "EDURA Administration", username: "", dest: "/dashboard/admin", icon: "bot" },
-  { id: "owner", name: "Owner EDURA", username: "", dest: "/dashboard/admin", icon: "settings" },
+  { id: "edura", name: "EDURA", username: "", dest: "/dashboard/admin", icon: "settings" },
   { id: "wali_murid", name: "Wali Murid", username: "", dest: "/informasi", icon: "mail" },
 ];
 
@@ -82,13 +81,17 @@ export default function LoginPage({ navigate }) {
       setError("Email dan kata sandi wajib diisi.");
       return;
     }
-    if (maintenance && !["owner", "edura_admin"].includes(role)) {
+    if (maintenance && !["owner", "edura_admin", "edura"].includes(role)) {
       setError("Sistem sedang dalam pemeliharaan. Akses ditutup sementara.");
       refreshSystemStatus();
       return;
     }
     setBusy(true);
-    const res = await login({ role, email: username.trim(), password, name: r.name });
+    let res = await login({ role: role === "edura" ? "edura_admin" : role, email: username.trim(), password, name: r.name });
+    if (!res.ok && role === "edura") {
+      // the merged card also accepts the Owner account
+      res = await login({ role: "owner", email: username.trim(), password, name: r.name });
+    }
     setBusy(false);
     if (res.ok) {
       toast(`Masuk sebagai ${r.name}`, "ok");
@@ -99,7 +102,7 @@ export default function LoginPage({ navigate }) {
     setError(res.error || "Belum bisa masuk. Periksa email dan kata sandi.");
   };
 
-  const roleBlocked = maintenance && !["owner", "edura_admin"].includes(role);
+  const roleBlocked = maintenance && !["owner", "edura_admin", "edura"].includes(role);
 
   return (
     <div className="min-h-dvh ambient-canvas text-[var(--text-main)] flex items-center justify-center p-4" style={{ paddingTop: "calc(16px + env(safe-area-inset-top))" }}>
@@ -168,15 +171,17 @@ export default function LoginPage({ navigate }) {
                 type="button"
                 onClick={() => selectRole(r)}
                 aria-pressed={role === r.id}
-                disabled={maintenance && !["owner", "edura_admin"].includes(r.id)}
-                title={maintenance && !["owner", "edura_admin"].includes(r.id) ? "Ditutup selama pemeliharaan" : undefined}
+                disabled={maintenance && !["owner", "edura_admin", "edura"].includes(r.id)}
+                title={maintenance && !["owner", "edura_admin", "edura"].includes(r.id) ? "Ditutup selama pemeliharaan" : undefined}
                 className={`py-2.5 px-2 rounded-2xl t-200 font-bold cursor-pointer transition flex flex-col items-center gap-1 min-h-[56px] disabled:cursor-not-allowed ${
                   role === r.id ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "glass-tile text-[var(--text-muted)]"
-                } ${maintenance && !["owner", "edura_admin"].includes(r.id) ? "opacity-50" : ""}`}
+                } ${maintenance && !["owner", "edura_admin", "edura"].includes(r.id) ? "opacity-50" : ""}`}
               >
                 <Icon name={r.icon} size={15} />
                 <span className="leading-tight text-center">{roleLabel(r.id, lang)}</span>
-                {configured && !configured[r.id] && <span className="w-1.5 h-1.5 rounded-full bg-[var(--warn)]" title="Belum dikonfigurasi di server" aria-label="Belum dikonfigurasi di server" />}
+                {configured && !(configured[r.id] || (r.id === "edura" && (configured.edura_admin || configured.owner))) && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--warn)]" title="Belum dikonfigurasi di server" aria-label="Belum dikonfigurasi di server" />
+                )}
               </button>
             ))}
           </div>
@@ -248,7 +253,7 @@ export default function LoginPage({ navigate }) {
               t("loginBtn")
             )}
           </button>
-          {configured && !configured[role] && !maintenance && (
+          {configured && !(configured[role] || (role === "edura" && (configured.edura_admin || configured.owner))) && !maintenance && (
             <p className="t-200 text-[var(--text-muted)]">
               Server belum punya akun untuk peran ini — masuk memakai data lokal sekolah.
             </p>
@@ -272,7 +277,8 @@ function roleLabel(id, lang) {
     wali: lang === "en" ? "Homeroom" : "Wali Kelas",
     admin: lang === "en" ? "Principal" : "Kepsek",
     edura_admin: "EDURA",
-    owner: lang === "en" ? "Owner" : "Pemilik",
+    owner: "EDURA",
+    edura: "EDURA",
     wali_murid: lang === "en" ? "Parent" : "Wali Murid",
   };
   return map[id];

@@ -74,8 +74,8 @@ const TABS = [
 ];
 
 const ROLE_LABELS = {
-  owner: "Owner EDURA",
-  edura_admin: "EDURA Admin",
+  edura_admin: "EDURA (admin platform)",
+  owner: "EDURA (owner)",
   admin: "Kepsek / Admin Sekolah",
   wali: "Wali Kelas",
   scan: "Petugas Gerbang",
