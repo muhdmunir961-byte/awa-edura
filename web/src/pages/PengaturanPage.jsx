@@ -102,6 +102,8 @@ export default function PengaturanPage({ navigate }) {
     agentModels,
     fetchAgentModels,
     serverAgents,
+    serverAiConfig,
+    saveAiConfig,
     aiAccess,
     auditLog,
     triggerSystemAlert,
@@ -141,6 +143,7 @@ export default function PengaturanPage({ navigate }) {
   const [tab, setTab] = useState("sekolah");
 
   const isOwner = ["owner", "edura_admin"].includes(user.role);
+  const [savingAi, setSavingAi] = useState(false);
 
   /* ---- accounts tab ---- */
   const [accounts, setAccounts] = useState([]);
@@ -772,9 +775,31 @@ export default function PengaturanPage({ navigate }) {
           ))}
         </div>
 
-        <p className="badge badge-muted">
-          <Icon name="info" size={12} /> Kunci AI disimpan di browser ini sahaja (Pengaturan → Agen AI). Server tidak menyimpan kunci provider.
-        </p>
+        <div className="glass-tile p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="t-300 font-extrabold">Konfigurasi AI dikongsi (server)</span>
+            <span className={`badge ${serverAiConfig?.hasKey ? "badge-ok" : "badge-muted"}`}>
+              {serverAiConfig?.hasKey ? `kunci aktif: ${(serverAiConfig.agentIdsWithKey || []).join(", ") || "fallback"}` : "belum ada kunci di server"}
+            </span>
+          </div>
+          <p className="t-200 text-[var(--text-muted)]">
+            Kunci provider tidak disimpan dalam env. Owner / EDURA admin simpan di sini sekali — semua pengguna dan perangkat memakai kunci yang sama, dan kunci tidak dihantar balik ke browser (hanya status ada/tidak).
+          </p>
+          <button
+            type="button"
+            disabled={!isOwner || savingAi}
+            onClick={async () => {
+              setSavingAi(true);
+              await saveAiConfig(aiAgents, { defaultAgentId: selectedAgentId });
+              setSavingAi(false);
+            }}
+            className="btn btn-primary btn-sm"
+          >
+            <Icon name={savingAi ? "loader" : "download"} size={13} className={savingAi ? "animate-spin" : ""} />
+            {savingAi ? "Menyimpan…" : "Simpan konfigurasi AI ke server"}
+          </button>
+          {!isOwner && <p className="t-200 text-[var(--text-muted)]">Hanya owner / EDURA admin boleh menyimpan kunci ke server.</p>}
+        </div>
 
         {agentForm && (
           <div className="glass-tile p-4 space-y-3">

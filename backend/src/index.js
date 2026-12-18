@@ -518,15 +518,57 @@ function serverAgents() {
   return { catalog, providers: PROVIDER_PRESETS, configured: [], hasServerKey: false, custom: [] };
 }
 
-function resolveAgent(req, agentId) {
-  const { catalog, custom, configured } = serverAgents();
+/** AI config saved from the web (Pengaturan → Agen AI) by owner / EDURA admin.
+ *  Stored in meta as JSON: { agents: [...], defaultAgentId, fallback: {baseUrl, apiKey} }.
+ *  Tokens stay server-side and are never send back to the browser. */
+async function aiConfigGet() {
+  const raw = await metaGet("ai_config");
+  if (!raw) return { agents: [], defaultAgentId: "", fallback: { baseUrl: "", apiKey: "" } };
+  try {
+    const parsed = JSON.parse(raw);
+    return {
+      agents: Array.isArray(parsed.agents) ? parsed.agents : [],
+      defaultAgentId: parsed.defaultAgentId || "",
+      fallback: parsed.fallback || { baseUrl: "", apiKey: "" },
+    };
+  } catch {
+    return { agents: [], defaultAgentId: "", fallback: { baseUrl: "", apiKey: "" } };
+  }
+}
+
+/** Public view of the AI config: agents without tokens, token presence boolean. */
+async function aiConfigPublic() {
+  const cfg = await aiConfigGet();
+  return {
+    agents: cfg.agents.map((a) => ({ ...a, token: "", hasToken: Boolean(a.token) })),
+    defaultAgentId: cfg.defaultAgentId || "",
+    hasKey: cfg.agents.some((a) => a.token) || Boolean(cfg.fallback.apiKey),
+    agentIdsWithKey: cfg.agents.filter((a) => a.token).map((a) => a.id),
+  };
+}
+
+async function aiConfigSave(patch) {
+  const cur = await aiConfigGet();
+  const next = { ...cur, ...(patch || {}) };
+  await metaSet("ai_config", JSON.stringify(next));
+  return next;
+}
+
+/** Resolves the agent config for a request. Priority for the token:
+ *  token sent by the browser (if any) → token saved on the server by the owner
+ *  (meta.ai_config) → fallback key saved in the web. baseUrl/model come from
+ *  the request, then the saved agent, then the catalog default. */
+async function resolveAgent(req, agentId) {
+  const { catalog } = serverAgents();
   const preset = PROVIDER_PRESETS[0];
   const body = req.body?.agent || {};
   const base = catalog.find((a) => a.id === agentId) || catalog[0];
-  const merged = { ...base, ...body };
+  const cfg = await aiConfigGet();
+  const saved = cfg.agents.find((a) => a.id === (agentId || cfg.defaultAgentId)) || cfg.agents.find((a) => a.id === agentId) || null;
+  const merged = { ...base, ...(saved || {}), ...body };
   const baseUrl = (merged.baseUrl || preset.baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
   const model = merged.model || preset.model || "gpt-4o-mini";
-  const token = merged.token || "";
+  const token = body.token || saved?.token || cfg.fallback?.apiKey || "";
   return {
     id: base.id,
     name: merged.name || base.name,
@@ -536,7 +578,7 @@ function resolveAgent(req, agentId) {
     supportsVision: merged.supportsVision ?? base.supportsVision ?? false,
     temperature: Number.isFinite(merged.temperature) ? merged.temperature : base.temperature ?? 0.3,
     token,
-    serverConfigured: configured.length > 0,
+    serverConfigured: Boolean(token),
   };
 }
 
@@ -1364,8 +1406,56 @@ app.get("/api/ai/agents", (_req, res) => {
   });
 });
 
-app.post("/api/ai/models", async (req, res) => {
-  const agent = resolveAgent(req, req.body?.agentId);
+/** AI config saved from the web (owner / EDURA admin only). */
+app.get("/api/ai/config", async (req, res) => {
+  const who = caller(req);
+  if (!who) return res.status(401).json({ error: "Sesi tidak valid" });
+  res.json({ ok: true, ...(await aiConfigPublic()) });
+});
+
+app.post("/api/ai/config", requireRole(ACCOUNT_ADMIN), async (req, res) => {
+  const { agents, defaultAgentId, fallback } = req.body || {};
+  const patch = {};
+  if (Array.isArray(agents)) {
+    patch.agents = agents.map((a) => ({
+      id: String(a.id || "").slice(0, 60),
+      name: String(a.name || "").slice(0, 80),
+      tag: String(a.tag || "").slice(0, 60),
+      persona: String(a.persona || "").slice(0, 4000),
+      provider: "OpenAI-compatible",
+      baseUrl: String(a.baseUrl || "").slice(0, 300),
+      model: String(a.model || "").slice(0, 120),
+      token: a.token === undefined ? undefined : String(a.token || "").slice(0, 500),
+      enabled: Boolean(a.enabled),
+      priority: Number(a.priority) || 1,
+      temperature: Number.isFinite(Number(a.temperature)) ? Number(a.temperature) : 0.3,
+      supportsVision: Boolean(a.supportsVision),
+      quota: Number(a.quota) || 0,
+    }));
+    // keep existing server token when the browser sends none (token field blank)
+    const cur = await aiConfigGet();
+    patch.agents = patch.agents.map((a) => {
+      if (a.token === undefined || a.token === "") {
+        const prev = cur.agents.find((x) => x.id === a.id);
+        return { ...a, token: prev?.token || "" };
+      }
+      return a;
+    });
+  }
+  if (defaultAgentId !== undefined) patch.defaultAgentId = String(defaultAgentId || "").slice(0, 60);
+  if (fallback && typeof fallback === "object") {
+    const cur = await aiConfigGet();
+    patch.fallback = {
+      baseUrl: String(fallback.baseUrl || "").slice(0, 300),
+      apiKey: fallback.apiKey ? String(fallback.apiKey).slice(0, 500) : cur.fallback?.apiKey || "",
+    };
+  }
+  await aiConfigSave(patch);
+  res.json({ ok: true, ...(await aiConfigPublic()) });
+});
+
+app.post("/api/ai/models", requireRole(WRITE_ROLES.concat(["wali_murid"])), async (req, res) => {
+  const agent = await resolveAgent(req, req.body?.agentId);
   const started = Date.now();
   const list = await listProviderModels(agent);
   res.json({
@@ -1379,8 +1469,8 @@ app.post("/api/ai/models", async (req, res) => {
   });
 });
 
-app.post("/api/ai/test", async (req, res) => {
-  const agent = resolveAgent(req, req.body?.agentId);
+app.post("/api/ai/test", requireRole(WRITE_ROLES.concat(["wali_murid"])), async (req, res) => {
+  const agent = await resolveAgent(req, req.body?.agentId);
   const started = Date.now();
   const list = await listProviderModels(agent, 12000);
   const listed = list.ok ? list.models.some((m) => m.id === agent.model) : null;
@@ -1463,9 +1553,9 @@ async function callProviderStream(agent, messages, { maxTokens = 900, timeoutMs 
   }
 }
 
-app.post("/api/ai/chat/stream", async (req, res) => {
+app.post("/api/ai/chat/stream", requireRole(WRITE_ROLES.concat(["wali_murid"])), async (req, res) => {
   const started = Date.now();
-  const agent = resolveAgent(req, req.body?.agentId);
+  const agent = await resolveAgent(req, req.body?.agentId);
   const messages = Array.isArray(req.body?.messages) ? [...req.body.messages] : [];
   res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
   res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -1518,10 +1608,10 @@ app.post("/api/ai/chat/stream", async (req, res) => {
   }
 });
 
-app.post("/api/ai/chat", async (req, res) => {
+app.post("/api/ai/chat", requireRole(WRITE_ROLES.concat(["wali_murid"])), async (req, res) => {
   const started = Date.now();
   try {
-    const agent = resolveAgent(req, req.body?.agentId);
+    const agent = await resolveAgent(req, req.body?.agentId);
     const messages = Array.isArray(req.body?.messages) ? req.body.messages : [];
     if (!messages.length) return res.status(400).json({ error: "messages wajib diisi" });
 

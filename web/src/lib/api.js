@@ -123,6 +123,8 @@ export const api = {
   telegramChatId: (chatId) => req("/api/system/settings", { method: "POST", body: { telegramChatId: chatId }, auth: true }),
   fetchUrl: (url) => req(`/api/fetch?url=${encodeURIComponent(url)}`, { timeout: 15000 }),
   agents: () => req("/api/ai/agents"),
+  aiConfig: () => req("/api/ai/config", { auth: true }),
+  saveAiConfig: (body) => req("/api/ai/config", { method: "POST", body, auth: true, timeout: 15000 }),
   aiTest: (agentId, agent) => req("/api/ai/test", { method: "POST", body: { agentId, agent }, timeout: 24000 }),
   aiModels: (agentId, agent) => req("/api/ai/models", { method: "POST", body: { agentId, agent }, timeout: 18000 }),
   aiChat: (payload) => req("/api/ai/chat", { method: "POST", body: payload, timeout: 32000 }),

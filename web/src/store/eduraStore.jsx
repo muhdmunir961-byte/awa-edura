@@ -525,6 +525,7 @@ export function EduraProvider({ children }) {
     }
   });
   const [serverAgents, setServerAgents] = useState({ configured: [], hasServerKey: false, catalog: [], providers: [], custom: [] });
+  const [serverAiConfig, setServerAiConfig] = useState({ agents: [], defaultAgentId: "", hasKey: false, agentIdsWithKey: [] });
   const [agentModels, setAgentModels] = useState({});
   const [aiChatMessages, setAiChatMessages] = useState([
     {
@@ -567,6 +568,7 @@ export function EduraProvider({ children }) {
   const { ref: schoolRef, get: getSchool } = useRefValue(school);
   const { ref: notificationsRef, get: getNotifications } = useRefValue(notifications);
   const { ref: serverAgentsRef } = useRefValue(serverAgents);
+  const { ref: serverAiConfigRef, get: getServerAiConfig } = useRefValue(serverAiConfig);
 
   /* ------------------------------------------------------------ theme, lang */
 
@@ -778,6 +780,8 @@ export function EduraProvider({ children }) {
         settle(api.agents()),
         settle(api.telegramStatus()),
       ]);
+      const cfgRes = bundleRes.ok ? await settle(api.aiConfig()) : { ok: false };
+      if (cfgRes.ok && cfgRes.data) setServerAiConfig(cfgRes.data);
 
       if (bundleRes.ok && bundleRes.data?.rows) {
         applyBundle(bundleRes.data.rows);
@@ -2167,7 +2171,12 @@ export function EduraProvider({ children }) {
   const agentHasTransport = useCallback(
     (agent) => {
       if (!agent) return false;
-      return Boolean(agent.token?.trim() || aiConfigRef.current?.apiKey?.trim());
+      return Boolean(
+        agent.token?.trim() ||
+          aiConfigRef.current?.apiKey?.trim() ||
+          (serverAiConfigRef.current?.agentIdsWithKey || []).includes(agent.id) ||
+          serverAiConfigRef.current?.hasKey
+      );
     },
     [aiConfigRef, serverAgentsRef]
   );
@@ -2332,6 +2341,40 @@ export function EduraProvider({ children }) {
     [selectedAgentRef, toast]
   );
 
+  /** Owner / EDURA admin: save agents + keys to the server so every user and
+   *  device uses the same AI without re-typing the key. */
+  const saveAiConfig = useCallback(
+    async (agents, extra = {}) => {
+      const payload = {
+        agents: (agents || aiAgentsRef.current).map((a) => ({
+          id: a.id,
+          name: a.name,
+          tag: a.tag,
+          persona: a.persona,
+          baseUrl: a.baseUrl,
+          model: a.model,
+          token: a.token || "",
+          enabled: Boolean(a.enabled),
+          priority: a.priority,
+          temperature: a.temperature,
+          supportsVision: Boolean(a.supportsVision),
+          quota: a.quota,
+        })),
+        defaultAgentId: extra.defaultAgentId || getSelectedAgentId(),
+        ...(extra.fallback ? { fallback: extra.fallback } : {}),
+      };
+      const res = await settle(api.saveAiConfig(payload));
+      if (res.ok && res.data?.ok) {
+        setServerAiConfig(res.data);
+        toast("Konfigurasi AI disimpan di server — semua pengguna memakai kunci yang sama.", "ok");
+        return true;
+      }
+      toast(res.error?.message || "Gagal menyimpan konfigurasi AI", "danger");
+      return false;
+    },
+    [aiAgentsRef, getSelectedAgentId, toast]
+  );
+
   const setSelectedAgent = useCallback((id) => {
     setSelectedAgentId(id);
   }, []);
@@ -2384,7 +2427,10 @@ export function EduraProvider({ children }) {
       ];
 
       const started = performance.now();
-      const canTransport = Boolean(chosen && (chosen.token?.trim() || aiConfigRef.current?.apiKey?.trim()));
+      const serverKeyed = Boolean(
+        (serverAiConfigRef.current?.agentIdsWithKey || []).includes(chosen?.id) || serverAiConfigRef.current?.hasKey
+      );
+      const canTransport = Boolean(chosen && (chosen.token?.trim() || aiConfigRef.current?.apiKey?.trim() || serverKeyed));
       let text = "";
       let error = null;
       let usage = null;
@@ -2604,6 +2650,8 @@ export function EduraProvider({ children }) {
     setSelectedAgentId: setSelectedAgent,
     activeAgent: chosenAgent(aiAgents, selectedAgentId, sortedAgents),
     serverAgents,
+    serverAiConfig,
+    saveAiConfig,
     addAgent,
     updateAgent,
     removeAgent,
