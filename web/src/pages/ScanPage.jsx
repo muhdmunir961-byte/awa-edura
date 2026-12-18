@@ -143,7 +143,7 @@ export default function ScanPage({ navigate }) {
                   type="text"
                   value={qrInput}
                   onChange={(e) => setQrInput(e.target.value)}
-                  placeholder="EDURA-9F2K-71A"
+                  placeholder="EDURA-XXXX-XXX"
                   aria-label="Kode QR"
                   className="flex-1 glass-input rounded-full px-4 py-2.5 t-300 mono min-w-0"
                 />

@@ -136,7 +136,7 @@ export default function KelasPage({ navigate }) {
           {hydrating ? (
             <SkeletonList rows={5} avatar={false} />
           ) : (
-            <div className="space-y-2 stagger max-h-[520px] overflow-y-auto pr-1 scroll-thin" tabIndex={0} aria-label="Daftar kelas">
+            <div className="space-y-2 stagger max-h-[520px] overflow-y-auto pr-1 scroll-thin" tabIndex={0} role="region" aria-label="Daftar kelas">
               {classes.map((c) => {
                 const count = activeCount(c.id);
                 const active = openClass === c.id;

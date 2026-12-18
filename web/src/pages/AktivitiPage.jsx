@@ -268,7 +268,7 @@ export default function AktivitiPage({ navigate }) {
           ) : activities.length === 0 ? (
             <p className="glass-tile p-6 text-center t-300 text-[var(--text-muted)]">Belum ada aktiviti.</p>
           ) : (
-            <div className="space-y-2 max-h-[560px] overflow-y-auto pr-1 scroll-thin" tabIndex={0} aria-label="Senarai aktiviti">
+            <div className="space-y-2 max-h-[560px] overflow-y-auto pr-1 scroll-thin" tabIndex={0} role="region" aria-label="Senarai aktiviti">
               {activities.map((a) => {
                 const count = activitySignups.filter((x) => x.activityId === a.id).length;
                 const isActive = active?.id === a.id;
@@ -557,7 +557,7 @@ export default function AktivitiPage({ navigate }) {
               {signups.length === 0 ? (
                 <p className="glass-tile p-5 text-center t-300 text-[var(--text-muted)]">Belum ada peserta tercatat.</p>
               ) : (
-                <ul className="space-y-2 max-h-[320px] overflow-y-auto pr-1 scroll-thin" tabIndex={0} aria-label="Senarai hadir aktiviti">
+                <ul className="space-y-2 max-h-[320px] overflow-y-auto pr-1 scroll-thin" tabIndex={0} role="region" aria-label="Senarai hadir aktiviti">
                   {signups.map((su) => {
                     const stu = students.find((s) => s.id === su.studentId);
                     if (!stu) return null;

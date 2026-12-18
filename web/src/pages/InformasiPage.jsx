@@ -17,7 +17,7 @@ export default function InformasiPage({ navigate }) {
         <div className="text-center sm:text-left space-y-1.5 min-w-0">
           <h2 className="t-600 font-extrabold tracking-tight">{school.name}</h2>
           <p className="t-300 text-[var(--text-muted)]">
-            Tahun ajaran {school.academicYear} · {classes.length} kelas · {active} siswa aktif
+            {school.academicYear ? `Tahun ajaran ${school.academicYear} · ` : ""}{classes.length} kelas · {active} siswa aktif
           </p>
           <div className="flex flex-wrap gap-1.5 justify-center sm:justify-start">
             <span className="badge badge-accent">Masuk {school.entryCutoff}</span>
@@ -50,7 +50,7 @@ export default function InformasiPage({ navigate }) {
           <h2 className="t-400 font-extrabold">Kontak &amp; kanal</h2>
           <div className="glass-tile p-3 t-300">
             <span className="text-[var(--text-muted)] block t-200">Telegram bot</span>
-            <strong>{school.botUsername}</strong>
+            <strong>{telegram.botUsername || school.botUsername || "Belum tersambung"}</strong>
           </div>
           <div className="glass-tile p-3 t-300">
             <span className="text-[var(--text-muted)] block t-200">Kanal WhatsApp</span>
@@ -58,18 +58,21 @@ export default function InformasiPage({ navigate }) {
           </div>
           <div className="glass-tile p-3 t-300">
             <span className="text-[var(--text-muted)] block t-200">Alamat</span>
-            <strong>Cengkareng Barat, Jakarta Barat</strong>
+            <strong>{school.address || "Belum diisi"}</strong>
           </div>
         </section>
 
         <section className="glass-card p-5 space-y-2.5">
           <h2 className="t-400 font-extrabold">Hari libur</h2>
-          {school.holidays.map((h) => (
-            <div key={h} className="glass-tile p-3 t-300">
-              {h}
-            </div>
-          ))}
-          <div className="glass-tile p-3 t-300">29 Des 2026 – 4 Jan 2027 (Libur semester)</div>
+          {school.holidays?.length ? (
+            school.holidays.map((h) => (
+              <div key={h} className="glass-tile p-3 t-300">
+                {h}
+              </div>
+            ))
+          ) : (
+            <p className="glass-tile p-3 t-300 text-[var(--text-muted)]">Belum ada data hari libur.</p>
+          )}
         </section>
       </div>
 

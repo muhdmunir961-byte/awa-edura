@@ -46,7 +46,7 @@ export default function IntegrasiPage({ navigate }) {
   const [tvLabel, setTvLabel] = useState("TV Ruang Guru");
   const [tvUser, setTvUser] = useState("tv.guru09");
   const [waChannel, setWaChannel] = useState(baileys.channels[0]);
-  const [waMsg, setWaMsg] = useState("Info resmi SDN CB 09 Pagi: seluruh wali murid mohon memantau notifikasi absensi pagi sebelum 06.30.");
+  const [waMsg, setWaMsg] = useState("Info resmi sekolah: seluruh wali murid mohon memantau notifikasi absensi pagi sebelum 06.30.");
   const [tgToken, setTgToken] = useState("");
   const [tgBusy, setTgBusy] = useState(false);
   const [tgError, setTgError] = useState("");
@@ -200,7 +200,7 @@ export default function IntegrasiPage({ navigate }) {
               Bot terus cipta murid, QR acak, dan <strong>akaun wali murid</strong> (email + sandi) yang dihantar balik ke grup.
             </p>
             <ol className="t-200 text-[var(--text-muted)] list-decimal pl-4 space-y-1">
-              <li>Buka Telegram, buat grup baru (contoh “Pendiri &amp; Petinggi SDN CB 09”).</li>
+              <li>Buka Telegram, buat grup baru (contoh “Pendiri &amp; Petinggi Sekolah”).</li>
               <li>Tambah bot {telegram.botUsername || "sekolah"} ke grup.</li>
               <li>
                 Dari dalam grup, hantar <code className="mono">/owner {telegram.ownerCode || "KODE"}</code> untuk mendaftarkan grup sebagai grup data.

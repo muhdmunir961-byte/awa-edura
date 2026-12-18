@@ -1050,7 +1050,7 @@ export default function PengaturanPage({ navigate }) {
           <p className="glass-tile p-5 text-center t-300 text-[var(--text-muted)]">Tidak ada catatan audit.</p>
         ) : (
           <>
-            <ul className="space-y-2 max-h-[440px] overflow-y-auto pr-1 scroll-thin" tabIndex={0} aria-label="Daftar audit log">
+            <ul className="space-y-2 max-h-[440px] overflow-y-auto pr-1 scroll-thin" tabIndex={0} role="region" aria-label="Daftar audit log">
               {(expandedAudit ? filteredAudit : filteredAudit.slice(0, 8)).map((item) => (
                 <li key={item.id} className="glass-tile p-3.5 space-y-1">
                   <div className="flex items-center justify-between gap-2">

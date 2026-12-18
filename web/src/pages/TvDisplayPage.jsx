@@ -166,7 +166,7 @@ export default function TvDisplayPage({ navigate }) {
                 type="text"
                 value={tokenInput}
                 onChange={(e) => setTokenInput(e.target.value)}
-                placeholder="TV-CB09-8812"
+                placeholder="TV-XXXX-0000"
                 data-autofocus
                 className="w-full glass-input rounded-2xl px-4 py-3 t-400 mono text-center"
               />

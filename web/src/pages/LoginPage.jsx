@@ -7,19 +7,19 @@ import SystemBroadcastModal from "../components/SystemBroadcastModal";
 import { Skeleton } from "../components/Skeleton";
 
 const ROLES = [
-  { id: "scan", name: "Petugas Gerbang", username: "petugas.gerbang", dest: "/scan", icon: "scan" },
-  { id: "wali", name: "Ibu Ratna Sari", username: "wali.kelas6a", dest: "/dashboard/wali-kelas", icon: "users" },
-  { id: "admin", name: "Kepala Sekolah SDN CB 09", username: "kepsek.sdncb09", dest: "/dashboard/admin", icon: "home" },
-  { id: "edura_admin", name: "EDURA Administration", username: "admin.edura", dest: "/dashboard/admin", icon: "bot" },
-  { id: "owner", name: "Owner EDURA", username: "owner.edura", dest: "/dashboard/admin", icon: "settings" },
-  { id: "wali_murid", name: "Bapak Ahmad Fauzi", username: "wali.aisyah", dest: "/informasi", icon: "mail" },
+  { id: "scan", name: "Petugas Gerbang", username: "", dest: "/scan", icon: "scan" },
+  { id: "wali", name: "Wali Kelas", username: "", dest: "/dashboard/wali-kelas", icon: "users" },
+  { id: "admin", name: "Kepala Sekolah", username: "", dest: "/dashboard/admin", icon: "home" },
+  { id: "edura_admin", name: "EDURA Administration", username: "", dest: "/dashboard/admin", icon: "bot" },
+  { id: "owner", name: "Owner EDURA", username: "", dest: "/dashboard/admin", icon: "settings" },
+  { id: "wali_murid", name: "Wali Murid", username: "", dest: "/informasi", icon: "mail" },
 ];
 
 export default function LoginPage({ navigate }) {
   const { school, login, theme, setTheme, lang, setLang, toast, maintenance, systemNotice, systemAlert, refreshSystemStatus } = useEdura();
   const t = useT(lang);
   const [role, setRole] = useState("admin");
-  const [username, setUsername] = useState("kepsek.sdncb09");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

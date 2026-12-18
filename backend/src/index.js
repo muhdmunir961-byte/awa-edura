@@ -820,7 +820,8 @@ app.get("/api/system/status", async (_req, res) => {
     const maintenance = (await metaGet("maintenance")) === "1";
     const cutoff = await metaGet("entry_cutoff");
     const notice = await readSystemNotice();
-    res.json({ maintenance, notice, api: "online", database: "turso", entryCutoff: cutoff || "06.30" });
+    const schoolName = (await metaGet("school_name")) || "";
+    res.json({ maintenance, notice, api: "online", database: "turso", entryCutoff: cutoff || "06.30", schoolName });
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }
@@ -872,8 +873,9 @@ app.post("/api/system/settings", async (req, res) => {
   if (!token || !["owner", "edura_admin", "admin"].includes(token.role)) {
     return res.status(403).json({ error: "Butuh peran admin" });
   }
-  const { entryCutoff, telegramChatId } = req.body || {};
+  const { entryCutoff, telegramChatId, schoolName } = req.body || {};
   if (entryCutoff) await metaSet("entry_cutoff", String(entryCutoff).slice(0, 5));
+  if (schoolName !== undefined) await metaSet("school_name", String(schoolName).trim().slice(0, 80));
   if (telegramChatId !== undefined) {
     const clean = String(telegramChatId).trim();
     if (clean && !/^-?\d{5,20}$|^@[A-Za-z0-9_]{4,}$/.test(clean)) {
@@ -884,6 +886,7 @@ app.post("/api/system/settings", async (req, res) => {
   res.json({
     ok: true,
     entryCutoff: (await metaGet("entry_cutoff")) || "06.30",
+    schoolName: (await metaGet("school_name")) || "",
     telegramChatId: (await metaGet("telegram_chat_id")) || "",
   });
 });

@@ -213,7 +213,7 @@ export default function ScanSheet({ open, onClose, navigate }) {
                 type="text"
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
-                placeholder="EDURA-9F2K-71A"
+                placeholder="EDURA-XXXX-XXX"
                 aria-label="Kode QR"
                 autoCapitalize="characters"
                 autoComplete="off"

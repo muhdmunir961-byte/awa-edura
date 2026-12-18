@@ -59,7 +59,6 @@ function RouterView() {
       element = <LoginPage navigate={navigate} />;
       break;
     case "/scan":
-    case "/demo":
       element = <ScanPage navigate={navigate} />;
       break;
     case "/dashboard":

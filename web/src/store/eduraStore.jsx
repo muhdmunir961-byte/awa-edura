@@ -135,165 +135,42 @@ export const SYSTEM_TEMPLATES = [
   },
 ];
 
+/* No demo data: the app starts empty and fills from the server bundle (or the
+   last cache). School identity is whatever the school saved in Pengaturan. */
 const INITIAL_SCHOOL = {
-  name: "SDN Cengkareng Barat 09 Pagi",
-  shortName: "SDN CB 09 Pagi",
+  name: "Sekolah",
+  shortName: "Sekolah",
   entryCutoff: "06.30",
-  academicYear: "2025/2026",
-  botUsername: "@EduraCB09Bot",
-  holidays: ["2025-05-01 (Hari Buruh)", "2025-05-29 (Kenaikan Isa Almasih)"],
+  academicYear: "",
+  botUsername: "",
+  holidays: [],
 };
 
-const INITIAL_CLASSES = [
-  { id: "1A", name: "Kelas 1A", grade: 1, wali: "Ibu Nia Kurnia, S.Pd", pulangMode: false, pulangTime: null, rating: 4.9 },
-  { id: "1B", name: "Kelas 1B", grade: 1, wali: "Ibu Maya Putri, S.Pd", pulangMode: false, pulangTime: null, rating: 4.8 },
-  { id: "2A", name: "Kelas 2A", grade: 2, wali: "Bapak Teguh Santoso, S.Pd", pulangMode: false, pulangTime: null, rating: 4.7 },
-  { id: "2B", name: "Kelas 2B", grade: 2, wali: "Ibu Rini Anggraini, S.Pd", pulangMode: false, pulangTime: null, rating: 4.8 },
-  { id: "3A", name: "Kelas 3A", grade: 3, wali: "Ibu Lina Marlina, S.Pd", pulangMode: false, pulangTime: null, rating: 4.9 },
-  { id: "3B", name: "Kelas 3B", grade: 3, wali: "Bapak Agus Salim, S.Pd", pulangMode: false, pulangTime: null, rating: 4.7 },
-  { id: "4A", name: "Kelas 4A", grade: 4, wali: "Ibu Sinta Dewi, S.Pd", pulangMode: false, pulangTime: null, rating: 4.8 },
-  { id: "4B", name: "Kelas 4B", grade: 4, wali: "Bapak Dedi Pratama, S.Pd", pulangMode: false, pulangTime: null, rating: 4.6 },
-  { id: "5A", name: "Kelas 5A", grade: 5, wali: "Ibu Dewi Lestari, S.Pd", pulangMode: false, pulangTime: null, rating: 4.9 },
-  { id: "5B", name: "Kelas 5B", grade: 5, wali: "Bapak Arif Budiman, S.Pd", pulangMode: false, pulangTime: null, rating: 4.8 },
-  { id: "6A", name: "Kelas 6A", grade: 6, wali: "Ibu Ratna Sari, S.Pd", pulangMode: false, pulangTime: null, rating: 4.95 },
-  { id: "6B", name: "Kelas 6B", grade: 6, wali: "Bapak Hendra Wijaya, S.Pd", pulangMode: false, pulangTime: null, rating: 4.85 },
-];
+const INITIAL_CLASSES = [];
+const INITIAL_STUDENTS = [];
+const INITIAL_ANNOUNCEMENTS = [];
+const INITIAL_TASKS = [];
+const INITIAL_NOTIFICATIONS = [];
+const INITIAL_AUDIT = [];
+const INITIAL_TV_ACCOUNTS = [];
+const INITIAL_TEACHERS = [];
+const INITIAL_INFO = [];
+const INITIAL_LEAVE = [];
+const INITIAL_ACTIVITIES = [];
+const INITIAL_ACTIVITY_SLOTS = [];
+const INITIAL_SIGNUPS = [];
+const INITIAL_MERITS = [];
+const INITIAL_ASSESSMENTS = [];
 
-const INITIAL_STUDENTS = [
-  { id: "stu-1", name: "Aisyah Rahma Putri", classId: "6A", dob: "2013-04-12", status: "aktif", inputBy: "Ibu Ratna Sari", qrCode: "EDURA-9F2K-71A", qrActive: true, qrIssuedAt: "2025-01-10", scoreAvg: 94.5, guardian: { name: "Bapak Ahmad Fauzi", relation: "Ayah", phone: "0812-8810-4412", telegramLinked: true, tgHandle: "@ahmadfauzi" } },
-  { id: "stu-2", name: "Bima Pratama Putra", classId: "6A", dob: "2013-08-19", status: "aktif", inputBy: "Ibu Ratna Sari", qrCode: "EDURA-4X8P-23C", qrActive: true, qrIssuedAt: "2025-01-10", scoreAvg: 91.2, guardian: { name: "Ibu Sari Wulandari", relation: "Ibu", phone: "0813-9021-1180", telegramLinked: true, tgHandle: "@sariwulan" } },
-  { id: "stu-3", name: "Citra Nabila Azhari", classId: "6A", dob: "2013-11-03", status: "aktif", inputBy: "Ibu Ratna Sari", qrCode: "EDURA-7M1D-56B", qrActive: true, qrIssuedAt: "2025-01-10", scoreAvg: 92.8, guardian: { name: "Ibu Nurhayati", relation: "Ibu", phone: "0857-7741-9902", telegramLinked: true, tgHandle: "@nurhayati_cb" } },
-  { id: "stu-4", name: "Dimas Fauzan Hakim", classId: "6A", dob: "2013-02-25", status: "aktif", inputBy: "Ibu Ratna Sari", qrCode: "EDURA-2L6T-08E", qrActive: true, qrIssuedAt: "2025-01-10", scoreAvg: 88.4, guardian: { name: "Bapak Rudi Hakim", relation: "Ayah", phone: "0811-2234-8710", telegramLinked: true, tgHandle: "@rudihakim" } },
-  { id: "stu-5", name: "Elsa Kartika Sari", classId: "6B", dob: "2013-06-14", status: "aktif", inputBy: "Bapak Hendra Wijaya", qrCode: "EDURA-5R0V-77G", qrActive: true, qrIssuedAt: "2025-01-10", scoreAvg: 93.7, guardian: { name: "Ibu Mega Kartika", relation: "Ibu", phone: "0819-4421-3005", telegramLinked: true, tgHandle: "@megakartika" } },
-  { id: "stu-6", name: "Fajar Nugroho", classId: "6B", dob: "2013-09-30", status: "aktif", inputBy: "Bapak Hendra Wijaya", qrCode: "EDURA-8Q3W-14H", qrActive: true, qrIssuedAt: "2025-01-10", scoreAvg: 86.0, guardian: { name: "Bapak Agus Nugroho", relation: "Ayah", phone: "0812-3319-7024", telegramLinked: false, tgHandle: "-" } },
-  { id: "stu-7", name: "Gendis Ayu Kinanti", classId: "5A", dob: "2014-05-08", status: "aktif", inputBy: "Ibu Dewi Lestari", qrCode: "EDURA-1Z9C-62K", qrActive: true, qrIssuedAt: "2025-01-10", scoreAvg: 95.1, guardian: { name: "Ibu Rina Kinanti", relation: "Ibu", phone: "0856-8812-5591", telegramLinked: true, tgHandle: "@rinakinanti" } },
-  { id: "stu-8", name: "Hafiz Alfarizi", classId: "5A", dob: "2014-01-21", status: "pindah", inputBy: "Ibu Dewi Lestari", qrCode: "EDURA-6N4J-35P", qrActive: false, qrIssuedAt: "2024-07-15", scoreAvg: 84.0, guardian: { name: "Bapak Irfan Alfarizi", relation: "Ayah", phone: "0812-6612-0934", telegramLinked: false, tgHandle: "-" } },
-  { id: "stu-9", name: "Intan Permata Sari", classId: "5B", dob: "2014-07-18", status: "aktif", inputBy: "Bapak Arif Budiman", qrCode: "EDURA-3H8L-19M", qrActive: true, qrIssuedAt: "2025-01-10", scoreAvg: 90.3, guardian: { name: "Ibu Yuniarti", relation: "Ibu", phone: "0813-7712-9081", telegramLinked: true, tgHandle: "@yuniarti_cb" } },
-  { id: "stu-10", name: "Jovan Aditya", classId: "4A", dob: "2015-03-09", status: "aktif", inputBy: "Ibu Sinta Dewi", qrCode: "EDURA-7P5N-42Q", qrActive: true, qrIssuedAt: "2025-01-10", scoreAvg: 89.6, guardian: { name: "Bapak Hendro", relation: "Ayah", phone: "0812-9045-3321", telegramLinked: true, tgHandle: "@hendro_4a" } },
-  { id: "stu-11", name: "Kayla Azkia", classId: "4B", dob: "2015-10-11", status: "aktif", inputBy: "Bapak Dedi Pratama", qrCode: "EDURA-2W4K-88R", qrActive: true, qrIssuedAt: "2025-01-10", scoreAvg: 92.1, guardian: { name: "Ibu Fitriani", relation: "Ibu", phone: "0858-1123-4490", telegramLinked: true, tgHandle: "@fitriani_4b" } },
-  { id: "stu-12", name: "Lutfi Ramadhan", classId: "3A", dob: "2016-06-22", status: "aktif", inputBy: "Ibu Lina Marlina", qrCode: "EDURA-9C1B-54S", qrActive: true, qrIssuedAt: "2025-01-10", scoreAvg: 87.9, guardian: { name: "Ibu Rahmawati", relation: "Ibu", phone: "0812-7743-1280", telegramLinked: true, tgHandle: "@rahma_3a" } },
-  { id: "stu-13", name: "Nadia Syifa", classId: "2A", dob: "2017-02-14", status: "aktif", inputBy: "Bapak Teguh Santoso", qrCode: "EDURA-4T6Y-73U", qrActive: true, qrIssuedAt: "2025-01-10", scoreAvg: 93.0, guardian: { name: "Bapak Surya", relation: "Ayah", phone: "0815-9910-6532", telegramLinked: true, tgHandle: "@surya_2a" } },
-  { id: "stu-14", name: "Raka Mahardika", classId: "1A", dob: "2018-09-05", status: "aktif", inputBy: "Ibu Nia Kurnia", qrCode: "EDURA-8M2V-31W", qrActive: true, qrIssuedAt: "2025-01-10", scoreAvg: 91.5, guardian: { name: "Ibu Diah", relation: "Ibu", phone: "0812-5541-8890", telegramLinked: true, tgHandle: "@diah_1a" } },
-];
+/* ------------------------------------------------------------------ time --- */
+export { wibNow, isoDate, hhmm, minutesOfDay, minutesToHHMM, capitalize } from "../lib/time";
+import { wibNow, isoDate, hhmm, minutesOfDay, minutesToHHMM, capitalize } from "../lib/time";
 
-const INITIAL_ANNOUNCEMENTS = [
-  { id: "ann-1", kind: "acara", title: "Pengambilan Rapor Tengah Semester", target: "Semua Wali Murid", schedule: "Jumat, 08.00 WIB", body: "Dimohon kehadiran orang tua/wali murid di ruang kelas masing-masing pukul 08.00 WIB.", photoUrl: "", hasPhoto: true, sentCount: 384, totalCount: 390, failedCount: 6, status: "terkirim" },
-  { id: "ann-2", kind: "acara", title: "Kerja Bakti & Jumat Bersih", target: "Kelas 6A, 6B", schedule: "Besok, 06.30 WIB", body: "Siswa kelas 6 membawa alat kebersihan ringan dan mengenakan seragam olahraga.", photoUrl: "", hasPhoto: false, sentCount: 64, totalCount: 64, failedCount: 0, status: "terkirim" },
-];
+const DAY_SHORT = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+const DAY_LONG = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
-const INITIAL_TASKS = [
-  { id: "tsk-1", classId: "6A", subject: "Matematika", title: "Latihan Pecahan Campuran Hal. 42", dueDate: "Besok, 06.30 WIB", reminderEnabled: true, reminders: ["Saat dibuat (Terkirim)", "Malam H-1 pukul 19.00 (Terjadwal)", "Pagi 06.00 sebelum masuk (Terjadwal)"] },
-  { id: "tsk-2", classId: "6A", subject: "Bahasa Indonesia", title: "Ringkasan Cerita Rakyat Nusantara", dueDate: "Lusa, 06.30 WIB", reminderEnabled: true, reminders: ["Saat dibuat (Terkirim)", "Malam H-1 pukul 19.00 (Terjadwal)", "Pagi 06.00 sebelum masuk (Terjadwal)"] },
-  { id: "tsk-3", classId: "5A", subject: "IPA", title: "Pengamatan Siklus Air Sederhana", dueDate: "Kamis, 06.30 WIB", reminderEnabled: true, reminders: ["Saat dibuat (Terkirim)", "Malam H-1 pukul 19.00 (Terjadwal)", "Pagi 06.00 sebelum masuk (Terjadwal)"] },
-];
-
-const INITIAL_NOTIFICATIONS = [
-  { id: "ntf-1", to: "Bapak Ahmad Fauzi (Wali Aisyah 6A)", channel: "Telegram", message: "Aisyah Rahma Putri tiba di SDN CB 09 Pagi pukul 06.21 (Hadir tepat waktu).", time: "06.21", status: "terkirim" },
-  { id: "ntf-2", to: "Ibu Sari Wulandari (Wali Bima 6A)", channel: "Telegram", message: "Bima Pratama Putra tiba pukul 06.28 (Hadir tepat waktu).", time: "06.28", status: "terkirim" },
-  { id: "ntf-3", to: "Ibu Nurhayati (Wali Citra 6A)", channel: "Telegram", message: "Citra Nabila Azhari tiba pukul 06.34 — tercatat terlambat 4 menit.", time: "06.34", status: "terkirim" },
-  { id: "ntf-4", to: "Bapak Hendro (Wali Jovan 4A)", channel: "Telegram", message: "Jovan Aditya tiba pukul 06.37 — tercatat terlambat 7 menit.", time: "06.37", status: "terkirim" },
-  { id: "ntf-5", to: "Bapak Agus Nugroho (Wali Fajar 6B)", channel: "Telegram", message: "Pengumuman: Pengambilan Rapor Tengah Semester.", time: "07.10", status: "gagal", error: "Akun Telegram belum ditautkan" },
-];
-
-const INITIAL_AUDIT = [
-  { id: "aud-1", time: "06.45", actor: "Ibu Dewi Lestari (Wali 5A)", action: "Koreksi Absensi", detail: "Gendis Ayu Kinanti → Sakit (Alasan: Demam, surat orang tua via Telegram)" },
-  { id: "aud-2", time: "Kemarin", actor: "Admin Sekolah", action: "Nonaktifkan Kartu QR", detail: "Hafiz Alfarizi (5A) — Status siswa berubah menjadi Pindah" },
-];
-
-const INITIAL_TV_ACCOUNTS = [
-  { id: "tv-1", label: "TV Bantuan Kerajaan — Lobby Utama", username: "tv.lobby09", token: "TV-CB09-8812", createdVia: "Telegram @EduraCB09Bot", active: true },
-  { id: "tv-2", label: "TV Kelas 6A", username: "tv.kelas6a", token: "TV-6A-4409", createdVia: "Telegram @EduraCB09Bot", active: true },
-];
-
-const INITIAL_TEACHERS = [
-  { id: "tch-1", name: "Ibu Ratna Sari, S.Pd", nip: "198704122010012", role: "Wali Kelas 6A", subject: "Matematika", classId: "6A", phone: "0812-8810-2211", status: "aktif" },
-  { id: "tch-2", name: "Bapak Hendra Wijaya, S.Pd", nip: "198906152011011", role: "Wali Kelas 6B", subject: "IPA", classId: "6B", phone: "0813-9921-0044", status: "aktif" },
-  { id: "tch-3", name: "Ibu Dewi Lestari, S.Pd", nip: "199002202012022", role: "Wali Kelas 5A", subject: "Bahasa Indonesia", classId: "5A", phone: "0856-7712-3320", status: "aktif" },
-  { id: "tch-4", name: "Ibu Nia Kurnia, S.Pd", nip: "199204302014032", role: "Wali Kelas 1A", subject: "Guru Kelas", classId: "1A", phone: "0812-5541-8890", status: "aktif" },
-];
-
-const INITIAL_INFO = [
-  { id: "info-1", title: "Pekan Olahraga Antar Kelas", category: "Event", date: "22 Des 2026", time: "07.00 - 10.00", target: "Semua Siswa", channel: "Telegram & WhatsApp", body: "Lapangan sekolah. Siswa memakai seragam olahraga dan membawa botol minum.", sent: 390 },
-  { id: "info-2", title: "Libur Akhir Semester 1", category: "Libur", date: "29 Des 2026 - 4 Jan 2027", time: "Sepanjang hari", target: "Semua Wali Murid", channel: "Telegram", body: "Masuk kembali Senin, 5 Januari 2027 pukul 06.30.", sent: 390 },
-  { id: "info-3", title: "Pengambilan Rapor Tengah Semester", category: "Akademik", date: "Jumat, 19 Des 2026", time: "08.00 - 10.00", target: "Semua Wali Murid", channel: "Telegram & WhatsApp", body: "Orang tua mengambil rapor di ruang kelas masing-masing.", sent: 384 },
-];
-
-const INITIAL_LEAVE = [
-  { id: "lv-1", studentId: "stu-7", type: "Sakit", date: "Hari ini", reason: "Demam, surat orang tua via Telegram", attachment: "surat-dokter.jpg", status: "disetujui" },
-  { id: "lv-2", studentId: "stu-6", type: "Izin", date: "Besok", reason: "Acara keluarga", attachment: "", status: "menunggu" },
-];
-
-const INITIAL_ACTIVITIES = [
-  {
-    id: "act-1",
-    kind: "pulang",
-    title: "Pulang sekolah",
-    date: isoDate(),
-    startTime: "12.30",
-    endTime: "13.30",
-    place: "Gerbang sekolah",
-    quota: 0,
-    classScope: "ALL",
-    pic: "Petugas gerbang",
-    status: "aktif",
-    autoNotify: true,
-  },
-  {
-    id: "act-2",
-    kind: "kehadiran",
-    title: "Kehadiran Koko (Kegiatan Kokurikuler)",
-    date: isoDate(),
-    startTime: "14.00",
-    endTime: "15.30",
-    place: "Aula sekolah",
-    quota: 0,
-    classScope: "ALL",
-    pic: "Bu Ratna Sari",
-    status: "aktif",
-    autoNotify: false,
-  },
-  {
-    id: "act-3",
-    kind: "event",
-    title: "Lomba Cerdas Cermat Antar Kelas",
-    date: isoDate(),
-    startTime: "09.00",
-    endTime: "11.30",
-    place: "Aula sekolah",
-    quota: 30,
-    classScope: "ALL",
-    pic: "Pak Hendra",
-    status: "aktif",
-    autoNotify: true,
-  },
-  {
-    id: "act-4",
-    kind: "merit",
-    title: "Apresiasi Bintang Dedikasi Minggu Ini",
-    date: isoDate(),
-    startTime: "07.30",
-    endTime: "08.00",
-    place: "Halaman upacara",
-    quota: 0,
-    classScope: "ALL",
-    pic: "Kepala Sekolah",
-    status: "aktif",
-    autoNotify: true,
-  },
-];
-const INITIAL_ACTIVITY_SLOTS = [
-  { id: "slot-1", activityId: "act-3", startTime: "09.00", endTime: "09.30", title: "Pendaftaran & pembukaan", pic: "Pak Hendra", place: "Aula", sort: 1 },
-  { id: "slot-2", activityId: "act-3", startTime: "09.30", endTime: "10.15", title: "Babak penyisihan", pic: "Bu Ratna Sari", place: "Aula", sort: 2 },
-  { id: "slot-3", activityId: "act-3", startTime: "10.15", endTime: "11.00", title: "Babak final", pic: "Pak Hendra", place: "Aula", sort: 3 },
-  { id: "slot-4", activityId: "act-3", startTime: "11.00", endTime: "11.30", title: "Penutupan & foto bersama", pic: "Kepala Sekolah", place: "Aula", sort: 4 },
-];
-const INITIAL_SIGNUPS = [
-  { id: "sup-1", activityId: "act-4", studentId: "stu-1", status: "hadir", merit: 20, reason: "Aktif membantu teman dan tertib di kelas", badge: "Bintang Dedikasi", scannedAt: "07.40" },
-  { id: "sup-2", activityId: "act-3", studentId: "stu-2", status: "hadir", merit: 5, reason: "Hadir di lomba cerdas cermat", badge: "Peserta", scannedAt: "09.05" },
-];
-const INITIAL_MERITS = [
-  { id: "mrt-1", studentId: "stu-1", activityId: "act-4", points: 20, reason: "Aktif membantu teman dan tertib di kelas", badge: "Bintang Dedikasi", createdAt: isoDate() },
-];
+export { randomQrCode } from "../lib/qr";
+import { randomQrCode } from "../lib/qr";
 
 const toActivity = (r) => ({
   id: r.id,
@@ -362,83 +239,6 @@ const signupRow = (x) => ({
 const toMerit = (r) => ({ id: r.id, studentId: r.student_id, activityId: r.activity_id || "", points: Number(r.points) || 0, reason: r.reason || "", badge: r.badge || "", createdAt: r.created_at || "" });
 const meritRow = (x) => ({ id: x.id, student_id: x.studentId, activity_id: x.activityId || "", points: x.points || 0, reason: x.reason || "", badge: x.badge || "", created_at: x.createdAt || "", created_by: x.createdBy || "" });
 
-const INITIAL_ASSESSMENTS = [
-  { id: "as-1", type: "siswa", studentId: "stu-1", subject: "Matematika", score: 95, note: "Sangat teliti" },
-  { id: "as-2", type: "siswa", studentId: "stu-2", subject: "Matematika", score: 91, note: "Cepat memahami" },
-  { id: "as-3", type: "siswa", studentId: "stu-3", subject: "Bahasa Indonesia", score: 93, note: "Kosakata luas" },
-  { id: "as-4", type: "guru", teacherId: "tch-1", score: 4.95, note: "Komunikasi jelas, hadir tepat waktu" },
-  { id: "as-5", type: "guru", teacherId: "tch-3", score: 4.9, note: "Disiplin, responsif ke wali murid" },
-];
-
-/* ------------------------------------------------------------------ time --- */
-export { wibNow, isoDate, hhmm, minutesOfDay, minutesToHHMM, capitalize } from "../lib/time";
-import { wibNow, isoDate, hhmm, minutesOfDay, minutesToHHMM, capitalize } from "../lib/time";
-
-const DAY_SHORT = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-const DAY_LONG = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
-
-export { randomQrCode } from "../lib/qr";
-import { randomQrCode } from "../lib/qr";
-
-/* ---------------------------------------------------- demo attendance seed */
-
-function seedAttendanceForDemo() {
-  const today = wibNow();
-  const todayISO = isoDate(today);
-  const rows = [
-    { id: "att-1", studentId: "stu-1", date: todayISO, timeIn: "06.21", timeOut: null, status: "hadir", lateMinutes: 0, note: "" },
-    { id: "att-2", studentId: "stu-2", date: todayISO, timeIn: "06.28", timeOut: null, status: "hadir", lateMinutes: 0, note: "" },
-    { id: "att-3", studentId: "stu-3", date: todayISO, timeIn: "06.34", timeOut: null, status: "terlambat", lateMinutes: 4, note: "" },
-    { id: "att-4", studentId: "stu-5", date: todayISO, timeIn: "06.25", timeOut: null, status: "hadir", lateMinutes: 0, note: "" },
-    { id: "att-5", studentId: "stu-7", date: todayISO, timeIn: null, timeOut: null, status: "sakit", lateMinutes: 0, note: "Demam, surat orang tua via Telegram" },
-    { id: "att-6", studentId: "stu-9", date: todayISO, timeIn: "06.19", timeOut: null, status: "hadir", lateMinutes: 0, note: "" },
-    { id: "att-7", studentId: "stu-10", date: todayISO, timeIn: "06.37", timeOut: null, status: "terlambat", lateMinutes: 7, note: "" },
-    { id: "att-8", studentId: "stu-11", date: todayISO, timeIn: "06.24", timeOut: null, status: "hadir", lateMinutes: 0, note: "" },
-    { id: "att-9", studentId: "stu-12", date: todayISO, timeIn: "06.26", timeOut: null, status: "hadir", lateMinutes: 0, note: "" },
-    { id: "att-10", studentId: "stu-13", date: todayISO, timeIn: "06.22", timeOut: null, status: "hadir", lateMinutes: 0, note: "" },
-    { id: "att-11", studentId: "stu-14", date: todayISO, timeIn: "06.18", timeOut: null, status: "hadir", lateMinutes: 0, note: "" },
-  ];
-
-  // Six previous school days (Mon–Sat, skip Sunday) so the weekly trend is a real
-  // series of stored records instead of a hardcoded array.
-  const active = INITIAL_STUDENTS.filter((s) => s.status === "aktif");
-  for (let back = 1; back <= 9 && rows.length < 11 + 6 * active.length; back++) {
-    const day = wibNow();
-    day.setDate(day.getDate() - back);
-    if (day.getDay() === 0) continue; // Sunday
-    const d = isoDate(day);
-    active.forEach((s, i) => {
-      // deterministic pseudo-random in [0,1)
-      const r = ((i + 3) * 37 + back * 53) % 100 / 100;
-      if (r > 0.86) return; // not every child scans every day → real gaps
-      const late = r > 0.74;
-      const present = late ? 35 + Math.floor(r * 12) : 18 + Math.floor(r * 14);
-      rows.push({
-        id: `att-${d}-${s.id}`,
-        studentId: s.id,
-        date: d,
-        timeIn: minutesToHHMM(6 * 60 + present),
-        timeOut: null,
-        status: late ? "terlambat" : "hadir",
-        lateMinutes: late ? present : 0,
-        note: "",
-      });
-    });
-    if (rows.filter((x) => x.date === d).length) {
-      rows.push({
-        id: `att-${d}-sakit`,
-        studentId: active[(back * 3) % active.length].id,
-        date: d,
-        timeIn: null,
-        timeOut: null,
-        status: "sakit",
-        lateMinutes: 0,
-        note: "Surat dokter",
-      });
-    }
-  }
-  return rows;
-}
 
 /* ------------------------------------------------------------- row mapping */
 
@@ -655,13 +455,13 @@ export function EduraProvider({ children }) {
       const saved = JSON.parse(localStorage.getItem(USER_KEY) || "null");
       if (saved?.role) return saved;
     } catch {}
-    return { name: "EDURA Administration", role: "edura_admin", classId: "6A", email: "" };
+    return { name: "EDURA Administration", role: "edura_admin", classId: "", email: "" };
   });
 
   const [school, setSchool] = useState(INITIAL_SCHOOL);
   const [classes, setClasses] = useState(INITIAL_CLASSES);
   const [students, setStudents] = useState(INITIAL_STUDENTS);
-  const [history, setHistory] = useState(() => seedAttendanceForDemo());
+  const [history, setHistory] = useState([]);
   const [announcements, setAnnouncements] = useState(INITIAL_ANNOUNCEMENTS);
   const [tasks, setTasks] = useState(INITIAL_TASKS);
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
@@ -681,7 +481,7 @@ export function EduraProvider({ children }) {
   const [offline, setOffline] = useState(false);
   const [syncPending, setSyncPending] = useState(0);
   const [lastSync, setLastSync] = useState(null);
-  const [dataSource, setDataSource] = useState("seed"); // seed | server | cache
+  const [dataSource, setDataSource] = useState("server"); // server | cache
   const [authRequired, setAuthRequired] = useState(false);
 
   const [systemAlert, setSystemAlert] = useState(null);
@@ -738,10 +538,10 @@ export function EduraProvider({ children }) {
     return { baseUrl: "https://api.openai.com/v1", apiKey: "", model: "gpt-4o-mini" };
   });
   const [baileys, setBaileys] = useState({
-    status: "siap_pairing",
-    pairingCode: "EDUR-8492",
-    phone: "6281200090009",
-    channels: ["Channel Resmi SDN CB 09 Pagi", "Grup Wali Murid 1A–6B", "Grup Dewan Guru"],
+    status: "belum_tersambung",
+    pairingCode: "EDUR-0000",
+    phone: "",
+    channels: ["Channel resmi sekolah", "Grup wali murid", "Grup dewan guru"],
   });
   const [toastMsg, setToastMsg] = useState("");
   const [toastKind, setToastKind] = useState("info");
@@ -908,6 +708,7 @@ export function EduraProvider({ children }) {
     if (rows.meta) {
       if (rows.meta.maintenance !== undefined) setMaintenance(rows.meta.maintenance === "1");
       if (rows.meta.entry_cutoff) setSchool((s) => ({ ...s, entryCutoff: rows.meta.entry_cutoff }));
+      if (rows.meta.school_name) setSchool((s) => ({ ...s, name: rows.meta.school_name, shortName: rows.meta.school_name }));
     }
   }, []);
 
@@ -934,6 +735,7 @@ export function EduraProvider({ children }) {
     if (!res.ok || !res.data) return null;
     if (typeof res.data.maintenance === "boolean") setMaintenance(res.data.maintenance);
     if (res.data.entryCutoff) setSchool((s) => ({ ...s, entryCutoff: res.data.entryCutoff }));
+    if (res.data.schoolName) setSchool((s) => ({ ...s, name: res.data.schoolName, shortName: res.data.schoolName }));
     if (res.data.notice !== undefined) {
       const notice = res.data.notice || null;
       rememberNotice(notice);
@@ -1000,6 +802,7 @@ export function EduraProvider({ children }) {
       if (statusRes.ok && statusRes.data) {
         if (typeof statusRes.data.maintenance === "boolean") setMaintenance(statusRes.data.maintenance);
         if (statusRes.data.entryCutoff) setSchool((s) => ({ ...s, entryCutoff: statusRes.data.entryCutoff }));
+        if (statusRes.data.schoolName) setSchool((s) => ({ ...s, name: statusRes.data.schoolName, shortName: statusRes.data.schoolName }));
         if (statusRes.data.notice !== undefined) {
           const notice = statusRes.data.notice || null;
           rememberNotice(notice);
@@ -1096,7 +899,7 @@ export function EduraProvider({ children }) {
         tokenStore.set(res.data.token);
         authWarnedRef.current = false;
         setAuthRequired(false);
-        const nextUser = { name: name || res.data.email, role: res.data.role || role, email: res.data.email, classId: res.data.scope?.classId || "6A" };
+        const nextUser = { name: name || res.data.email, role: res.data.role || role, email: res.data.email, classId: res.data.scope?.classId || "" };
         setUser(nextUser);
         await refresh({ silent: true });
         return { ok: true };
@@ -1106,7 +909,7 @@ export function EduraProvider({ children }) {
       if (res.error && res.error.status === 429) return { ok: false, error: "Terlalu banyak percobaan. Tunggu beberapa menit." };
       if (res.error && res.error.isOffline) {
         tokenStore.set("");
-        setUser({ name: name || identifier, role, email: identifier, classId: "6A" });
+        setUser({ name: name || identifier, role, email: identifier, classId: "" });
         toast("Server tidak terjangkau — masuk dengan data lokal.", "warn");
         return { ok: true, offline: true };
       }
@@ -1117,7 +920,7 @@ export function EduraProvider({ children }) {
         tokenStore.set(session.data.token);
         authWarnedRef.current = false;
         setAuthRequired(false);
-        setUser({ name: name || identifier, role, email: identifier, classId: session.data.scope?.classId || "6A" });
+        setUser({ name: name || identifier, role, email: identifier, classId: session.data.scope?.classId || "" });
         await refresh({ silent: true });
         return { ok: true, localSession: true };
       }
@@ -1129,12 +932,12 @@ export function EduraProvider({ children }) {
       }
       if (session.error && session.error.isOffline) {
         tokenStore.set("");
-        setUser({ name: name || identifier, role, email: identifier, classId: "6A" });
+        setUser({ name: name || identifier, role, email: identifier, classId: "" });
         toast("Server tidak terjangkau — masuk dengan data lokal.", "warn");
         return { ok: true, offline: true };
       }
       tokenStore.set("");
-      setUser({ name: name || identifier, role, email: identifier, classId: "6A" });
+      setUser({ name: name || identifier, role, email: identifier, classId: "" });
       return { ok: true, unconfigured: true };
     },
     [refresh, toast, ensureSession]
@@ -1148,13 +951,19 @@ export function EduraProvider({ children }) {
     try {
       api.logout();
     } catch {}
-    setUser({ name: "EDURA Administration", role: "edura_admin", classId: "6A", email: "" });
+    setUser({ name: "EDURA Administration", role: "edura_admin", classId: "", email: "" });
   }, []);
 
   const saveSchool = useCallback(
     async (patch) => {
-      setSchool((s) => ({ ...s, ...patch }));
-      if (patch.entryCutoff) await settle(api.saveSettings({ entryCutoff: patch.entryCutoff }));
+      setSchool((s) => ({
+        ...s,
+        ...patch,
+        ...(patch.name && !patch.shortName ? { shortName: patch.name } : {}),
+      }));
+      if (patch.entryCutoff || patch.name) {
+        await settle(api.saveSettings({ entryCutoff: patch.entryCutoff, ...(patch.name ? { schoolName: patch.name } : {}) }));
+      }
     },
     []
   );

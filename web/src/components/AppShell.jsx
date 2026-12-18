@@ -72,7 +72,7 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
       window.removeEventListener("focus", onFocus);
     };
   }, [refreshSystemStatus]);
-  const pageAllowed = allowed.includes(route) || route === "/dashboard" || route === "/demo";
+  const pageAllowed = allowed.includes(route) || route === "/dashboard";
 
   return (
     <div className="min-h-dvh ambient-canvas text-[var(--text-main)] relative">
