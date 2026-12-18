@@ -463,7 +463,6 @@ const AGENT_CATALOG = [
     name: "Edura Tutor",
     persona:
       "Kamu Edura Tutor untuk siswa sekolah dasar di Indonesia. Bimbing siswa memahami soal langkah demi langkah dengan pertanyaan pancingan. Jangan langsung memberi jawaban akhir. Gunakan bahasa Indonesia yang hangat dan sederhana, kalimat pendek, dan satu langkah per paragraf.",
-    envKey: "OPENAI_API_KEY",
     baseUrl: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
     supportsVision: true,
@@ -474,7 +473,6 @@ const AGENT_CATALOG = [
     name: "Edura Admin",
     persona:
       "Kamu Edura Admin, asisten operasional sekolah. Jawab dengan ringkas dan berbasis data yang diberikan di konteks. Jangan mengarang angka: jika data tidak ada, katakan data belum tersedia dan sebutkan menu tempat melihatnya. Sebutkan peran pengguna dan apakah ia punya hak tulis.",
-    envKey: "OPENAI_API_KEY",
     baseUrl: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
     supportsVision: true,
@@ -485,7 +483,6 @@ const AGENT_CATALOG = [
     name: "Edura Writer",
     persona:
       "Kamu Edura Writer. Ubah instruksi singkat menjadi draft pengumuman sekolah yang siap kirim ke wali murid lewat Telegram: judul jelas, satu kalimat pembuka, poin-poin bila perlu, ajakan tindakan dengan tanggal dan jam. Bahasa Indonesia baku, ramah, tanpa emoji.",
-    envKey: "OPENAI_API_KEY",
     baseUrl: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
     supportsVision: false,
@@ -496,7 +493,6 @@ const AGENT_CATALOG = [
     name: "Edura Research",
     persona:
       "Kamu Edura Research. Saat pengguna memberi URL, rangkum isinya dalam 5 poin dan sebutkan satu hal yang perlu diverifikasi. Selalu tulis url sumber yang dipakai. Jangan menambahkan fakta yang tidak ada di sumber.",
-    envKey: "OPENAI_API_KEY",
     baseUrl: "https://api.openai.com/v1",
     model: "gpt-4o-mini",
     supportsVision: false,
@@ -505,44 +501,32 @@ const AGENT_CATALOG = [
 ];
 
 const PROVIDER_PRESETS = [
-  { id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", envKey: "OPENAI_API_KEY" },
-  { id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", envKey: "GROQ_API_KEY" },
-  { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini", envKey: "OPENROUTER_API_KEY" },
-  { id: "gemini", label: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.0-flash", envKey: "GEMINI_API_KEY" },
-  { id: "ollama", label: "Ollama / self-hosted", baseUrl: "http://localhost:11434/v1", model: "llama3.1", envKey: "" },
+  { id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+  { id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile" },
+  { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini" },
+  { id: "gemini", label: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.0-flash" },
+  { id: "ollama", label: "Ollama / self-hosted", baseUrl: "http://localhost:11434/v1", model: "llama3.1" },
 ];
 
+/** AI is configured in the web app only: no provider keys are read from env.
+ *  The browser sends the agent's baseUrl/model/token on every request. */
 function serverAgents() {
-  const fromEnv = {};
-  for (const preset of PROVIDER_PRESETS) {
-    if (preset.envKey && process.env[preset.envKey]) fromEnv[preset.id] = process.env[preset.envKey];
-  }
-  let custom = [];
-  if (process.env.AI_AGENTS) {
-    try {
-      custom = JSON.parse(process.env.AI_AGENTS);
-    } catch {
-      custom = [];
-    }
-  }
   const catalog = AGENT_CATALOG.map((a) => ({
     ...a,
-    configured: Boolean(fromEnv.openai || custom.some((c) => c.id === a.id)),
+    configured: true,
   }));
-  return { catalog, providers: PROVIDER_PRESETS, configured: Object.keys(fromEnv), hasServerKey: Object.keys(fromEnv).length > 0, custom };
+  return { catalog, providers: PROVIDER_PRESETS, configured: [], hasServerKey: false, custom: [] };
 }
 
 function resolveAgent(req, agentId) {
   const { catalog, custom, configured } = serverAgents();
-  const preset = PROVIDER_PRESETS.find((p) => process.env[p.envKey]);
+  const preset = PROVIDER_PRESETS[0];
   const body = req.body?.agent || {};
   const base = catalog.find((a) => a.id === agentId) || catalog[0];
-  const customAgent = custom.find((c) => c.id === agentId);
-  const merged = { ...base, ...(customAgent || {}), ...body };
-  const baseUrl = (merged.baseUrl || preset?.baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
-  const model = merged.model || preset?.model || "gpt-4o-mini";
-  const serverToken = base.envKey ? process.env[base.envKey] : undefined;
-  const token = merged.token || serverToken || (preset?.envKey ? process.env[preset.envKey] : undefined) || "";
+  const merged = { ...base, ...body };
+  const baseUrl = (merged.baseUrl || preset.baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
+  const model = merged.model || preset.model || "gpt-4o-mini";
+  const token = merged.token || "";
   return {
     id: base.id,
     name: merged.name || base.name,
@@ -1372,11 +1356,11 @@ app.get("/api/ai/agents", (_req, res) => {
   const s = serverAgents();
   res.json({
     ok: true,
-    catalog: s.catalog.map(({ envKey, ...rest }) => ({ ...rest, serverKey: envKey || null })),
-    providers: s.providers.map(({ envKey, ...rest }) => ({ ...rest, serverKey: envKey || null })),
+    catalog: s.catalog,
+    providers: s.providers,
     configured: s.configured,
     hasServerKey: s.hasServerKey,
-    custom: s.custom.map(({ token, ...rest }) => rest),
+    custom: [],
   });
 });
 

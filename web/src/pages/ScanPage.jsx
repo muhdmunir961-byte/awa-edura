@@ -40,6 +40,7 @@ export default function ScanPage({ navigate }) {
     manualPulang: Boolean(currentClass?.pulangMode),
   });
   const pulangActive = autoState.id !== "belajar";
+  const canTogglePulang = ["owner", "edura_admin", "admin", "wali"].includes(user?.role);
   const pulangStartMins = toMins(school.pulangStart);
   const nextPulangIn = pulangStartMins !== null && effectiveMins < pulangStartMins ? pulangStartMins - effectiveMins : null;
   const rows = classAttendanceRows(students.filter((s) => s.status === "aktif" && s.classId === filterClass), history);
@@ -82,14 +83,16 @@ export default function ScanPage({ navigate }) {
               ariaLabel="Pilih kelas"
               options={classes.map((c) => ({ value: c.id, label: c.name }))}
             />
-            <button
-              type="button"
-              onClick={() => togglePulang(filterClass)}
-              className={`btn btn-sm ${currentClass?.pulangMode ? "btn-ghost" : "btn-primary"}`}
-            >
-              <Icon name={currentClass?.pulangMode ? "logout" : "scan"} size={14} />
-              {currentClass?.pulangMode ? "Selesai Pulang" : "Mulai Pulang"}
-            </button>
+            {canTogglePulang && (
+              <button
+                type="button"
+                onClick={() => togglePulang(filterClass)}
+                className={`btn btn-sm ${currentClass?.pulangMode ? "btn-ghost" : "btn-primary"}`}
+              >
+                <Icon name={currentClass?.pulangMode ? "logout" : "scan"} size={14} />
+                {currentClass?.pulangMode ? "Selesai Pulang" : "Mulai Pulang"}
+              </button>
+            )}
             <span className={`badge ${pulangActive ? "badge-info" : "badge-ok"}`} title={pulangActive ? "Scan kini dicatat sebagai pulang" : "Scan dicatat sebagai masuk"}>
               {autoState.label}
             </span>

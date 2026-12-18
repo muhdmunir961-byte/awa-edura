@@ -66,6 +66,7 @@ export default function ScanSheet({ open, onClose, navigate }) {
   if (!open) return null;
 
   const currentClass = classes.find((c) => c.id === classId);
+  const canTogglePulang = ["owner", "edura_admin", "admin", "wali"].includes(user?.role);
   const autoState = scheduleState({
     nowMins: clock,
     schedule: { entryCutoff: school.entryCutoff, pulangStart: school.pulangStart, pulangEnd: school.pulangEnd },
@@ -165,14 +166,16 @@ export default function ScanSheet({ open, onClose, navigate }) {
               ariaLabel="Kelas"
               options={classes.map((c) => ({ value: c.id, label: c.name }))}
             />
-            <button
-              type="button"
-              onClick={() => togglePulang(classId)}
-              className={`btn btn-sm flex-1 ${currentClass?.pulangMode ? "btn-ghost" : "btn-primary"}`}
-            >
-              <Icon name={currentClass?.pulangMode ? "check" : "logout"} size={14} />
-              {currentClass?.pulangMode ? t("sheetEndHome") : t("sheetStartHome")}
-            </button>
+            {canTogglePulang && (
+              <button
+                type="button"
+                onClick={() => togglePulang(classId)}
+                className={`btn btn-sm flex-1 ${currentClass?.pulangMode ? "btn-ghost" : "btn-primary"}`}
+              >
+                <Icon name={currentClass?.pulangMode ? "check" : "logout"} size={14} />
+                {currentClass?.pulangMode ? t("sheetEndHome") : t("sheetStartHome")}
+              </button>
+            )}
           </div>
 
           {(currentClass?.pulangMode || pulangActive) && (

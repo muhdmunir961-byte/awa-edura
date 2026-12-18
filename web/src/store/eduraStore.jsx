@@ -2167,7 +2167,7 @@ export function EduraProvider({ children }) {
   const agentHasTransport = useCallback(
     (agent) => {
       if (!agent) return false;
-      return Boolean(agent.token?.trim() || aiConfigRef.current?.apiKey?.trim() || serverAgentsRef.current?.hasServerKey);
+      return Boolean(agent.token?.trim() || aiConfigRef.current?.apiKey?.trim());
     },
     [aiConfigRef, serverAgentsRef]
   );
@@ -2384,7 +2384,7 @@ export function EduraProvider({ children }) {
       ];
 
       const started = performance.now();
-      const canTransport = Boolean(chosen && (chosen.token?.trim() || aiConfigRef.current?.apiKey?.trim() || serverAgentsRef.current?.hasServerKey));
+      const canTransport = Boolean(chosen && (chosen.token?.trim() || aiConfigRef.current?.apiKey?.trim()));
       let text = "";
       let error = null;
       let usage = null;

@@ -772,11 +772,9 @@ export default function PengaturanPage({ navigate }) {
           ))}
         </div>
 
-        {serverAgents?.hasServerKey && (
-          <p className="badge badge-ok">
-            <Icon name="check" size={12} /> Kunci provider terdeteksi di server: {serverAgents.configured?.join(", ")}
-          </p>
-        )}
+        <p className="badge badge-muted">
+          <Icon name="info" size={12} /> Kunci AI disimpan di browser ini sahaja (Pengaturan → Agen AI). Server tidak menyimpan kunci provider.
+        </p>
 
         {agentForm && (
           <div className="glass-tile p-4 space-y-3">
