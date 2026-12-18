@@ -27,7 +27,7 @@ const NAV = [
 ];
 
 export default function AppShell({ route, navigate, title, subtitle, actions, children }) {
-  const { school, user, theme, setTheme, lang, setLang, toastMsg, toastKind, notifications, maintenance, offline, syncPending, hydrating, lastSync, logout, authRequired, ensureSession } =
+  const { school, user, theme, setTheme, lang, setLang, toastMsg, toastKind, notifications, maintenance, offline, syncPending, hydrating, lastSync, logout, authRequired, ensureSession, refreshSystemStatus } =
     useEdura();
   const t = useT(lang);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -59,6 +59,17 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
   const dock = navItems.filter((i) => i.path !== centreAction).slice(0, 4);
 
   const blocked = maintenance && !["owner", "edura_admin"].includes(user.role);
+
+  // keep maintenance + system notice fresh while the shell is open
+  useEffect(() => {
+    const id = setInterval(() => refreshSystemStatus(), 45000);
+    const onFocus = () => refreshSystemStatus();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [refreshSystemStatus]);
   const pageAllowed = allowed.includes(route) || route === "/dashboard" || route === "/demo";
 
   return (
@@ -240,14 +251,30 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
         )}
 
         {blocked ? (
-          <section className="glass-card p-8 text-center space-y-3 anim-pop-in" role="status">
-            <div className="mx-auto w-11 h-11 rounded-full badge-warn grid place-items-center">
-              <Icon name="alert" size={18} />
+          <section className="glass-card p-8 text-center space-y-4 anim-pop-in" role="status" aria-live="polite">
+            <div className="mx-auto w-12 h-12 rounded-full badge-danger grid place-items-center">
+              <Icon name="alert" size={20} />
             </div>
             <h2 className="t-600 font-extrabold">Sistem sedang dalam pemeliharaan</h2>
             <p className="t-300 text-[var(--text-muted)] max-w-md mx-auto">
-              Akses dihentikan sementara. Coba lagi setelah pemeliharaan selesai.
+              Akses peran <strong className="text-[var(--text-main)]">{roleLabel(user.role)}</strong> ditutup sementara. Semua data
+              absensi tetap tersimpan aman dan halaman akan terbuka lagi begitu pemeliharaan selesai.
             </p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button type="button" onClick={() => refreshSystemStatus()} className="btn btn-ghost btn-sm">
+                <Icon name="refresh" size={13} /> Cek lagi
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  logout();
+                  navigate("/");
+                }}
+                className="btn btn-primary btn-sm"
+              >
+                <Icon name="logout" size={13} /> Keluar
+              </button>
+            </div>
           </section>
         ) : !pageAllowed ? (
           <div className="glass-card p-8 text-center space-y-3 anim-pop-in">
@@ -300,8 +327,8 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
         ))}
       </nav>
 
-      <EduraAiBubble navigate={navigate} route={route} pageTitle={title} />
-      <ScanSheet open={scanOpen} onClose={closeScan} navigate={navigate} />
+      {!blocked && <EduraAiBubble navigate={navigate} route={route} pageTitle={title} />}
+      {!blocked && <ScanSheet open={scanOpen} onClose={closeScan} navigate={navigate} />}
       <SystemBroadcastModal />
 
       {toastMsg && !scanOpen && (

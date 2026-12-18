@@ -87,6 +87,8 @@ export default function PengaturanPage({ navigate }) {
     aiAccess,
     auditLog,
     triggerSystemAlert,
+    clearSystemNotice,
+    systemNotice,
     maintenance,
     setMaintenance,
     dataSource,
@@ -102,6 +104,8 @@ export default function PengaturanPage({ navigate }) {
   const [name, setName] = useState(school.name);
   const [cutoff, setCutoff] = useState(school.entryCutoff);
   const [sysSeverity, setSysSeverity] = useState("warning");
+  const [sysAudience, setSysAudience] = useState("app");
+  const [busyNotice, setBusyNotice] = useState(false);
   const [sysTitle, setSysTitle] = useState(SYSTEM_TEMPLATES[0].title);
   const [sysMsg, setSysMsg] = useState(SYSTEM_TEMPLATES[0].message);
   const [auditQuery, setAuditQuery] = useState("");
@@ -155,13 +159,31 @@ export default function PengaturanPage({ navigate }) {
     setSysMsg(tpl.message);
   };
 
-  const sendSystemPopup = (e) => {
+  const sendSystemPopup = async (e) => {
     e.preventDefault();
     if (sysTitle.trim().length < 4 || sysMsg.trim().length < 8) {
       toast("Judul dan isi pop-up perlu diisi lebih lengkap.", "warn");
       return;
     }
-    triggerSystemAlert({ severity: sysSeverity, title: sysTitle.trim(), message: sysMsg.trim() });
+    setBusyNotice(true);
+    if (sysAudience === "maintenance") {
+      await setMaintenance(true, { title: sysTitle.trim(), message: sysMsg.trim() });
+    } else {
+      await triggerSystemAlert({ severity: sysSeverity, title: sysTitle.trim(), message: sysMsg.trim(), audience: sysAudience });
+    }
+    setBusyNotice(false);
+  };
+
+  const stopMaintenance = async () => {
+    setBusyNotice(true);
+    await setMaintenance(false);
+    setBusyNotice(false);
+  };
+
+  const removeNotice = async () => {
+    setBusyNotice(true);
+    await clearSystemNotice();
+    setBusyNotice(false);
   };
 
   const runTest = async (agent) => {
@@ -209,60 +231,143 @@ export default function PengaturanPage({ navigate }) {
   return (
     <AppShell route="/pengaturan" navigate={navigate} title={t("settingsTitle")} subtitle={t("settingsSub")}>
       {isOwner && (
-        <section className="glass-card p-5 space-y-4" style={{ borderColor: "var(--accent-line)" }}>
+        <section className="glass-card p-5 space-y-4" style={{ borderColor: "var(--accent-line)" }} aria-label="Broadcast sistem">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <span className="t-200 font-extrabold uppercase tracking-wide fg-warn">Khusus owner / wakil EDURA</span>
-              <h2 className="t-500 font-extrabold">Broadcast pop-up ke semua layar</h2>
-              <p className="t-300 text-[var(--text-muted)] max-w-[60ch]">
-                Langsung muncul sebagai pop-up di semua tab dan TV sekolah saat ada kendala sistem atau pembaruan.
+              <h2 className="t-500 font-extrabold">Pengumuman sistem &amp; pemeliharaan</h2>
+              <p className="t-300 text-[var(--text-muted)] max-w-[62ch]">
+                Pilih sasaran pop-up: dashboard + TV untuk kendala/pembaruan, layar login untuk pemberitahuan masuk, atau
+                mode pemeliharaan yang menutup semua akses sekolah.
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {SYSTEM_TEMPLATES.map((tpl) => (
-                <button key={tpl.id} type="button" onClick={() => applyTemplate(tpl)} className="btn btn-ghost btn-sm">
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => {
+                    applyTemplate(tpl);
+                    if (tpl.severity === "danger" && /pemeliharaan|maintenance/i.test(tpl.title)) setSysAudience("maintenance");
+                  }}
+                  className="btn btn-ghost btn-sm"
+                >
                   Template {tpl.id}
                 </button>
               ))}
             </div>
           </div>
 
-          <form onSubmit={sendSystemPopup} className="grid grid-cols-1 md:grid-cols-12 gap-3">
-            <div className="md:col-span-3">
-              <GlassSelect
-                value={sysSeverity}
-                onChange={setSysSeverity}
-                className="w-full"
-                ariaLabel="Tingkat keparahan"
-                options={[
-                  { value: "warning", label: "Kendala (kuning)" },
-                  { value: "info", label: "Pembaruan (hijau)" },
-                  { value: "danger", label: "Darurat (merah)" },
-                ]}
-              />
+          {(systemNotice || maintenance) && (
+            <div className="glass-tile p-3.5 space-y-2" role="status">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`badge ${maintenance ? "badge-danger" : systemNotice?.severity === "danger" ? "badge-danger" : systemNotice?.severity === "warning" ? "badge-warn" : "badge-accent"}`}>
+                  {maintenance ? "Pemeliharaan aktif" : "Pop-up aktif"}
+                </span>
+                {systemNotice?.title && <strong className="t-300">{systemNotice.title}</strong>}
+                <span className="t-200 text-[var(--text-muted)]">
+                  {maintenance ? "login + semua peran sekolah diblokir" : systemNotice?.audience === "login" ? "tampil di layar login" : "tampil di dashboard & TV"}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {maintenance ? (
+                  <button type="button" onClick={stopMaintenance} disabled={busyNotice} className="btn btn-primary btn-sm">
+                    <Icon name={busyNotice ? "loader" : "check"} size={13} className={busyNotice ? "animate-spin" : ""} /> Matikan pemeliharaan
+                  </button>
+                ) : (
+                  <button type="button" onClick={removeNotice} disabled={busyNotice} className="btn btn-ghost btn-sm">
+                    <Icon name={busyNotice ? "loader" : "close"} size={13} className={busyNotice ? "animate-spin" : ""} /> Hapus pengumuman
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="md:col-span-9">
+          )}
+
+          <form onSubmit={sendSystemPopup} className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="t-200 font-bold text-[var(--text-muted)] block mb-1.5" htmlFor="sys-audience">
+                  Sasaran pop-up
+                </label>
+                <GlassSelect
+                  id="sys-audience"
+                  value={sysAudience}
+                  onChange={setSysAudience}
+                  className="w-full"
+                  ariaLabel="Sasaran pop-up"
+                  options={[
+                    { value: "app", label: "Dashboard & TV (kendala / info)" },
+                    { value: "login", label: "Layar login saja" },
+                    { value: "all", label: "Dashboard, TV & login" },
+                    { value: "maintenance", label: "Pemeliharaan — blokir akses" },
+                  ]}
+                />
+              </div>
+              <div>
+                <label className="t-200 font-bold text-[var(--text-muted)] block mb-1.5" htmlFor="sys-severity">
+                  Tingkat
+                </label>
+                <GlassSelect
+                  id="sys-severity"
+                  value={sysSeverity}
+                  onChange={setSysSeverity}
+                  className="w-full"
+                  ariaLabel="Tingkat keparahan"
+                  disabled={sysAudience === "maintenance"}
+                  options={[
+                    { value: "warning", label: "Kendala (kuning)" },
+                    { value: "info", label: "Pembaruan (hijau)" },
+                    { value: "danger", label: "Darurat (merah)" },
+                  ]}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="t-200 font-bold text-[var(--text-muted)] block mb-1.5" htmlFor="sys-title">
+                Judul
+              </label>
               <input
+                id="sys-title"
                 type="text"
                 value={sysTitle}
                 onChange={(e) => setSysTitle(e.target.value)}
                 placeholder="Judul pengumuman sistem…"
-                aria-label="Judul pengumuman sistem"
                 className="w-full glass-input rounded-2xl px-4 py-2.5 t-400 font-bold"
               />
             </div>
-            <div className="md:col-span-9">
+
+            <div>
+              <label className="t-200 font-bold text-[var(--text-muted)] block mb-1.5" htmlFor="sys-msg">
+                Isi pesan
+              </label>
               <textarea
-                rows={2}
+                id="sys-msg"
+                rows={3}
                 value={sysMsg}
                 onChange={(e) => setSysMsg(e.target.value)}
-                aria-label="Isi pengumuman sistem"
                 className="w-full glass-input rounded-2xl p-3 t-300"
               />
             </div>
-            <div className="md:col-span-3 flex">
-              <button type="submit" className="btn btn-primary w-full">
-                <Icon name="send" size={14} /> Tampilkan pop-up
+
+            {sysAudience === "maintenance" && (
+              <p className="badge badge-danger w-full justify-start py-2 px-3 whitespace-normal text-left">
+                <Icon name="alert" size={12} className="shrink-0" />
+                <span>
+                  Pemeliharaan akan memunculkan pop-up ini di layar login dan menolak masuk untuk semua peran sekolah. Owner
+                  dan EDURA Admin tetap bisa masuk.
+                </span>
+              </p>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                disabled={busyNotice}
+                className={`btn ${sysAudience === "maintenance" ? "btn-danger" : "btn-primary"}`}
+              >
+                <Icon name={busyNotice ? "loader" : sysAudience === "maintenance" ? "alert" : "send"} size={14} className={busyNotice ? "animate-spin" : ""} />
+                {sysAudience === "maintenance" ? "Aktifkan pemeliharaan" : sysAudience === "login" ? "Pasang di layar login" : "Tampilkan pop-up"}
               </button>
             </div>
           </form>
@@ -301,20 +406,28 @@ export default function PengaturanPage({ navigate }) {
 
             <div className="glass-tile p-4 flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="t-400 font-extrabold">Mode pemeliharaan</div>
+                <div className="t-400 font-extrabold flex items-center gap-2">
+                  Status pemeliharaan
+                  <span className={`badge ${maintenance ? "badge-danger" : "badge-ok"}`}>{maintenance ? "Aktif" : "Normal"}</span>
+                </div>
                 <p className="t-200 text-[var(--text-muted)] max-w-[46ch]">
-                  Semua akses sekolah berhenti; Owner dan EDURA Admin tetap masuk. Disimpan ke server.
+                  {maintenance
+                    ? "Semua peran sekolah diblokir; Owner dan EDURA Admin tetap bisa masuk."
+                    : "Aplikasi berjalan normal. Aktifkan lewat kartu Pengumuman sistem di atas."}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setMaintenance(!maintenance)}
-                disabled={!isOwner}
-                aria-pressed={maintenance}
-                className={`btn btn-sm ${maintenance ? "btn-danger" : "btn-ghost"}`}
-              >
-                {maintenance ? "Aktif" : "Nonaktif"}
-              </button>
+              {isOwner ? (
+                <button
+                  type="button"
+                  onClick={() => (maintenance ? stopMaintenance() : setSysAudience("maintenance"))}
+                  disabled={busyNotice}
+                  className={`btn btn-sm ${maintenance ? "btn-primary" : "btn-ghost"}`}
+                >
+                  {maintenance ? "Matikan" : "Atur di atas"}
+                </button>
+              ) : (
+                <span className="badge badge-muted">Hanya owner</span>
+              )}
             </div>
 
             <div className="glass-tile p-4 grid grid-cols-2 sm:grid-cols-4 gap-2 t-200">

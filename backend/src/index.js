@@ -165,7 +165,7 @@ function controlKey(req) {
 
 function isOwner(req) {
   const token = readToken(req);
-  if (token?.role === "owner") return true;
+  if (token?.role === "owner" || token?.role === "edura_admin") return true;
   return secretMatches(controlKey(req), process.env.OWNER_CONTROL_KEY);
 }
 
@@ -525,14 +525,61 @@ app.get("/health", async (_req, res) => {
   }
 });
 
+async function readSystemNotice() {
+  const raw = await metaGet("system_notice");
+  if (!raw) return null;
+  try {
+    const notice = JSON.parse(raw);
+    if (!notice?.title || !notice?.message) return null;
+    return notice;
+  } catch {
+    return null;
+  }
+}
+
 app.get("/api/system/status", async (_req, res) => {
   try {
     const maintenance = (await metaGet("maintenance")) === "1";
     const cutoff = await metaGet("entry_cutoff");
-    res.json({ maintenance, api: "online", database: "turso", entryCutoff: cutoff || "06.30" });
+    const notice = await readSystemNotice();
+    res.json({ maintenance, notice, api: "online", database: "turso", entryCutoff: cutoff || "06.30" });
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }
+});
+
+/** Owner / EDURA admin broadcast: stored in meta so login, dashboard and TV
+ *  all read the same notice. Passing active:false clears it. */
+app.post("/api/system/notice", async (req, res) => {
+  const token = readToken(req);
+  const allowed = token && ["owner", "edura_admin"].includes(token.role);
+  if (!allowed && !isOwner(req)) return res.status(403).json({ error: "Hanya owner / EDURA admin" });
+  const { severity = "info", title = "", message = "", active = true, audience = "app" } = req.body || {};
+  if (!active) {
+    await metaSet("system_notice", "");
+    return res.json({ ok: true, notice: null });
+  }
+  const cleanTitle = String(title).trim();
+  const cleanMsg = String(message).trim();
+  if (cleanTitle.length < 4 || cleanMsg.length < 8) {
+    return res.status(400).json({ error: "Judul minimal 4 karakter dan isi minimal 8 karakter" });
+  }
+  if (!["info", "warning", "danger"].includes(severity)) {
+    return res.status(400).json({ error: "Tingkat harus info, warning atau danger" });
+  }
+  const cleanAudience = ["app", "login", "all"].includes(audience) ? audience : "app";
+  const notice = {
+    id: `sys-${Date.now()}`,
+    severity,
+    title: cleanTitle.slice(0, 120),
+    message: cleanMsg.slice(0, 600),
+    audience: cleanAudience,
+    author: token?.email ? `${token.email} (${token.role})` : "Owner EDURA",
+    at: new Date().toISOString(),
+    time: new Date(Date.now() + 7 * 3600000).toISOString().slice(11, 16).replace(":", "."),
+  };
+  await metaSet("system_notice", JSON.stringify(notice));
+  res.json({ ok: true, notice });
 });
 
 app.post("/api/system/maintenance", async (req, res) => {
@@ -584,10 +631,13 @@ app.get("/api/auth/roles", (_req, res) => {
   });
 });
 
-app.post("/api/auth/session", rateLimit, (req, res) => {
+app.post("/api/auth/session", rateLimit, async (req, res) => {
   const role = String(req.body?.role || "");
   const env = ROLE_ENV[role];
   if (!env) return res.status(400).json({ error: "Peran tidak dikenal" });
+  if (!["owner", "edura_admin"].includes(role) && (await metaGet("maintenance")) === "1") {
+    return res.status(423).json({ error: "Sistem sedang dalam pemeliharaan. Akses ditutup sementara.", maintenance: true });
+  }
   if (process.env[env[0]] && process.env[env[1]]) {
     return res.status(409).json({ error: "Peran ini memakai email & kata sandi", configured: true });
   }
@@ -606,6 +656,9 @@ app.post("/api/auth/login", rateLimit, async (req, res) => {
   const identifier = email || username;
   const env = ROLE_ENV[role];
   const configured = env ? [process.env[env[0]], process.env[env[1]]] : [];
+  if (!["owner", "edura_admin"].includes(role) && (await metaGet("maintenance")) === "1") {
+    return res.status(423).json({ error: "Sistem sedang dalam pemeliharaan. Akses ditutup sementara.", maintenance: true });
+  }
   if (!configured[0] || !configured[1]) {
     return res.status(503).json({ error: "Peran ini belum dikonfigurasi di server", role, unconfigured: true });
   }

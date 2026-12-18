@@ -100,6 +100,7 @@ export const api = {
     req("/api/attendance/scan", { method: "POST", body: { qrCode, timeMins, mode }, timeout: 9000 }),
   history: (days = 7) => req(`/api/attendance/history?days=${days}`),
   setMaintenance: (enabled) => req("/api/system/maintenance", { method: "POST", body: { enabled }, auth: true }),
+  setSystemNotice: (notice) => req("/api/system/notice", { method: "POST", body: notice, auth: true, timeout: 12000 }),
   saveSettings: (body) => req("/api/system/settings", { method: "POST", body, auth: true }),
   telegramChatId: (chatId) => req("/api/system/settings", { method: "POST", body: { telegramChatId: chatId }, auth: true }),
   fetchUrl: (url) => req(`/api/fetch?url=${encodeURIComponent(url)}`, { timeout: 15000 }),

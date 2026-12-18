@@ -511,6 +511,19 @@ export function EduraProvider({ children }) {
   const [authRequired, setAuthRequired] = useState(false);
 
   const [systemAlert, setSystemAlert] = useState(null);
+  const [systemNotice, setSystemNotice] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("edura_system_notice") || "null");
+    } catch {
+      return null;
+    }
+  });
+  const dismissedNoticeRef = useRef("");
+  useEffect(() => {
+    try {
+      dismissedNoticeRef.current = localStorage.getItem("edura_notice_dismissed") || "";
+    } catch {}
+  }, []);
   const [maintenance, setMaintenance] = useState(() => {
     try {
       return localStorage.getItem("edura_maintenance") === "1";
@@ -728,6 +741,31 @@ export function EduraProvider({ children }) {
 
   /** Makes sure we hold a token: reuses the stored one, otherwise asks the
    *  server for a scoped session token for the current role (when allowed). */
+  const rememberNotice = useCallback((notice) => {
+    setSystemNotice(notice);
+    try {
+      if (notice) localStorage.setItem("edura_system_notice", JSON.stringify(notice));
+      else localStorage.removeItem("edura_system_notice");
+    } catch {}
+  }, []);
+
+  /** Public status check so the login screen can show maintenance + notice
+   *  before anyone signs in. */
+  const refreshSystemStatus = useCallback(async () => {
+    const res = await settle(api.status());
+    if (!res.ok || !res.data) return null;
+    if (typeof res.data.maintenance === "boolean") setMaintenance(res.data.maintenance);
+    if (res.data.entryCutoff) setSchool((s) => ({ ...s, entryCutoff: res.data.entryCutoff }));
+    if (res.data.notice !== undefined) {
+      const notice = res.data.notice || null;
+      rememberNotice(notice);
+      if (notice && (notice.audience === "app" || notice.audience === "all") && notice.id !== dismissedNoticeRef.current) {
+        setSystemAlert({ ...notice, timestamp: notice.time || notice.timestamp || "" });
+      }
+    }
+    return res.data;
+  }, [rememberNotice]);
+
   const ensureSession = useCallback(async (role) => {
     if (tokenStore.get()) return true;
     const res = await settle(api.session(role));
@@ -780,10 +818,16 @@ export function EduraProvider({ children }) {
       }
 
       if (statusRes.ok && statusRes.data) {
-        if (typeof statusRes.data.maintenance === "boolean" && ["owner", "edura_admin"].includes(getUser().role)) {
-          setMaintenance(statusRes.data.maintenance);
-        }
+        if (typeof statusRes.data.maintenance === "boolean") setMaintenance(statusRes.data.maintenance);
         if (statusRes.data.entryCutoff) setSchool((s) => ({ ...s, entryCutoff: statusRes.data.entryCutoff }));
+        if (statusRes.data.notice !== undefined) {
+          const notice = statusRes.data.notice || null;
+          rememberNotice(notice);
+          if (notice && (notice.audience === "app" || notice.audience === "all") && notice.id !== dismissedNoticeRef.current) {
+            setSystemAlert({ ...notice, timestamp: notice.time || notice.timestamp || "" });
+          }
+          if (!notice) setSystemAlert(null);
+        }
       }
       if (agentsRes.ok && agentsRes.data) {
         setServerAgents(agentsRes.data);
@@ -801,12 +845,13 @@ export function EduraProvider({ children }) {
       setHydrating(false);
       flushQueue();
     },
-    [applyBundle, flushQueue, getUser, saveCache]
+    [applyBundle, flushQueue, getUser, rememberNotice, saveCache]
   );
 
   useEffect(() => {
     queueRef.current = readQueue();
     setSyncPending(queueRef.current.length);
+    refreshSystemStatus();
     refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -873,6 +918,7 @@ export function EduraProvider({ children }) {
         return { ok: true };
       }
       if (res.error && res.error.status === 401) return { ok: false, error: "Email atau password salah" };
+      if (res.error && res.error.status === 423) return { ok: false, error: res.error.message || "Sistem sedang dalam pemeliharaan. Akses ditutup sementara.", maintenance: true };
       if (res.error && res.error.status === 429) return { ok: false, error: "Terlalu banyak percobaan. Tunggu beberapa menit." };
       if (res.error && res.error.isOffline) {
         tokenStore.set("");
@@ -891,6 +937,9 @@ export function EduraProvider({ children }) {
         await refresh({ silent: true });
         return { ok: true, localSession: true };
       }
+      if (session.error && session.error.status === 423) {
+        return { ok: false, error: "Sistem sedang dalam pemeliharaan. Akses ditutup sementara.", maintenance: true };
+      }
       if (session.error && session.error.status === 403) {
         return { ok: false, error: "Sesi lokal dimatikan di server. Hubungi admin untuk akun." };
       }
@@ -904,7 +953,7 @@ export function EduraProvider({ children }) {
       setUser({ name: name || identifier, role, email: identifier, classId: "6A" });
       return { ok: true, unconfigured: true };
     },
-    [refresh, toast]
+    [refresh, toast, ensureSession]
   );
 
   const logout = useCallback(() => {
@@ -1610,45 +1659,101 @@ export function EduraProvider({ children }) {
 
   /* -------------------------------------------------- system alert & TV */
 
+  /** Publishes the system pop-up. `kind` decides where it lands:
+   *  kendala/update/darurat → dashboard (+ TV), maintenance → login + block. */
   const triggerSystemAlert = useCallback(
-    ({ severity, title, message }) => {
-      const payload = {
+    async ({ severity, title, message, kind = "kendala", audience = "app" }) => {
+      const local = {
         id: `sys-${Date.now()}`,
+        kind,
         severity: severity || "info",
+        audience,
         title,
         message,
         author: `${getUser().name} (Owner / Wakil EDURA)`,
         timestamp: hhmm(),
+        at: new Date().toISOString(),
       };
-      setSystemAlert(payload);
-      broadcast("SYSTEM_ALERT", payload);
-      addAudit(getUser().name, "Broadcast Pop-up Sistem", `${title}`);
-      toast("Pop-up sistem dikirim live ke semua layar!", "ok");
+      let saved = local;
+      const res = await settle(api.setSystemNotice({ severity: local.severity, title, message, audience, active: true }));
+      if (res.ok && res.data?.notice) {
+        saved = { ...res.data.notice, kind, timestamp: res.data.notice.time || local.timestamp };
+        rememberNotice(saved);
+        setOffline(false);
+      } else {
+        rememberNotice(local);
+        if (!res.error?.isOffline) toast("Pengumuman tersimpan lokal — server menolak, cek sesi.", "warn");
+      }
+      if (audience === "app" || audience === "all") {
+        setSystemAlert(saved);
+        broadcast("SYSTEM_ALERT", saved);
+      } else {
+        setSystemAlert(null);
+      }
+      addAudit(getUser().name, kind === "maintenance" ? "Aktifkan Mode Pemeliharaan" : "Broadcast Pop-up Sistem", `${title}`);
+      toast(
+        kind === "maintenance"
+          ? "Mode pemeliharaan aktif — pop-up tampil di layar login dan akses ditutup."
+          : audience === "login"
+          ? "Pop-up dipasang di layar login."
+          : "Pop-up sistem dikirim ke semua dashboard!",
+        "ok"
+      );
+      return saved;
     },
-    [addAudit, broadcast, toast, getUser]
+    [addAudit, broadcast, toast, getUser, rememberNotice]
   );
 
-  const dismissSystemAlert = useCallback(() => {
+  const clearSystemNotice = useCallback(async () => {
+    const res = await settle(api.setSystemNotice({ active: false }));
+    rememberNotice(null);
     setSystemAlert(null);
     broadcast("SYSTEM_ALERT", null);
-  }, [broadcast]);
+    if (!res.ok && !res.error?.isOffline) toast("Server tidak bisa dihubungi — pengumuman lokal dihapus.", "warn");
+    else toast("Pengumuman sistem dihapus dari semua layar.", "ok");
+    addAudit(getUser().name, "Hapus Pengumuman Sistem", "Pengumuman sistem dimatikan");
+  }, [addAudit, broadcast, toast, getUser, rememberNotice]);
+
+  const dismissSystemAlert = useCallback(() => {
+    const id = systemAlert?.id || "";
+    if (id) {
+      try {
+        dismissedNoticeRef.current = id;
+        localStorage.setItem("edura_notice_dismissed", id);
+      } catch {}
+    }
+    setSystemAlert(null);
+    broadcast("SYSTEM_ALERT", null);
+  }, [broadcast, systemAlert]);
 
   /** Maintenance is a server flag when an owner/admin session exists, local otherwise. */
   const setMaintenanceMode = useCallback(
-    async (enabled) => {
+    async (enabled, { title = "", message = "" } = {}) => {
       const next = typeof enabled === "function" ? Boolean(enabled(maintenance)) : Boolean(enabled);
       setMaintenance(next);
       const res = await settle(api.setMaintenance(next));
       if (res.ok) {
         setOffline(false);
-        toast(next ? "Mode pemeliharaan aktif di server." : "Mode pemeliharaan dimatikan.", "ok");
       } else {
         toast("Gagal mengubah mode pemeliharaan di server — disimpan lokal.", "warn");
       }
-      const actor = getUser().name;
-      addAudit(actor, next ? "Aktifkan Mode Pemeliharaan" : "Matikan Mode Pemeliharaan", "Status diterapkan ke seluruh perangkat");
+      if (next) {
+        await triggerSystemAlert({
+          kind: "maintenance",
+          severity: "danger",
+          audience: "login",
+          title: title || "Sistem sedang dalam pemeliharaan",
+          message:
+            message ||
+            "Akses sekolah ditutup sementara untuk pemeliharaan. Semua data absensi tersimpan aman. Silakan coba lagi nanti.",
+        });
+      } else {
+        if (systemNotice?.kind === "maintenance") await clearSystemNotice();
+        else toast("Mode pemeliharaan dimatikan.", "ok");
+      }
+      addAudit(getUser().name, next ? "Aktifkan Mode Pemeliharaan" : "Matikan Mode Pemeliharaan", "Status diterapkan ke seluruh perangkat");
     },
-    [addAudit, getUser, maintenance, toast]
+    [addAudit, clearSystemNotice, getUser, maintenance, systemNotice, toast, triggerSystemAlert]
   );
 
   const createTvAccount = useCallback(
@@ -2055,6 +2160,7 @@ export function EduraProvider({ children }) {
     offline,
     authRequired,
     ensureSession,
+    refreshSystemStatus,
     syncPending,
     lastSync,
     dataSource,
@@ -2114,6 +2220,9 @@ export function EduraProvider({ children }) {
     regeneratePairingCode,
     triggerSystemAlert,
     dismissSystemAlert,
+    clearSystemNotice,
+    systemNotice,
+    maintenanceOn: maintenance,
     addAudit,
     // system
     systemAlert,

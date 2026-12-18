@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { THEMES, useEdura } from "../store/eduraStore";
 import { api, settle } from "../lib/api";
 import { useT } from "../i18n/translations";
 import Icon from "../components/Icon";
+import SystemBroadcastModal from "../components/SystemBroadcastModal";
 import { Skeleton } from "../components/Skeleton";
 
 const ROLES = [
@@ -15,7 +16,7 @@ const ROLES = [
 ];
 
 export default function LoginPage({ navigate }) {
-  const { school, login, setUser, theme, setTheme, lang, setLang, toast } = useEdura();
+  const { school, login, theme, setTheme, lang, setLang, toast, maintenance, systemNotice, systemAlert, refreshSystemStatus } = useEdura();
   const t = useT(lang);
   const [role, setRole] = useState("admin");
   const [username, setUsername] = useState("kepsek.sdncb09");
@@ -25,15 +26,47 @@ export default function LoginPage({ navigate }) {
   const [configured, setConfigured] = useState(null);
   const [showPassword, setShowPassword] = useState(false);
 
+  const [noticeSeen, setNoticeSeen] = useState("");
+  const [ownerBypass, setOwnerBypass] = useState(false);
+
   useEffect(() => {
     let alive = true;
     settle(api.roles()).then((res) => {
       if (alive && res.ok && res.data?.roles) setConfigured(res.data.roles);
     });
+    refreshSystemStatus();
+    const timer = setInterval(() => refreshSystemStatus(), 30000);
     return () => {
       alive = false;
+      clearInterval(timer);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // notifikasi yang ditujukan ke layar login / semua layar
+  const loginNotice = useMemo(() => {
+    if (ownerBypass) return null;
+    const candidates = [systemAlert, systemNotice].filter(Boolean);
+    const found = candidates.find((n) => n.audience === "login" || n.audience === "all" || n.kind === "maintenance");
+    if (found) {
+      if (found.kind !== "maintenance" && found.id === noticeSeen) return null;
+      return found;
+    }
+    // maintenance without a stored notice still gets a blocking pop-up
+    if (maintenance) {
+      return {
+        id: "maintenance-default",
+        kind: "maintenance",
+        severity: "danger",
+        audience: "login",
+        title: "Sistem sedang dalam pemeliharaan",
+        message:
+          "Akses sekolah ditutup sementara untuk pemeliharaan. Semua data absensi tersimpan aman. Silakan coba lagi nanti.",
+        author: "Owner EDURA",
+      };
+    }
+    return null;
+  }, [systemAlert, systemNotice, noticeSeen, maintenance, ownerBypass]);
 
   const selectRole = (r) => {
     setRole(r.id);
@@ -49,6 +82,11 @@ export default function LoginPage({ navigate }) {
       setError("Email dan kata sandi wajib diisi.");
       return;
     }
+    if (maintenance && !["owner", "edura_admin"].includes(role)) {
+      setError("Sistem sedang dalam pemeliharaan. Akses ditutup sementara.");
+      refreshSystemStatus();
+      return;
+    }
     setBusy(true);
     const res = await login({ role, email: username.trim(), password, name: r.name });
     setBusy(false);
@@ -57,11 +95,26 @@ export default function LoginPage({ navigate }) {
       navigate(r.dest);
       return;
     }
+    if (res.maintenance) refreshSystemStatus();
     setError(res.error || "Belum bisa masuk. Periksa email dan kata sandi.");
   };
 
+  const roleBlocked = maintenance && !["owner", "edura_admin"].includes(role);
+
   return (
     <div className="min-h-dvh ambient-canvas text-[var(--text-main)] flex items-center justify-center p-4" style={{ paddingTop: "calc(16px + env(safe-area-inset-top))" }}>
+      {loginNotice && (
+        <SystemBroadcastModal
+          notice={loginNotice}
+          blocking={loginNotice.kind === "maintenance"}
+          onDismiss={() => setNoticeSeen(loginNotice.id)}
+          allowOwnerBypass={loginNotice.kind === "maintenance"}
+          onOwnerBypass={() => {
+            setOwnerBypass(true);
+            selectRole(ROLES.find((r) => r.id === "owner"));
+          }}
+        />
+      )}
       <main className="relative z-10 w-full max-w-[440px] glass-card-strong p-6 sm:p-7 space-y-5 anim-pop-in">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 glass-tile px-3 py-2 rounded-full t-200 font-bold uppercase tracking-wide text-[var(--text-muted)]">
@@ -115,9 +168,11 @@ export default function LoginPage({ navigate }) {
                 type="button"
                 onClick={() => selectRole(r)}
                 aria-pressed={role === r.id}
-                className={`py-2.5 px-2 rounded-2xl t-200 font-bold cursor-pointer transition flex flex-col items-center gap-1 min-h-[56px] ${
+                disabled={maintenance && !["owner", "edura_admin"].includes(r.id)}
+                title={maintenance && !["owner", "edura_admin"].includes(r.id) ? "Ditutup selama pemeliharaan" : undefined}
+                className={`py-2.5 px-2 rounded-2xl t-200 font-bold cursor-pointer transition flex flex-col items-center gap-1 min-h-[56px] disabled:cursor-not-allowed ${
                   role === r.id ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "glass-tile text-[var(--text-muted)]"
-                }`}
+                } ${maintenance && !["owner", "edura_admin"].includes(r.id) ? "opacity-50" : ""}`}
               >
                 <Icon name={r.icon} size={15} />
                 <span className="leading-tight text-center">{roleLabel(r.id, lang)}</span>
@@ -165,14 +220,27 @@ export default function LoginPage({ navigate }) {
             </div>
           </div>
 
+          {maintenance && (
+            <p role="alert" className="badge badge-danger w-full justify-start py-2 px-3 whitespace-normal text-left">
+              <Icon name="alert" size={12} className="shrink-0" />
+              <span>
+                Mode pemeliharaan aktif — hanya Owner dan EDURA Admin yang bisa masuk.
+              </span>
+            </p>
+          )}
+
           {error && (
             <p role="alert" className="badge badge-danger">
               <Icon name="alert" size={12} /> {error}
             </p>
           )}
 
-          <button type="submit" disabled={busy} className="btn btn-primary w-full" style={{ minHeight: 50 }}>
-            {busy ? (
+          <button type="submit" disabled={busy || roleBlocked} className="btn btn-primary w-full" style={{ minHeight: 50 }}>
+            {roleBlocked ? (
+              <>
+                <Icon name="alert" size={16} /> Akses ditutup — pemeliharaan
+              </>
+            ) : busy ? (
               <>
                 <Icon name="loader" size={16} className="animate-spin" /> {t("signingIn")}
               </>
@@ -180,7 +248,7 @@ export default function LoginPage({ navigate }) {
               t("loginBtn")
             )}
           </button>
-          {configured && !configured[role] && (
+          {configured && !configured[role] && !maintenance && (
             <p className="t-200 text-[var(--text-muted)]">
               Server belum punya akun untuk peran ini — masuk memakai data lokal sekolah.
             </p>
