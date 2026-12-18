@@ -414,6 +414,35 @@ Pages `656587d0` (bundle `index-ytoKvlMK.js`).
   route sweep on an empty database shows no demo names and 0 overflow, `node --test` 22/22.
   Deployed: Coolify `finished` + `/health`, Pages `0cf50b05` (bundle `index-PMYAlDRN.js`).
 
+
+## 2j. Auto pulang ikut jadual + env owner/EDURA digabung
+
+**Jadual waktu operasi** (Pengaturan → Sekolah & sistem)
+- Tiga medan: `Batas jam masuk` (cutoff, lalai 06.30), `Auto pulang mulai` (12.30),
+  `Hujung pulang` (14.00). Disimpan dalam `meta.pulang_start` / `meta.pulang_end`, dipulangkan
+  oleh `/api/system/status` + `/api/system/settings` (validasi format `HH.MM`, 400 jika salah).
+- `web/src/lib/schedule.js` (tulen, 10 ujian): `resolveScanMode()` memilih
+  `masuk` → `pulang` secara automatik apabila `nowMins >= pulangStart`; butang "Mulai Pulang"
+  manual masih memaksa pulang lebih awal.
+- **Aktiviti sekolah menang**: aktiviti `kehadiran` / `event` / `pulang` yang aktif hari ini
+  dan sedang berjalan (mengikut `classScope`) direkod sebagai kehadiran aktiviti, bukan pulang —
+  jadi event lewat petang tidak tersalah catat sebagai pulang.
+- `scanQr` dalam store guna `scanModeFor()`; toast & notifikasi ikut mod. `ScanPage`,
+  `ScanSheet`, `WaliDashboardPage` dan `KelasPage` papar lencana `Belajar` / `Pulang (auto)` /
+  `Pulang (manual)` + jam auto pulang.
+
+**Env akaun digabung**
+- `ROLE_ENV_FALLBACK`: `owner` boleh guna `EDURA_ADMIN_*` dan `edura_admin` boleh guna
+  `OWNER_*`; `/api/auth/roles`, `/api/auth/session` dan `/api/auth/login` menyemak kedua-dua
+  pasangan. Diuji: `owner.edura` login sebagai `owner` dan `edura_admin` (200), `admin.edura`
+  login sebagai `edura_admin` dan `owner` (200), sandi salah 401.
+
+**Verifikasi manual** — `node --test` 32/32 (10 ujian jadual baharu); Playwright: suite jadual
+6/6 (medan tetapan, simpan 00.00 → lencana auto pulang, scan ditolak dengan jujur bila belum
+masuk, jadual 12.30 kekal), semua suite lain 0 gagal (pages 30, features 15, system 20, notif 6,
+ai 9, akun 6, axe 6). Deploy: Coolify `finished` + `/health` v1.1.0 (status pulangStart 12.30 /
+pulangEnd 14.00), Pages `5cf7a33a` (bundle `index-DRaWk7Sk.js`).
+
 ## 3. Open items (need a decision or a secret)
 
 1. ~~**Backend redeploy.**~~ Done 2026-12-18: Coolify app `awa-edura-api`
