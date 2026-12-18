@@ -147,6 +147,79 @@ Verified again with Playwright at 360 / 390 / 1440: sheet opens from the dock bu
 manual scan records or reports "sudah tercatat", Escape closes, zero console errors, settings show
 no protocol/Anthropic controls.
 
+## 2c. Second pass (the "semua" list)
+
+**Security**
+- Writes (`POST /api/state/:table`, `DELETE`) require a signed token; delete is admin-only.
+  `GET /api/state/bundle` requires a session too (401 without one, the UI keeps its cache and
+  shows a "Sesi" chip with a one-tap renew).
+- Tokens expire (`TOKEN_TTL_HOURS`, default 12 h). `POST /api/auth/session` issues a **scoped**
+  local-session token for roles without env credentials; `DISABLE_LOCAL_SESSIONS=1` turns that off.
+- Login + session endpoints are rate-limited per IP (`LOGIN_RATE_LIMIT`, default 12 / 5 min → 429).
+- CORS is an allowlist (`ALLOWED_ORIGINS`); the server answers only known origins.
+- `scopeRows()` narrows the bundle: `wali` → own class only, `wali_murid` → own child + own
+  notifications, staff see everything (`HOMEROOM_CLASS`, `PARENT_STUDENT_ID` set the scope).
+- Offline queue stops on 401/403 instead of silently dropping rows.
+
+**Scheduler** (`runScheduler`, every minute, `SCHEDULER=0` disables)
+- Task reminders at H-1 19.00 and 06.00 WIB, written to `notifications` with a real status,
+  sent to the Telegram channel when a bot token + chat id exist (`/api/system/settings`
+  `telegramChatId`, validated), deduplicated with `meta` keys, audit-logged.
+- `pulang_mode` resets for every class just after midnight WIB.
+- Verified against the real endpoint: task created with `due_at` → next tick produced
+  `ntf-rem-<id>-h1` with status "gagal — Bot token atau chat ID channel belum diatur".
+
+**AI streaming**
+- `POST /api/ai/chat/stream` (SSE, `X-Accel-Buffering: no`) → `callProviderStream`.
+- `chatStream()` in `lib/api.js`, used by the bubble and the canvas: the reply card fills in as
+  tokens arrive; a failed stream falls back to the JSON endpoint, then to the local answer.
+
+**Scanner on iPhone** — `lib/qrDecode.js` tries `BarcodeDetector`, otherwise lazily loads
+`public/vendor-jsQR.js` (jsQR 1.4.0, MIT, vendored) and decodes the centre crop. Playwright
+decoded the app's own card with jsQR while `BarcodeDetector` was absent: `EDURA-9F2K-71A`.
+
+**Media** — `lib/image.js` compresses every upload in a canvas (student photo 320² square,
+chat/canvas 960px, announcement 960px, WebP with JPEG fallback) before it reaches state.
+
+**PWA** — `manifest.webmanifest` (icons, shortcuts Scan/Dashboard/Rekap), `sw.js` (navigation
+network-first, hashed assets cache-first, API never cached), registration in production only,
+`_headers` serves the manifest and keeps `sw.js` uncached.
+
+**Tests** — `npm test` in `web/` runs `node --test tests/` (12 tests, 0 fail): exactPercents sums
+to 100, niceScale, attendanceStats, donutSlices, gradeBars (null for a grade without students),
+trendSeries (real records, gaps stay null, Sunday skipped), schoolScoreAverage, topStudents,
+teacherRatings, WIB time helpers, QR format. Pure logic moved to `lib/chartMath.js`, `lib/time.js`,
+`lib/qr.js` so it runs in plain node.
+
+**CRUD** — edit/delete student (dialog prefilled, QR + history untouched), edit/delete teacher,
+change class homeroom teacher, delete class (refused while it has active students), delete task,
+delete announcement, delete info post.
+
+**Batch print** — "Cetak massal satu kelas": pick a class, prints a 2-column A4 grid of cards
+(`@media print` rules), single-card print unchanged.
+
+**Code splitting** — every route except login is `React.lazy` + `<Suspense>` with a
+`SkeletonPage` fallback; the entry chunk dropped from 495 kB to 315 kB, pages are 5–18 kB each.
+
+**Polish**
+- Count-up animation on the gate number (`lib/useCountUp.js`, reduced-motion aware).
+- axe-core (wcag2a + wcag2aa) on `/dashboard/admin`, `/scan`, `/siswa`, `/pengaturan`: 0
+  violations (fixed `nested-interactive` on the charts and `scrollable-region-focusable` on the
+  audit list).
+- TV: `/tv?token=TV-…&kiosk=1` unlocks straight from the URL and hides admin controls.
+- Audit log: filter by action, search, CSV export.
+- WhatsApp Baileys labelled "simulasi" with an explanatory note; chat ID field added to the
+  Telegram panel.
+- Scan sheet + camera labels got ID/EN keys.
+
+**Follow-up verification**
+- `node --test`: 12/12 pass.
+- Playwright route sweep 18 routes × 390/1440: 0 errors, 0 overflow.
+- Playwright feature suite (14 checks): student edit, task add→delete, class guard, batch print,
+  audit export, SW + manifest, TV URL token, 401→200 write auth, jsQR decode, axe ×4 — all pass.
+- Backend curl checks: 401 without token, 401/403 split, scoped parent bundle (1 student, 0
+  teachers, 0 audit), chat-id validation 400, SSE stream error passthrough, scheduler tick.
+
 ## 3. Open items (need a decision or a secret)
 
 1. **Backend redeploy.** `sdncb09-api.awatech.my.id` still runs the previous build (its `/health`
