@@ -72,7 +72,7 @@ export default function AdminDashboardPage({ navigate }) {
                 {lang === "en" ? "Today's Recorded Presence" : "Kehadiran Tercatat Hari Ini"}
               </span>
               <div className="text-[30px] sm:text-[34px] font-extrabold tracking-tight tabular-nums leading-none mt-1">
-                {hadir + terlambat} <span className="text-[14px] font-semibold text-slate-400">/ {activeStudents.length} sampel aktif</span>
+                {hadir + terlambat} <span className="text-[14px] font-semibold text-slate-400">/ {activeStudents.length} siswa aktif</span>
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -129,7 +129,7 @@ export default function AdminDashboardPage({ navigate }) {
                 triggerSystemAlert({
                   severity: "warning",
                   title: "Pemberitahuan Sistem Live",
-                  message: "Pemantauan gerbang pagi aktif. Seluruh wali murid menerima notifikasi Telegram real-time.",
+                  message: "Pemantauan gerbang pagi aktif. Status dikirim ke wali murid melalui Telegram.",
                 })
               }
               className="glass-tile p-3.5 text-left flex flex-col justify-between min-h-[104px] cursor-pointer"
@@ -169,9 +169,9 @@ export default function AdminDashboardPage({ navigate }) {
             <div>
               <h3 className="text-[15px] font-extrabold">Komposisi Kehadiran (Pie Chart)</h3>
             </div>
-            <span className="text-[10.5px] font-bold px-2.5 py-1 rounded-full glass-tile">REAL-TIME</span>
+            <span className="text-[10.5px] font-bold px-2.5 py-1 rounded-full glass-tile">LIVE</span>
           </div>
-          <AttendancePieChart slices={pieSlices} centerLabel="Sampel" centerValue={activeStudents.length} />
+          <AttendancePieChart slices={pieSlices} centerLabel="Siswa" centerValue={activeStudents.length} />
         </section>
 
         <section className="lg:col-span-6 glass-card p-5 space-y-3">

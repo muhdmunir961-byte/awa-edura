@@ -63,7 +63,7 @@ export default function TvDisplayPage({ navigate }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="bg-emerald-500/20 text-emerald-300 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase">
-                  TV BANTUAN KERAJAAN · LIVE SYNC
+                  TV BANTUAN KERAJAAN · LIVE
                 </span>
                 <span className="text-[11px] font-mono text-[var(--text-muted)]">{currentTv?.username}</span>
               </div>

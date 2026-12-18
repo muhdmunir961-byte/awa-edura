@@ -75,7 +75,7 @@ export default function WaliDashboardPage({ navigate }) {
 
           {classStudents.length === 0 ? (
             <div className="glass-tile p-4 text-center text-[12.5px] text-[var(--text-muted)]">
-              Belum ada siswa sampel di {cls?.name}.
+              Belum ada siswa di {cls?.name}.
             </div>
           ) : (
             <div className="space-y-2">

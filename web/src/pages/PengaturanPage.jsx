@@ -56,7 +56,7 @@ export default function PengaturanPage({ navigate }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-amber-300">
-              KHUSUS OWNER / WAKIL EDURA · REAL-TIME POP-UP
+              KHUSUS OWNER / WAKIL EDURA · LIVE POP-UP
             </span>
             <h3 className="text-[17px] font-extrabold">Broadcast Notifikasi Sistem ke Semua Layar</h3>
             <p className="text-[12px] text-[var(--text-muted)]">

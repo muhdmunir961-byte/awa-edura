@@ -382,6 +382,24 @@ export function EduraProvider({ children }) {
     localStorage.setItem("edura_theme", theme);
   }, [theme]);
 
+  // Only EDURA administration and Owner may open the sample workspace. School roles start clean.
+  useEffect(() => {
+    const canUseDemoData = user.role === "edura_admin" || user.role === "owner";
+    if (canUseDemoData) {
+      setClasses((prev) => (prev.length ? prev : INITIAL_CLASSES));
+      setStudents((prev) => (prev.length ? prev : INITIAL_STUDENTS));
+      setAttendance((prev) => (prev.length ? prev : INITIAL_ATTENDANCE));
+      setAnnouncements((prev) => (prev.length ? prev : INITIAL_ANNOUNCEMENTS));
+      setTasks((prev) => (prev.length ? prev : INITIAL_TASKS));
+      setNotifications((prev) => (prev.length ? prev : INITIAL_NOTIFICATIONS));
+    } else {
+      setAttendance([]);
+      setAnnouncements([]);
+      setTasks([]);
+      setNotifications([]);
+    }
+  }, [user.role]);
+
   useEffect(() => {
     localStorage.setItem("edura_lang", lang);
   }, [lang]);
