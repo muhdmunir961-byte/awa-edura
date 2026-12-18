@@ -90,16 +90,18 @@ export const api = {
   status: () => req("/api/system/status", { timeout: 6000 }),
   roles: () => req("/api/auth/roles"),
   login: (body) => req("/api/auth/login", { method: "POST", body, timeout: 10000 }),
+  session: (role) => req("/api/auth/session", { method: "POST", body: { role }, timeout: 10000 }),
   me: () => req("/api/auth/me", { auth: true }),
-  bundle: () => req("/api/state/bundle", { timeout: 12000 }),
-  state: (table) => req(`/api/state/${table}`),
-  push: (table, row) => req(`/api/state/${table}`, { method: "POST", body: row }),
-  remove: (table, id) => req(`/api/state/${table}/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  bundle: () => req("/api/state/bundle", { auth: true, timeout: 12000 }),
+  state: (table) => req(`/api/state/${table}`, { auth: true }),
+  push: (table, row) => req(`/api/state/${table}`, { method: "POST", body: row, auth: true }),
+  remove: (table, id) => req(`/api/state/${table}/${encodeURIComponent(id)}`, { method: "DELETE", auth: true }),
   scan: (qrCode, timeMins, mode) =>
     req("/api/attendance/scan", { method: "POST", body: { qrCode, timeMins, mode }, timeout: 9000 }),
   history: (days = 7) => req(`/api/attendance/history?days=${days}`),
   setMaintenance: (enabled) => req("/api/system/maintenance", { method: "POST", body: { enabled }, auth: true }),
   saveSettings: (body) => req("/api/system/settings", { method: "POST", body, auth: true }),
+  telegramChatId: (chatId) => req("/api/system/settings", { method: "POST", body: { telegramChatId: chatId }, auth: true }),
   fetchUrl: (url) => req(`/api/fetch?url=${encodeURIComponent(url)}`, { timeout: 15000 }),
   agents: () => req("/api/ai/agents"),
   aiTest: (agentId, agent) => req("/api/ai/test", { method: "POST", body: { agentId, agent }, timeout: 20000 }),
@@ -128,6 +130,67 @@ export async function directChat({ baseUrl, model, token, messages, temperature 
   } catch (err) {
     if (err instanceof ApiError) throw err;
     throw new ApiError(err?.name === "AbortError" ? "Provider timeout" : "Gagal menghubungi provider (CORS/token?)", {});
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Streams an OpenAI-compatible answer through the backend (SSE).
+ *  onDelta(deltaText) is called for each chunk; resolves with the full text. */
+export async function chatStream({ payload, onDelta, onMeta, timeout = 40000 }) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const res = await fetch(`${API_BASE}/api/ai/chat/stream`, {
+      method: "POST",
+      signal: controller.signal,
+      headers: { "content-type": "application/json", accept: "text/event-stream" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok || !res.body) {
+      const text = await res.text().catch(() => "");
+      throw new ApiError(text.slice(0, 200) || `Stream gagal (${res.status})`, { status: res.status });
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let full = "";
+    let meta = null;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) continue;
+        let payloadLine = trimmed.slice(5).trim();
+        if (!payloadLine) continue;
+        let obj;
+        try {
+          obj = JSON.parse(payloadLine);
+        } catch {
+          continue;
+        }
+        if (obj.error) throw new ApiError(obj.error, { status: 502 });
+        if (obj.meta) {
+          meta = { ...(meta || {}), ...obj.meta };
+          onMeta?.(obj.meta);
+        }
+        if (obj.delta) {
+          full += obj.delta;
+          onDelta?.(obj.delta);
+        }
+        if (obj.done) {
+          return { text: obj.text || full, latencyMs: obj.latencyMs, agent: obj.agent, sources: meta?.sources || [] };
+        }
+      }
+    }
+    return { text: full, latencyMs: null, agent: null, sources: meta?.sources || [] };
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(err?.name === "AbortError" ? "Stream timeout" : "Gagal membuka stream", {});
   } finally {
     clearTimeout(timer);
   }

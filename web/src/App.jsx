@@ -1,24 +1,28 @@
-import React, { useEffect, useState } from "react";
+import React, { Suspense, lazy, useEffect, useState } from "react";
 import { EduraProvider } from "./store/eduraStore";
 import { NAVIGATE_EVENT } from "./lib/router";
 import LoginPage from "./pages/LoginPage";
-import ScanPage from "./pages/ScanPage";
-import AdminDashboardPage from "./pages/AdminDashboardPage";
-import WaliDashboardPage from "./pages/WaliDashboardPage";
-import SiswaPage from "./pages/SiswaPage";
-import KartuQrPage from "./pages/KartuQrPage";
-import PengumumanPage from "./pages/PengumumanPage";
-import EduraCanvasPage from "./pages/EduraCanvasPage";
-import TvDisplayPage from "./pages/TvDisplayPage";
-import IntegrasiPage from "./pages/IntegrasiPage";
-import RekapPage from "./pages/RekapPage";
-import NotifikasiPage from "./pages/NotifikasiPage";
-import PengaturanPage from "./pages/PengaturanPage";
-import KelasPage from "./pages/KelasPage";
-import GuruPage from "./pages/GuruPage";
-import PenilaianPage from "./pages/PenilaianPage";
-import InfoPage from "./pages/InfoPage";
-import InformasiPage from "./pages/InformasiPage";
+import { SkeletonPage } from "./components/Skeleton";
+
+/* Route-level code splitting: the login page ships in the main chunk, every
+   other page is loaded on first visit with a skeleton fallback. */
+const ScanPage = lazy(() => import("./pages/ScanPage"));
+const AdminDashboardPage = lazy(() => import("./pages/AdminDashboardPage"));
+const WaliDashboardPage = lazy(() => import("./pages/WaliDashboardPage"));
+const SiswaPage = lazy(() => import("./pages/SiswaPage"));
+const KartuQrPage = lazy(() => import("./pages/KartuQrPage"));
+const PengumumanPage = lazy(() => import("./pages/PengumumanPage"));
+const EduraCanvasPage = lazy(() => import("./pages/EduraCanvasPage"));
+const TvDisplayPage = lazy(() => import("./pages/TvDisplayPage"));
+const IntegrasiPage = lazy(() => import("./pages/IntegrasiPage"));
+const RekapPage = lazy(() => import("./pages/RekapPage"));
+const NotifikasiPage = lazy(() => import("./pages/NotifikasiPage"));
+const PengaturanPage = lazy(() => import("./pages/PengaturanPage"));
+const KelasPage = lazy(() => import("./pages/KelasPage"));
+const GuruPage = lazy(() => import("./pages/GuruPage"));
+const PenilaianPage = lazy(() => import("./pages/PenilaianPage"));
+const InfoPage = lazy(() => import("./pages/InfoPage"));
+const InformasiPage = lazy(() => import("./pages/InformasiPage"));
 
 function normalizePath(p) {
   if (!p || p === "/") return "/";
@@ -48,48 +52,70 @@ function RouterView() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  let element;
   switch (route) {
     case "/":
-      return <LoginPage navigate={navigate} />;
+      element = <LoginPage navigate={navigate} />;
+      break;
     case "/scan":
     case "/demo":
-      return <ScanPage navigate={navigate} />;
+      element = <ScanPage navigate={navigate} />;
+      break;
     case "/dashboard":
     case "/dashboard/admin":
-      return <AdminDashboardPage navigate={navigate} />;
+      element = <AdminDashboardPage navigate={navigate} />;
+      break;
     case "/dashboard/wali-kelas":
-      return <WaliDashboardPage navigate={navigate} />;
+      element = <WaliDashboardPage navigate={navigate} />;
+      break;
     case "/siswa":
-      return <SiswaPage navigate={navigate} />;
+      element = <SiswaPage navigate={navigate} />;
+      break;
     case "/kartu-qr":
-      return <KartuQrPage navigate={navigate} />;
+      element = <KartuQrPage navigate={navigate} />;
+      break;
     case "/pengumuman":
-      return <PengumumanPage navigate={navigate} />;
+      element = <PengumumanPage navigate={navigate} />;
+      break;
     case "/edura-canvas":
-      return <EduraCanvasPage navigate={navigate} />;
+      element = <EduraCanvasPage navigate={navigate} />;
+      break;
     case "/tv":
-      return <TvDisplayPage navigate={navigate} />;
+      element = <TvDisplayPage navigate={navigate} />;
+      break;
     case "/integrasi":
-      return <IntegrasiPage navigate={navigate} />;
+      element = <IntegrasiPage navigate={navigate} />;
+      break;
     case "/rekap":
-      return <RekapPage navigate={navigate} />;
+      element = <RekapPage navigate={navigate} />;
+      break;
     case "/notifikasi":
-      return <NotifikasiPage navigate={navigate} />;
+      element = <NotifikasiPage navigate={navigate} />;
+      break;
     case "/pengaturan":
-      return <PengaturanPage navigate={navigate} />;
+      element = <PengaturanPage navigate={navigate} />;
+      break;
     case "/kelas":
-      return <KelasPage navigate={navigate} />;
+      element = <KelasPage navigate={navigate} />;
+      break;
     case "/guru":
-      return <GuruPage navigate={navigate} />;
+      element = <GuruPage navigate={navigate} />;
+      break;
     case "/penilaian":
-      return <PenilaianPage navigate={navigate} />;
+      element = <PenilaianPage navigate={navigate} />;
+      break;
     case "/info":
-      return <InfoPage navigate={navigate} />;
+      element = <InfoPage navigate={navigate} />;
+      break;
     case "/informasi":
-      return <InformasiPage navigate={navigate} />;
+      element = <InformasiPage navigate={navigate} />;
+      break;
     default:
-      return <LoginPage navigate={navigate} />;
+      element = <LoginPage navigate={navigate} />;
   }
+
+  if (route === "/") return element;
+  return <Suspense fallback={<div className="min-h-dvh ambient-canvas p-4 sm:p-6"><div className="max-w-[1140px] mx-auto"><SkeletonPage variant="dashboard" /></div></div>}>{element}</Suspense>;
 }
 
 export default function App() {

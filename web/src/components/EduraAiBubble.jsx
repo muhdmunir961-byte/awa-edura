@@ -3,6 +3,7 @@ import { useEdura } from "../store/eduraStore";
 import { RichText } from "./RichText";
 import Icon from "./Icon";
 import { Skeleton } from "./Skeleton";
+import { compressImageFile } from "../lib/image";
 
 export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Halaman" }) {
   const {
@@ -12,6 +13,7 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
     activeAgent,
     aiChatMessages,
     pushAiMessage,
+    setAiChatMessages,
     clearAiChat,
     askEduraAi,
     createAnnouncement,
@@ -52,16 +54,16 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
-  const handlePhoto = (e) => {
+  const handlePhoto = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    if (file.size > 3_500_000) {
-      toast("Foto terlalu besar (maks 3,5 MB).", "warn");
-      return;
+    try {
+      const out = await compressImageFile(file, { maxSize: 720, quality: 0.75 });
+      setPhotoUrl(out.dataUrl);
+    } catch (err) {
+      toast(err.message || "Foto tidak bisa diproses.", "warn");
     }
-    const reader = new FileReader();
-    reader.onload = () => setPhotoUrl(String(reader.result || ""));
-    reader.readAsDataURL(file);
   };
 
   const attachUrl = async () => {
@@ -84,18 +86,52 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
 
   const ask = async (payload) => {
     setLoading(true);
-    const res = await askEduraAi({ ...payload, pastMessages: aiChatMessages });
-    pushAiMessage({
-      sender: "ai",
-      text: res.text,
-      via: res.via,
-      error: res.error,
-      latencyMs: res.latencyMs,
-      usage: res.usage,
-      sources: res.sources,
-      draftAction: res.draftAction,
-      published: false,
+    const streamId = `ai-stream-${Date.now()}`;
+    let started = false;
+    const res = await askEduraAi({
+      ...payload,
+      pastMessages: aiChatMessages,
+      onDelta: (delta) => {
+        if (!started) {
+          started = true;
+          pushAiMessage({ id: streamId, sender: "ai", text: delta, streaming: true, via: "menulis…" });
+        } else {
+          setAiChatMessages((prev) => prev.map((m) => (m.id === streamId ? { ...m, text: m.text + delta } : m)));
+        }
+      },
     });
+    if (started) {
+      setAiChatMessages((prev) =>
+        prev.map((m) =>
+          m.id === streamId
+            ? {
+                ...m,
+                text: res.text || m.text,
+                streaming: false,
+                via: res.via,
+                error: res.error,
+                latencyMs: res.latencyMs,
+                usage: res.usage,
+                sources: res.sources,
+                draftAction: res.draftAction,
+                published: false,
+              }
+            : m
+        )
+      );
+    } else {
+      pushAiMessage({
+        sender: "ai",
+        text: res.text,
+        via: res.via,
+        error: res.error,
+        latencyMs: res.latencyMs,
+        usage: res.usage,
+        sources: res.sources,
+        draftAction: res.draftAction,
+        published: false,
+      });
+    }
     setLoading(false);
   };
 

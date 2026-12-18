@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test tests/",
+    "deploy": "node scripts/cf-deploy.mjs dist awa-edura main"
   },
   "dependencies": {
     "qrcode-generator": "^2.0.4",

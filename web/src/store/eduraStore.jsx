@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { api, settle, tokenStore, directChat } from "../lib/api";
+import { api, settle, tokenStore, directChat, chatStream } from "../lib/api";
 
 const EduraContext = createContext(null);
 const CACHE_KEY = "awa_edura_cache_v3";
@@ -232,33 +232,14 @@ const INITIAL_ASSESSMENTS = [
 ];
 
 /* ------------------------------------------------------------------ time --- */
+export { wibNow, isoDate, hhmm, minutesOfDay, minutesToHHMM, capitalize } from "../lib/time";
+import { wibNow, isoDate, hhmm, minutesOfDay, minutesToHHMM, capitalize } from "../lib/time";
 
-/** A Date whose local getters read as Asia/Jakarta (WIB, UTC+7). */
-export function wibNow(base = new Date()) {
-  const utc = base.getTime() + base.getTimezoneOffset() * 60000;
-  return new Date(utc + 7 * 3600000);
-}
-export function isoDate(d = wibNow()) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-export function hhmm(d = wibNow()) {
-  return `${String(d.getHours()).padStart(2, "0")}.${String(d.getMinutes()).padStart(2, "0")}`;
-}
-export function minutesOfDay(d = wibNow()) {
-  return d.getHours() * 60 + d.getMinutes();
-}
-export function minutesToHHMM(mins) {
-  const m = Math.max(0, Math.round(mins));
-  return `${String(Math.floor(m / 60) % 24).padStart(2, "0")}.${String(m % 60).padStart(2, "0")}`;
-}
 const DAY_SHORT = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
 const DAY_LONG = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
-export function randomQrCode() {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const seg = (n) => Array.from({ length: n }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
-  return `EDURA-${seg(4)}-${seg(3)}`;
-}
+export { randomQrCode } from "../lib/qr";
+import { randomQrCode } from "../lib/qr";
 
 /* ---------------------------------------------------- demo attendance seed */
 
@@ -417,6 +398,8 @@ const toTask = (r) => ({
   subject: r.subject,
   title: r.title,
   dueDate: r.due_date,
+  dueAt: r.due_at || null,
+  createdAt: r.created_at || null,
   reminderEnabled: Boolean(Number(r.reminder_enabled)),
   reminders: Number(r.reminder_enabled)
     ? ["Saat dibuat (Terkirim)", "Malam H-1 pukul 19.00 (Terjadwal)", "Pagi 06.00 sebelum masuk (Terjadwal)"]
@@ -518,13 +501,14 @@ export function EduraProvider({ children }) {
   const [infoPosts, setInfoPosts] = useState(INITIAL_INFO);
   const [leaveLetters, setLeaveLetters] = useState(INITIAL_LEAVE);
   const [assessments, setAssessments] = useState(INITIAL_ASSESSMENTS);
-  const [telegram, setTelegram] = useState({ connected: false, token: "", botUsername: INITIAL_SCHOOL.botUsername, lastCheck: null, alertSent: false });
+  const [telegram, setTelegram] = useState({ connected: false, token: "", botUsername: INITIAL_SCHOOL.botUsername, chatId: "", lastCheck: null, alertSent: false });
 
   const [hydrating, setHydrating] = useState(true);
   const [offline, setOffline] = useState(false);
   const [syncPending, setSyncPending] = useState(0);
   const [lastSync, setLastSync] = useState(null);
   const [dataSource, setDataSource] = useState("seed"); // seed | server | cache
+  const [authRequired, setAuthRequired] = useState(false);
 
   const [systemAlert, setSystemAlert] = useState(null);
   const [maintenance, setMaintenance] = useState(() => {
@@ -578,6 +562,7 @@ export function EduraProvider({ children }) {
   const queueRef = useRef([]);
   const flushingRef = useRef(false);
   const hydratingRef = useRef(true);
+  const authWarnedRef = useRef(false);
 
   const { ref: userRef, get: getUser } = useRefValue(user);
   const { ref: auditRef, get: getAudit } = useRefValue(auditLog);
@@ -673,6 +658,13 @@ export function EduraProvider({ children }) {
         if (res.ok) {
           queueRef.current.shift();
           setOffline(false);
+        } else if (res.error?.status === 401 || res.error?.status === 403) {
+          // session expired or not allowed — keep the rows queued, tell the user once
+          if (!authWarnedRef.current) {
+            authWarnedRef.current = true;
+            toast("Sesi berakhir — perubahan menunggu sampai kamu masuk lagi.", "warn");
+          }
+          break;
         } else {
           setOffline(Boolean(res.error?.isOffline));
           if (res.error?.isOffline) break;
@@ -733,10 +725,24 @@ export function EduraProvider({ children }) {
     } catch {}
   }, []);
 
+  /** Makes sure we hold a token: reuses the stored one, otherwise asks the
+   *  server for a scoped session token for the current role (when allowed). */
+  const ensureSession = useCallback(async (role) => {
+    if (tokenStore.get()) return true;
+    const res = await settle(api.session(role));
+    if (res.ok && res.data?.token) {
+      tokenStore.set(res.data.token);
+      authWarnedRef.current = false;
+      return true;
+    }
+    return false;
+  }, []);
+
   const refresh = useCallback(
     async ({ silent = false } = {}) => {
       if (!silent) setHydrating(true);
       hydratingRef.current = true;
+      await ensureSession(getUser().role);
       const [bundleRes, statusRes, agentsRes, tgRes] = await Promise.all([
         settle(api.bundle()),
         settle(api.status()),
@@ -750,6 +756,17 @@ export function EduraProvider({ children }) {
         setOffline(false);
         setLastSync(bundleRes.data.at || new Date().toISOString());
         saveCache(bundleRes.data.rows);
+      } else if (bundleRes.error?.status === 401) {
+        // no valid session: keep whatever we already have, do not pretend the server is offline
+        setOffline(false);
+        try {
+          const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+          if (cached?.payload) {
+            applyBundle(cached.payload);
+            setDataSource("cache");
+          }
+        } catch {}
+        setAuthRequired(true);
       } else {
         setOffline(true);
         try {
@@ -770,8 +787,13 @@ export function EduraProvider({ children }) {
       if (agentsRes.ok && agentsRes.data) {
         setServerAgents(agentsRes.data);
       }
-      if (tgRes.ok && tgRes.data?.connected) {
-        setTelegram((prev) => ({ ...prev, connected: true, botUsername: tgRes.data.botUsername ? `@${tgRes.data.botUsername}` : prev.botUsername }));
+      if (tgRes.ok && tgRes.data) {
+        setTelegram((prev) => ({
+          ...prev,
+          connected: Boolean(tgRes.data.connected),
+          botUsername: tgRes.data.botUsername ? `@${tgRes.data.botUsername}` : prev.botUsername,
+          chatId: tgRes.data.chatId || "",
+        }));
       }
 
       hydratingRef.current = false;
@@ -837,23 +859,46 @@ export function EduraProvider({ children }) {
   const login = useCallback(
     async ({ role, email, password, username, name }) => {
       const identifier = email || username;
+
+      // 1. configured role → real credential login
       const res = await settle(api.login({ role, email: identifier, password }));
       if (res.ok && res.data?.token) {
         tokenStore.set(res.data.token);
-        const nextUser = { name: name || res.data.email, role: res.data.role || role, email: res.data.email, classId: "6A" };
+        authWarnedRef.current = false;
+        setAuthRequired(false);
+        const nextUser = { name: name || res.data.email, role: res.data.role || role, email: res.data.email, classId: res.data.scope?.classId || "6A" };
         setUser(nextUser);
         await refresh({ silent: true });
         return { ok: true };
       }
       if (res.error && res.error.status === 401) return { ok: false, error: "Email atau password salah" };
-      if (res.error && res.error.status === 0) {
-        // offline / demo mode — keep the workspace usable
+      if (res.error && res.error.status === 429) return { ok: false, error: "Terlalu banyak percobaan. Tunggu beberapa menit." };
+      if (res.error && res.error.isOffline) {
         tokenStore.set("");
         setUser({ name: name || identifier, role, email: identifier, classId: "6A" });
         toast("Server tidak terjangkau — masuk dengan data lokal.", "warn");
         return { ok: true, offline: true };
       }
-      // Role not configured on the server (503) → local role session
+
+      // 2. role not configured → ask the server for a scoped local session token
+      const session = await settle(api.session(role));
+      if (session.ok && session.data?.token) {
+        tokenStore.set(session.data.token);
+        authWarnedRef.current = false;
+        setAuthRequired(false);
+        setUser({ name: name || identifier, role, email: identifier, classId: session.data.scope?.classId || "6A" });
+        await refresh({ silent: true });
+        return { ok: true, localSession: true };
+      }
+      if (session.error && session.error.status === 403) {
+        return { ok: false, error: "Sesi lokal dimatikan di server. Hubungi admin untuk akun." };
+      }
+      if (session.error && session.error.isOffline) {
+        tokenStore.set("");
+        setUser({ name: name || identifier, role, email: identifier, classId: "6A" });
+        toast("Server tidak terjangkau — masuk dengan data lokal.", "warn");
+        return { ok: true, offline: true };
+      }
       tokenStore.set("");
       setUser({ name: name || identifier, role, email: identifier, classId: "6A" });
       return { ok: true, unconfigured: true };
@@ -863,6 +908,8 @@ export function EduraProvider({ children }) {
 
   const logout = useCallback(() => {
     tokenStore.set("");
+    authWarnedRef.current = false;
+    setAuthRequired(false);
     setUser({ name: "EDURA Administration", role: "edura_admin", classId: "6A", email: "" });
   }, []);
 
@@ -894,6 +941,72 @@ export function EduraProvider({ children }) {
     [addAudit, persist, toast, getUser]
   );
   const { ref: classesRef } = useRefValue(classes);
+
+  const updateTeacher = useCallback(
+    (id, patch) => {
+      setTeachers((prev) => {
+        const next = prev.map((t) => (t.id === id ? { ...t, ...patch } : t));
+        const changed = next.find((t) => t.id === id);
+        if (changed) {
+          persist("teachers", {
+            id: changed.id,
+            name: changed.name,
+            nip: changed.nip,
+            role: changed.role,
+            subject: changed.subject,
+            class_id: changed.classId,
+            phone: changed.phone,
+            status: changed.status,
+          });
+        }
+        return next;
+      });
+      addAudit(getUser().name, "Ubah Data Guru", `${patch.name || id}`);
+      toast("Data guru diperbarui.", "ok");
+    },
+    [addAudit, persist, toast, getUser]
+  );
+
+  const deleteTeacher = useCallback(
+    (id) => {
+      const tch = teachersRef.current.find((t) => t.id === id);
+      setTeachers((prev) => prev.filter((t) => t.id !== id));
+      settle(api.remove("teachers", id));
+      if (tch) addAudit(getUser().name, "Hapus Guru", `${tch.name} · ${tch.role}`);
+      toast("Guru dihapus.", "ok");
+    },
+    [addAudit, toast, getUser]
+  );
+  const { ref: teachersRef } = useRefValue(teachers);
+
+  const updateClassWali = useCallback(
+    (classId, wali) => {
+      setClasses((prev) => {
+        const next = prev.map((c) => (c.id === classId ? { ...c, wali } : c));
+        const changed = next.find((c) => c.id === classId);
+        if (changed) persist("classes", classRow(changed));
+        return next;
+      });
+      addAudit(getUser().name, "Ubah Wali Kelas", `${classId} → ${wali}`);
+      toast(`Wali kelas ${classId} diperbarui.`, "ok");
+    },
+    [addAudit, persist, toast, getUser]
+  );
+
+  const deleteClass = useCallback(
+    (classId) => {
+      if (studentsRef.current.some((s) => s.classId === classId && s.status === "aktif")) {
+        toast("Kelas masih punya siswa aktif — pindahkan dulu siswanya.", "warn");
+        return false;
+      }
+      setClasses((prev) => prev.filter((c) => c.id !== classId));
+      settle(api.remove("classes", classId));
+      addAudit(getUser().name, "Hapus Kelas", classId);
+      toast(`Kelas ${classId} dihapus.`, "ok");
+      return true;
+    },
+    [addAudit, toast, getUser]
+  );
 
   const addTeacher = useCallback(
     (tch) => {
@@ -958,6 +1071,24 @@ export function EduraProvider({ children }) {
     [addAudit, broadcast, persist, toast, getUser]
   );
 
+  const deleteAnnouncement = useCallback(
+    (id) => {
+      setAnnouncements((prev) => prev.filter((a) => a.id !== id));
+      settle(api.remove("announcements", id));
+      toast("Pengumuman dihapus.", "ok");
+    },
+    [toast]
+  );
+
+  const deleteInfoPost = useCallback(
+    (id) => {
+      setInfoPosts((prev) => prev.filter((p) => p.id !== id));
+      settle(api.remove("info_posts", id));
+      toast("Info dihapus.", "ok");
+    },
+    [toast]
+  );
+
   const createTask = useCallback(
     (tsk) => {
       const item = {
@@ -966,6 +1097,8 @@ export function EduraProvider({ children }) {
         subject: tsk.subject,
         title: tsk.title,
         dueDate: tsk.dueDate,
+        dueAt: tsk.dueAt || null,
+        createdAt: new Date().toISOString(),
         reminderEnabled: true,
         reminders: ["Saat dibuat (Terkirim)", "Malam H-1 pukul 19.00 (Terjadwal)", "Pagi 06.00 sebelum masuk (Terjadwal)"],
       };
@@ -974,13 +1107,38 @@ export function EduraProvider({ children }) {
         broadcast("SYNC_TASKS", next);
         return next;
       });
-      persist("tasks", { id: item.id, class_id: item.classId, subject: item.subject, title: item.title, due_date: item.dueDate, reminder_enabled: 1 });
+      persist("tasks", {
+        id: item.id,
+        class_id: item.classId,
+        subject: item.subject,
+        title: item.title,
+        due_date: item.dueDate,
+        due_at: item.dueAt,
+        created_at: item.createdAt,
+        reminder_enabled: 1,
+      });
       addAudit(getUser().name, "Tambah Tugas Kelas", `${tsk.classId} — ${tsk.subject}: ${tsk.title}`);
       toast(`Tugas ${tsk.subject} dibuat & pengingat Telegram dijadwalkan.`, "ok");
       return item;
     },
     [addAudit, broadcast, persist, toast, getUser]
   );
+
+  const deleteTask = useCallback(
+    (taskId) => {
+      const task = tasksRef.current.find((t) => t.id === taskId);
+      setTasks((prev) => {
+        const next = prev.filter((t) => t.id !== taskId);
+        broadcast("SYNC_TASKS", next);
+        return next;
+      });
+      settle(api.remove("tasks", taskId));
+      if (task) addAudit(getUser().name, "Hapus Tugas", `${task.classId} — ${task.subject}: ${task.title}`);
+      toast("Tugas dihapus.", "ok");
+    },
+    [addAudit, broadcast, toast, getUser]
+  );
+  const { ref: tasksRef } = useRefValue(tasks);
 
   const toggleTaskReminder = useCallback(
     (taskId) => {
@@ -998,7 +1156,7 @@ export function EduraProvider({ children }) {
         );
         broadcast("SYNC_TASKS", next);
         const changed = next.find((t) => t.id === taskId);
-        if (changed) persist("tasks", { id: changed.id, class_id: changed.classId, subject: changed.subject, title: changed.title, due_date: changed.dueDate, reminder_enabled: changed.reminderEnabled ? 1 : 0 });
+        if (changed) persist("tasks", { id: changed.id, class_id: changed.classId, subject: changed.subject, title: changed.title, due_date: changed.dueDate, due_at: changed.dueAt || null, reminder_enabled: changed.reminderEnabled ? 1 : 0 });
         return next;
       });
       toast("Pengaturan pengingat tugas diperbarui.", "ok");
@@ -1128,6 +1286,21 @@ export function EduraProvider({ children }) {
         return true;
       }
       toast(res.error?.message || "Telegram menolak token", "danger");
+      return false;
+    },
+    [toast]
+  );
+
+  const saveTelegramChatId = useCallback(
+    async (chatId) => {
+      const clean = String(chatId || "").trim();
+      const res = await settle(api.telegramChatId(clean));
+      if (res.ok) {
+        setTelegram((prev) => ({ ...prev, chatId: clean }));
+        toast("Chat ID channel Telegram disimpan.", "ok");
+        return true;
+      }
+      toast(res.error?.message || "Gagal menyimpan chat ID", "danger");
       return false;
     },
     [toast]
@@ -1381,6 +1554,40 @@ export function EduraProvider({ children }) {
       return newStu;
     },
     [addAudit, persist, toast, getUser]
+  );
+
+  const updateStudent = useCallback(
+    (studentId, patch) => {
+      setStudents((prev) => {
+        const next = prev.map((s) => {
+          if (s.id !== studentId) return s;
+          const merged = { ...s, ...patch, guardian: { ...s.guardian, ...(patch.guardian || {}) } };
+          return merged;
+        });
+        const changed = next.find((s) => s.id === studentId);
+        if (changed) {
+          persist("students", studentRow(changed));
+          persist("guardians", guardianRow(changed));
+        }
+        return next;
+      });
+      addAudit(getUser().name, "Ubah Data Siswa", `${patch.name || studentId}`);
+      toast("Data siswa diperbarui.", "ok");
+    },
+    [addAudit, persist, toast, getUser]
+  );
+
+  const deleteStudent = useCallback(
+    (studentId) => {
+      const stu = studentsRef.current.find((s) => s.id === studentId);
+      setStudents((prev) => prev.filter((s) => s.id !== studentId));
+      setHistory((prev) => prev.filter((a) => a.studentId !== studentId));
+      settle(api.remove("students", studentId));
+      settle(api.remove("guardians", `gd-${studentId}`));
+      if (stu) addAudit(getUser().name, "Hapus Siswa", `${stu.name} (${stu.classId})`);
+      toast(`${stu?.name || "Siswa"} dihapus.`, "ok");
+    },
+    [addAudit, toast, getUser]
   );
 
   const updateStudentStatus = useCallback(
@@ -1648,7 +1855,7 @@ export function EduraProvider({ children }) {
   }, []);
 
   const askEduraAi = useCallback(
-    async ({ prompt, mode = "bubble", photoUrl = "", url = "", pageContext = "Dashboard", agentId, pastMessages = [] }) => {
+    async ({ prompt, mode = "bubble", photoUrl = "", url = "", pageContext = "Dashboard", agentId, pastMessages = [], onDelta }) => {
       const access = AI_ROLE_ACCESS[getUser().role] || AI_ROLE_ACCESS.wali_murid;
       const canWrite = access.write;
       const agents = aiAgentsRef.current;
@@ -1701,6 +1908,7 @@ export function EduraProvider({ children }) {
       let usage = null;
       let latencyMs = 0;
       let via = "";
+      let sources = [];
 
       if (canTransport || url) {
         const payload = {
@@ -1717,42 +1925,65 @@ export function EduraProvider({ children }) {
           url: url || undefined,
           maxTokens: 900,
         };
-        let res = await settle(api.aiChat(payload));
-        latencyMs = Math.round(performance.now() - started);
-        if (res.ok && res.data?.ok && res.data.text) {
-          text = res.data.text;
-          usage = res.data.usage;
-          via = `${res.data.agent?.name || chosen?.name} · ${res.data.agent?.model || chosen?.model}`;
-        } else {
-          error = res.error?.message || res.data?.error || "Provider AI gagal menjawab";
-          // Fallback: browser → provider directly (when a client token exists)
-          if (chosen?.token?.trim()) {
-            const directStart = performance.now();
-            const direct = await settle(
-              directChat({
-                baseUrl: chosen.baseUrl,
-                model: chosen.model,
-                token: chosen.token,
-                messages: payload.messages,
-                temperature: chosen.temperature,
-              })
-            );
-            if (direct.ok && direct.data.text) {
-              text = direct.data.text;
-              usage = direct.data.usage;
-              latencyMs = Math.round(performance.now() - directStart);
-              via = `${chosen.name} · ${chosen.model} (langsung)`;
-              error = null;
+
+        // Preferred: stream through the backend so text appears as it is generated.
+        if (onDelta) {
+          try {
+            const streamed = await chatStream({
+              payload,
+              onDelta,
+              onMeta: (m) => {
+                if (m.sources) sources = m.sources;
+              },
+            });
+            text = streamed.text || "";
+            latencyMs = streamed.latencyMs || Math.round(performance.now() - started);
+            via = `${streamed.agent?.name || chosen?.name} · ${streamed.agent?.model || chosen?.model}`;
+          } catch (streamErr) {
+            error = streamErr?.message || "Stream gagal";
+          }
+        }
+
+        if (!text) {
+          const res = await settle(api.aiChat(payload));
+          latencyMs = Math.round(performance.now() - started);
+          if (res.ok && res.data?.ok && res.data.text) {
+            text = res.data.text;
+            usage = res.data.usage;
+            via = `${res.data.agent?.name || chosen?.name} · ${res.data.agent?.model || chosen?.model}`;
+            error = null;
+            if (onDelta) onDelta(text);
+          } else {
+            error = res.error?.message || res.data?.error || "Provider AI gagal menjawab";
+            if (chosen?.token?.trim()) {
+              const directStart = performance.now();
+              const direct = await settle(
+                directChat({
+                  baseUrl: chosen.baseUrl,
+                  model: chosen.model,
+                  token: chosen.token,
+                  messages: payload.messages,
+                  temperature: chosen.temperature,
+                })
+              );
+              if (direct.ok && direct.data.text) {
+                text = direct.data.text;
+                usage = direct.data.usage;
+                latencyMs = Math.round(performance.now() - directStart);
+                via = `${chosen.name} · ${chosen.model} (langsung)`;
+                error = null;
+                if (onDelta) onDelta(text);
+              }
             }
           }
         }
       }
 
       if (!text) {
-        // Local deterministic fallback so the assistant still answers without a provider.
         const local = localAnswer({ prompt, mode, canWrite, access, context, url, photoUrl, agents });
         text = local.text;
-        via = canTransport || url ? `Lokal (provider gagal)` : `Lokal · ${chosen?.name || "Edura"}`;
+        via = canTransport || url ? "Lokal (provider gagal)" : `Lokal · ${chosen?.name || "Edura"}`;
+        if (onDelta) onDelta(text);
       }
 
       recordAiUsage(chosen?.id, Number(usage?.total_tokens || 0) || Math.round(text.length / 3.5), latencyMs || Math.round(performance.now() - started));
@@ -1768,11 +1999,11 @@ export function EduraProvider({ children }) {
         latencyMs: latencyMs || Math.round(performance.now() - started),
         via,
         agentId: chosen?.id,
-        sources: url ? [url] : [],
+        sources: url ? sources.length ? sources : [url] : [],
         draftAction: canWrite && mode === "bubble" ? parseDraftAction(prompt, photoUrl) : null,
       };
     },
-    [announcements, getHistory, getSelectedAgentId, getStudents, getUser, pushAiMessage, recordAiUsage, tasks, aiAgentsRef, aiConfigRef, serverAgentsRef]
+    [announcements, getHistory, getSelectedAgentId, getStudents, getUser, recordAiUsage, tasks, aiAgentsRef, aiConfigRef, serverAgentsRef]
   );
 
   /* --------------------------------------------------------------- value */
@@ -1792,6 +2023,8 @@ export function EduraProvider({ children }) {
     saveSchool,
     hydrating,
     offline,
+    authRequired,
+    ensureSession,
     syncPending,
     lastSync,
     dataSource,
@@ -1813,12 +2046,16 @@ export function EduraProvider({ children }) {
     telegram,
     // actions
     addClass,
+    updateClassWali,
+    deleteClass,
     addTeacher,
-    addInfoPost,
+    updateTeacher,
+    deleteTeacher,
     addLeaveLetter,
     approveLeave,
     saveAssessment,
     connectTelegram,
+    saveTelegramChatId,
     reportTelegramDisconnect,
     toast,
     toastMsg,
@@ -1830,9 +2067,15 @@ export function EduraProvider({ children }) {
     deactivateQr,
     activateQr,
     addStudent,
+    updateStudent,
+    deleteStudent,
     updateStudentStatus,
     createAnnouncement,
+    deleteAnnouncement,
+    addInfoPost,
+    deleteInfoPost,
     createTask,
+    deleteTask,
     toggleTaskReminder,
     retryNotification,
     createTvAccount,
@@ -1862,6 +2105,7 @@ export function EduraProvider({ children }) {
     testAgent,
     agentHasTransport,
     aiChatMessages,
+    setAiChatMessages,
     pushAiMessage,
     clearAiChat,
     recordAiUsage,

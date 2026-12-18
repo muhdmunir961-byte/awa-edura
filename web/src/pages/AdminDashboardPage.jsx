@@ -5,6 +5,7 @@ import { StudentPortrait } from "../components/StudentPortrait";
 import { SkeletonChart, SkeletonList } from "../components/Skeleton";
 import Icon from "../components/Icon";
 import { isoDate, useEdura } from "../store/eduraStore";
+import { useCountUp } from "../lib/useCountUp";
 import { useT } from "../i18n/translations";
 import { attendanceStats, classAttendanceRows, donutSlices, gradeBars, trendSeries } from "../lib/stats";
 
@@ -20,6 +21,7 @@ export default function AdminDashboardPage({ navigate }) {
   const recent = classAttendanceRows(students, history)
     .filter((r) => r.record)
     .slice(0, 6);
+  const animatedMasuk = useCountUp(todayStats.masuk);
 
   return (
     <AppShell
@@ -56,7 +58,7 @@ export default function AdminDashboardPage({ navigate }) {
                 <span className="skeleton block mt-2" style={{ width: 120, height: 34 }} />
               ) : (
                 <div className="num t-800 font-extrabold leading-none mt-1.5 flex items-baseline gap-2">
-                  <span className="fg-ok">{todayStats.masuk}</span>
+                  <span className="fg-ok">{animatedMasuk}</span>
                   <span className="t-300 font-semibold text-[var(--text-muted)]">
                     / {todayStats.total} {t("ofActiveStudents")}
                   </span>

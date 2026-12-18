@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { BarChart, DonutChart } from "../components/AnalyticsCharts";
 import { StudentPortrait } from "../components/StudentPortrait";
 import SystemBroadcastModal from "../components/SystemBroadcastModal";
@@ -11,8 +11,24 @@ import { attendanceStats, donutSlices, gradeBars, schoolScoreAverage, teacherRat
 export default function TvDisplayPage({ navigate }) {
   const { school, students, classes, history, tasks, tvAccounts, lang, setLang, infoPosts, leaveLetters, hydrating, user } = useEdura();
   const [activeTvId, setActiveTvId] = useState(tvAccounts[0]?.id || "");
+  const pendingAutoToken = useRef(null);
   const [tokenInput, setTokenInput] = useState("");
-  const [unlocked, setUnlocked] = useState(false);
+  const [unlocked, setUnlocked] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlToken = (params.get("token") || "").trim().toUpperCase();
+      if (!urlToken) return false;
+      const match = tvAccounts.find((a) => a.token.toUpperCase() === urlToken && a.active);
+      if (match) {
+        pendingAutoToken.current = match.id;
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  });
+  const [kiosk, setKiosk] = useState(() => new URLSearchParams(window.location.search).get("kiosk") === "1");
   const [gateError, setGateError] = useState("");
   const [clock, setClock] = useState(() => new Date());
   const [search, setSearch] = useState("");
@@ -21,6 +37,21 @@ export default function TvDisplayPage({ navigate }) {
     const id = setInterval(() => setClock(new Date()), 1000);
     return () => clearInterval(id);
   }, []);
+
+  // Auto-apply the token from ?token= once the accounts are hydrated
+  useEffect(() => {
+    if (pendingAutoToken.current) {
+      const match = tvAccounts.find((a) => a.id === pendingAutoToken.current);
+      if (match) setActiveTvId(match.id);
+      pendingAutoToken.current = null;
+    }
+  }, [tvAccounts]);
+
+  // Kiosk: try to go fullscreen and hide the header chrome
+  useEffect(() => {
+    if (!kiosk || !unlocked) return;
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  }, [kiosk, unlocked]);
 
   const currentTv = tvAccounts.find((x) => x.id === activeTvId) || tvAccounts[0];
   const today = history.filter((a) => a.date === isoDate());
@@ -92,15 +123,28 @@ export default function TvDisplayPage({ navigate }) {
             <button type="button" onClick={toggleFullscreen} className="btn btn-ghost btn-sm">
               <Icon name="tv" size={14} /> Fullscreen
             </button>
+            <button
+              type="button"
+              onClick={() => setKiosk((v) => !v)}
+              aria-pressed={kiosk}
+              className={`btn btn-sm ${kiosk ? "btn-primary" : "btn-ghost"}`}
+              title="Mode kiosk menyembunyikan kontrol dan mencoba layar penuh"
+            >
+              Kiosk
+            </button>
             <button type="button" onClick={() => setLang(lang === "id" ? "en" : "id")} className="btn btn-ghost btn-sm">
               {lang.toUpperCase()}
             </button>
-            <button type="button" onClick={() => navigate("/integrasi")} className="btn btn-ghost btn-sm">
-              Akun TV
-            </button>
-            <button type="button" onClick={() => navigate("/dashboard/admin")} className="btn btn-primary btn-sm">
-              Dashboard
-            </button>
+            {!kiosk && (
+              <>
+                <button type="button" onClick={() => navigate("/integrasi")} className="btn btn-ghost btn-sm">
+                  Akun TV
+                </button>
+                <button type="button" onClick={() => navigate("/dashboard/admin")} className="btn btn-primary btn-sm">
+                  Dashboard
+                </button>
+              </>
+            )}
           </div>
         </header>
 

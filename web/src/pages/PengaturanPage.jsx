@@ -45,16 +45,38 @@ export default function PengaturanPage({ navigate }) {
   const [sysTitle, setSysTitle] = useState(SYSTEM_TEMPLATES[0].title);
   const [sysMsg, setSysMsg] = useState(SYSTEM_TEMPLATES[0].message);
   const [auditQuery, setAuditQuery] = useState("");
+  const [auditAction, setAuditAction] = useState("ALL");
   const [testing, setTesting] = useState({});
   const [openAgent, setOpenAgent] = useState(selectedAgentId || aiAgents[0]?.id);
   const [expandedAudit, setExpandedAudit] = useState(false);
 
   const isOwner = ["owner", "edura_admin"].includes(user.role);
 
+  const auditActions = useMemo(() => ["ALL", ...Array.from(new Set(auditLog.map((a) => a.action)))], [auditLog]);
+
   const filteredAudit = useMemo(() => {
     const q = auditQuery.trim().toLowerCase();
-    return auditLog.filter((a) => (q ? `${a.action} ${a.detail} ${a.actor}`.toLowerCase().includes(q) : true));
-  }, [auditLog, auditQuery]);
+    return auditLog.filter((a) => {
+      if (auditAction !== "ALL" && a.action !== auditAction) return false;
+      if (q && !`${a.action} ${a.detail} ${a.actor}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [auditLog, auditQuery, auditAction]);
+
+  const exportAudit = () => {
+    const header = ["Waktu", "Aktor", "Aksi", "Detail"];
+    const lines = filteredAudit.map((a) => [a.time, a.actor, a.action, a.detail].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","));
+    const csv = `\uFEFF${[header.join(","), ...lines].join("\r\n")}`;
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `audit-log-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1200);
+    toast(`${filteredAudit.length} catatan audit diekspor.`, "ok");
+  };
 
   const saveSettings = (e) => {
     e.preventDefault();
@@ -429,20 +451,26 @@ export default function PengaturanPage({ navigate }) {
           <div className="glass-card p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="t-500 font-extrabold">Audit log perubahan</h2>
-              <input
-                type="search"
-                value={auditQuery}
-                onChange={(e) => setAuditQuery(e.target.value)}
-                placeholder="Cari aktivitas…"
-                aria-label="Cari audit log"
-                className="glass-input rounded-full px-3.5 py-2 t-200 w-40"
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <GlassSelect value={auditAction} onChange={setAuditAction} className="w-40" ariaLabel="Filter aksi audit" options={auditActions.map((x) => ({ value: x, label: x === "ALL" ? "Semua aksi" : x }))} />
+                <input
+                  type="search"
+                  value={auditQuery}
+                  onChange={(e) => setAuditQuery(e.target.value)}
+                  placeholder="Cari aktivitas…"
+                  aria-label="Cari audit log"
+                  className="glass-input rounded-full px-3.5 py-2 t-200 w-40"
+                />
+                <button type="button" onClick={exportAudit} disabled={!filteredAudit.length} className="btn btn-ghost btn-sm">
+                  <Icon name="download" size={13} /> CSV
+                </button>
+              </div>
             </div>
             {filteredAudit.length === 0 ? (
               <p className="glass-tile p-5 text-center t-300 text-[var(--text-muted)]">Tidak ada catatan audit.</p>
             ) : (
               <>
-                <ul className="space-y-2 max-h-[440px] overflow-y-auto pr-1 scroll-thin">
+                <ul className="space-y-2 max-h-[440px] overflow-y-auto pr-1 scroll-thin" tabIndex={0} aria-label="Daftar audit log">
                   {(expandedAudit ? filteredAudit : filteredAudit.slice(0, 8)).map((item) => (
                     <li key={item.id} className="glass-tile p-3.5 space-y-1">
                       <div className="flex items-center justify-between gap-2">

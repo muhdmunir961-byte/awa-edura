@@ -5,6 +5,7 @@ import Dialog from "../components/Dialog";
 import { StudentPortrait } from "../components/StudentPortrait";
 import { SkeletonGrid } from "../components/Skeleton";
 import Icon from "../components/Icon";
+import { compressImageFile } from "../lib/image";
 import { useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
 
@@ -13,13 +14,15 @@ const STATUSES = ["aktif", "lulus", "pindah", "keluar"];
 const emptyForm = { name: "", classId: "", dob: "", guardianName: "", relation: "Ibu", phone: "", tgHandle: "", photoUrl: "" };
 
 export default function SiswaPage({ navigate }) {
-  const { lang, students, classes, addStudent, updateStudentStatus, hydrating, user } = useEdura();
+  const { lang, students, classes, addStudent, updateStudent, deleteStudent, updateStudentStatus, hydrating, user } = useEdura();
   const t = useT(lang);
   const canEdit = ["owner", "edura_admin", "admin", "wali"].includes(user.role);
   const [filterClass, setFilterClass] = useState("ALL");
   const [filterStatus, setFilterStatus] = useState("ALL");
   const [query, setQuery] = useState("");
   const [showAdd, setShowAdd] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null);
   const [form, setForm] = useState({ ...emptyForm, classId: "" });
   const [formError, setFormError] = useState("");
 
@@ -33,16 +36,40 @@ export default function SiswaPage({ navigate }) {
     });
   }, [students, filterClass, filterStatus, query]);
 
-  const handlePhotoUpload = (e) => {
+  const handlePhotoUpload = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    if (file.size > 2_500_000) {
-      setFormError("Foto maksimal 2,5 MB.");
-      return;
+    try {
+      const out = await compressImageFile(file, { maxSize: 320, square: true, quality: 0.72 });
+      setForm((f) => ({ ...f, photoUrl: out.dataUrl }));
+      setFormError("");
+    } catch (err) {
+      setFormError(err.message || "Foto tidak bisa diproses.");
     }
-    const reader = new FileReader();
-    reader.onload = () => setForm((f) => ({ ...f, photoUrl: String(reader.result || "") }));
-    reader.readAsDataURL(file);
+  };
+
+  const openEdit = (stu) => {
+    setEditingId(stu.id);
+    setFormError("");
+    setForm({
+      name: stu.name,
+      classId: stu.classId,
+      dob: stu.dob || "",
+      guardianName: stu.guardian?.name || "",
+      relation: stu.guardian?.relation || "Ibu",
+      phone: (stu.guardian?.phone || "").replace(/[^0-9+]/g, ""),
+      tgHandle: stu.guardian?.tgHandle && stu.guardian.tgHandle !== "-" ? stu.guardian.tgHandle : "",
+      photoUrl: stu.photoUrl || "",
+    });
+    setShowAdd(true);
+  };
+
+  const closeDialog = () => {
+    setShowAdd(false);
+    setEditingId(null);
+    setForm({ ...emptyForm, classId: "" });
+    setFormError("");
   };
 
   const handleCreate = (e) => {
@@ -52,9 +79,24 @@ export default function SiswaPage({ navigate }) {
     if (!form.guardianName.trim()) return setFormError("Nama wali murid wajib diisi.");
     if (!/^0\d{8,12}$|^\+62\d{8,13}$/.test(form.phone.trim())) return setFormError("Nomor HP wali belum valid (contoh 0812-3456-7890).");
     setFormError("");
-    addStudent(form);
-    setShowAdd(false);
-    setForm({ ...emptyForm, classId: "" });
+    if (editingId) {
+      updateStudent(editingId, {
+        name: form.name.trim(),
+        classId: form.classId,
+        dob: form.dob,
+        photoUrl: form.photoUrl,
+        guardian: {
+          name: form.guardianName.trim(),
+          relation: form.relation,
+          phone: form.phone.trim(),
+          tgHandle: form.tgHandle.trim() || "-",
+          telegramLinked: Boolean(form.tgHandle.trim().startsWith("@")),
+        },
+      });
+    } else {
+      addStudent(form);
+    }
+    closeDialog();
   };
 
   return (
@@ -161,13 +203,41 @@ export default function SiswaPage({ navigate }) {
                     Kartu QR
                   </button>
                 </div>
+                {canEdit && (
+                  <div className="w-full flex items-center justify-center gap-2 mt-2">
+                    <button type="button" onClick={() => openEdit(stu)} className="btn btn-ghost btn-sm">
+                      <Icon name="edit" size={13} /> Edit
+                    </button>
+                    {confirmDelete === stu.id ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            deleteStudent(stu.id);
+                            setConfirmDelete(null);
+                          }}
+                          className="btn btn-danger btn-sm"
+                        >
+                          Yakin hapus?
+                        </button>
+                        <button type="button" onClick={() => setConfirmDelete(null)} className="btn btn-ghost btn-sm">
+                          Batal
+                        </button>
+                      </>
+                    ) : (
+                      <button type="button" onClick={() => setConfirmDelete(stu.id)} className="btn btn-ghost btn-sm" aria-label={`Hapus ${stu.name}`}>
+                        <Icon name="trash" size={13} />
+                      </button>
+                    )}
+                  </div>
+                )}
               </article>
             );
           })}
         </div>
       )}
 
-      <Dialog open={showAdd} onClose={() => setShowAdd(false)} title="Tambah siswa baru" description="Data disimpan ke server dan QR acak langsung terbit." width={480}>
+      <Dialog open={showAdd} onClose={closeDialog} title={editingId ? "Edit data siswa" : "Tambah siswa baru"} description={editingId ? "Kode QR dan riwayat absensi tidak berubah." : "Data disimpan ke server dan QR acak langsung terbit."} width={480}>
         <form onSubmit={handleCreate} className="space-y-3">
           <div className="flex items-center gap-4 glass-tile p-3">
             <StudentPortrait index={students.length} name="Baru" photoUrl={form.photoUrl} className="w-16 h-16 shrink-0" />
@@ -211,11 +281,11 @@ export default function SiswaPage({ navigate }) {
           )}
 
           <div className="flex gap-2 pt-1">
-            <button type="button" onClick={() => setShowAdd(false)} className="btn btn-ghost flex-1">
+            <button type="button" onClick={closeDialog} className="btn btn-ghost flex-1">
               Batal
             </button>
             <button type="submit" className="btn btn-primary flex-1">
-              Simpan &amp; terbit QR
+              {editingId ? "Simpan perubahan" : "Simpan & terbit QR"}
             </button>
           </div>
         </form>

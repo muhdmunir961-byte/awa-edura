@@ -27,7 +27,7 @@ const NAV = [
 ];
 
 export default function AppShell({ route, navigate, title, subtitle, actions, children }) {
-  const { school, user, theme, setTheme, lang, setLang, toastMsg, toastKind, notifications, maintenance, offline, syncPending, hydrating, lastSync, logout } =
+  const { school, user, theme, setTheme, lang, setLang, toastMsg, toastKind, notifications, maintenance, offline, syncPending, hydrating, lastSync, logout, authRequired, ensureSession } =
     useEdura();
   const t = useT(lang);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -98,6 +98,16 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
                 <Icon name="wifiOff" size={12} />
                 <span className="hidden sm:inline">Lokal</span>
               </span>
+            )}
+            {authRequired && (
+              <button
+                type="button"
+                onClick={() => ensureSession(user.role).then(() => window.location.reload())}
+                className="badge badge-danger cursor-pointer"
+                title="Sesi tidak valid — tekan untuk meminta sesi baru"
+              >
+                <Icon name="alert" size={12} /> Sesi
+              </button>
             )}
 
             <button

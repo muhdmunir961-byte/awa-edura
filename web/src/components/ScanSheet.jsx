@@ -4,13 +4,15 @@ import CameraQrScanner from "./CameraQrScanner";
 import { StudentPortrait } from "./StudentPortrait";
 import Icon from "./Icon";
 import { isoDate, minutesOfDay, minutesToHHMM, useEdura } from "../store/eduraStore";
+import { useT } from "../i18n/translations";
 
 /* Bottom sheet opened by the centre QR button in the dock.
    Same flow as a mobile-banking "Scan QR": camera viewfinder first, class chip,
    last result card, manual code fallback. */
 
 export default function ScanSheet({ open, onClose, navigate }) {
-  const { classes, students, history, scanQr, togglePulang, user } = useEdura();
+  const { classes, students, history, scanQr, togglePulang, user, lang } = useEdura();
+  const t = useT(lang);
   const titleId = useId();
   const panelRef = useRef(null);
   const [classId, setClassId] = useState(() => pickClass(classes, students, history, user));
@@ -71,10 +73,10 @@ export default function ScanSheet({ open, onClose, navigate }) {
   }).length;
 
   const NOTICE = {
-    unknown: "Kode QR tidak dikenali atau kartu sudah dinonaktifkan.",
-    inactive: "Kartu siswa ini nonaktif.",
-    duplicate: "Siswa ini sudah tercatat hari ini — anti dobel scan.",
-    "no-checkin": "Siswa belum tercatat masuk hari ini.",
+    unknown: t("scanUnknown"),
+    inactive: t("scanInactive"),
+    duplicate: t("scanDuplicate"),
+    "no-checkin": t("scanNoCheckin"),
   };
 
   const apply = (res) => {
@@ -83,7 +85,7 @@ export default function ScanSheet({ open, onClose, navigate }) {
       setNotice("");
       return true;
     }
-    setNotice(NOTICE[res.reason] || "Scan belum berhasil, coba lagi.");
+    setNotice(NOTICE[res.reason] || t("scanRetry"));
     return false;
   };
 
@@ -128,10 +130,10 @@ export default function ScanSheet({ open, onClose, navigate }) {
         <div className="px-4 pt-2 pb-3 flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
             <h2 id={titleId} className="t-500 font-extrabold flex items-center gap-2">
-              <Icon name="scan" size={17} /> Scan kartu QR
+              <Icon name="scan" size={17} /> {t("sheetTitle")}
             </h2>
             <p className="t-200 text-[var(--text-muted)] mt-0.5 truncate">
-              {currentClass?.name || "Kelas"} · {recorded}/{classStudents.length} tercatat · {minutesToHHMM(clock)}
+              {currentClass?.name || t("sheetClass")} · {recorded}/{classStudents.length} {t("sheetRecorded")} · {minutesToHHMM(clock)}
             </p>
           </div>
           <button
@@ -162,7 +164,7 @@ export default function ScanSheet({ open, onClose, navigate }) {
               className={`btn btn-sm flex-1 ${currentClass?.pulangMode ? "btn-ghost" : "btn-primary"}`}
             >
               <Icon name={currentClass?.pulangMode ? "check" : "logout"} size={14} />
-              {currentClass?.pulangMode ? "Selesai pulang" : "Mulai pulang"}
+              {currentClass?.pulangMode ? t("sheetEndHome") : t("sheetStartHome")}
             </button>
           </div>
 
@@ -194,7 +196,7 @@ export default function ScanSheet({ open, onClose, navigate }) {
               />
               <div className="min-w-0 flex-1">
                 <span className={`badge ${lastScan.late > 0 ? "badge-warn" : "badge-ok"}`}>
-                  {lastScan.late > 0 ? `Terlambat ${lastScan.late} menit` : lastScan.mode === "pulang" ? "Pulang" : "Hadir"}
+                  {lastScan.late > 0 ? `${t("lateBadge")} ${lastScan.late} menit` : lastScan.mode === "pulang" ? t("leftBadge") : t("presentBadge")}
                 </span>
                 <div className="t-400 font-extrabold truncate mt-1">{lastScan.student.name}</div>
                 <div className="t-200 num text-[var(--text-muted)]">
@@ -227,7 +229,7 @@ export default function ScanSheet({ open, onClose, navigate }) {
               onClick={() => setShowManual(true)}
               className="t-200 font-bold text-[var(--text-muted)] hover:text-[var(--text-main)] cursor-pointer w-full py-3 text-center min-h-11"
             >
-              Kartu tidak terbaca? Input kode manual
+              {t("sheetManual")}
             </button>
           )}
 
@@ -237,10 +239,10 @@ export default function ScanSheet({ open, onClose, navigate }) {
               onClick={closeAndOpenScan}
               className="t-200 font-bold text-[var(--accent)] cursor-pointer py-3"
             >
-              Buka halaman scan lengkap
+              {t("sheetOpenFull")}
             </button>
             <button type="button" onClick={onClose} className="btn btn-ghost btn-sm">
-              Selesai
+              {t("sheetDone")}
             </button>
           </div>
         </div>

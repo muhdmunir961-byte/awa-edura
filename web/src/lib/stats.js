@@ -1,4 +1,4 @@
-import { isoDate, wibNow } from "../store/eduraStore";
+import { isoDate, wibNow } from "./time.js";
 
 /* Every chart on the app is fed by these functions. No literal percentages,
    no Math.max floors: a day with no records is `null` and the chart draws a gap. */

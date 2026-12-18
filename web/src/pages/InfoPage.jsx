@@ -10,7 +10,7 @@ const CATEGORIES = ["Event", "Libur", "Akademik", "Pengumuman"];
 const CHANNELS = ["Telegram", "Telegram & WhatsApp", "Channel Sekolah", "Grup Wali Murid"];
 
 export default function InfoPage({ navigate }) {
-  const { infoPosts, addInfoPost, user, leaveLetters, students, addLeaveLetter, approveLeave, lang, hydrating } = useEdura();
+  const { infoPosts, addInfoPost, deleteInfoPost, user, leaveLetters, students, addLeaveLetter, approveLeave, lang, hydrating } = useEdura();
   const t = useT(lang);
   const canPost = ["owner", "edura_admin", "admin"].includes(user.role);
   const [q, setQ] = useState("");
@@ -102,9 +102,16 @@ export default function InfoPage({ navigate }) {
                     </div>
                     <h3 className="t-400 font-extrabold">{p.title}</h3>
                     <p className="t-300 text-[var(--text-muted)]">{p.body}</p>
-                    <div className="t-200 text-[var(--text-muted)]">
-                      {p.target} · {p.channel}
-                      {p.sent > 0 ? ` · terkirim ke ${p.sent} wali` : ""}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="t-200 text-[var(--text-muted)]">
+                        {p.target} · {p.channel}
+                        {p.sent > 0 ? ` · terkirim ke ${p.sent} wali` : ""}
+                      </div>
+                      {canPost && (
+                        <button type="button" onClick={() => deleteInfoPost(p.id)} className="btn btn-ghost btn-sm" aria-label={`Hapus info ${p.title}`}>
+                          <Icon name="trash" size={13} />
+                        </button>
+                      )}
                     </div>
                   </article>
                 ))}

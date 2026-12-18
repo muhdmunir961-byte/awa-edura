@@ -914,4 +914,17 @@ a.glass-tile:active {
   .no-print {
     display: none !important;
   }
+  .print-area.print-grid-area {
+    display: block !important;
+    padding: 0 !important;
+  }
+  .print-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 86mm);
+    gap: 4mm;
+  }
+  .print-grid .print-card {
+    width: 86mm !important;
+    max-width: none !important;
+  }
 }

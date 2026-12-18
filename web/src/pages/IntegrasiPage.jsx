@@ -31,6 +31,7 @@ export default function IntegrasiPage({ navigate }) {
     toast,
     telegram,
     connectTelegram,
+    saveTelegramChatId,
     reportTelegramDisconnect,
     createAnnouncement,
   } = useEdura();
@@ -47,6 +48,8 @@ export default function IntegrasiPage({ navigate }) {
   const [tgToken, setTgToken] = useState("");
   const [tgBusy, setTgBusy] = useState(false);
   const [tgError, setTgError] = useState("");
+  const [chatId, setChatId] = useState(telegram.chatId || "");
+  const [chatBusy, setChatBusy] = useState(false);
 
   const tapBotMenu = async (item) => {
     setBotChat((c) => [...c, { from: "user", text: item.label }]);
@@ -149,6 +152,36 @@ export default function IntegrasiPage({ navigate }) {
             )}
           </form>
 
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setChatBusy(true);
+              await saveTelegramChatId(chatId);
+              setChatBusy(false);
+            }}
+            className="glass-tile p-3.5 space-y-2.5"
+          >
+            <label htmlFor="tg-chat" className="t-300 font-bold block">
+              Channel / chat ID penerima pengingat
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="tg-chat"
+                type="text"
+                value={chatId}
+                onChange={(e) => setChatId(e.target.value)}
+                placeholder="-1001234567890 atau @SDNCB09_Info"
+                className="flex-1 glass-input rounded-2xl px-4 py-2.5 t-300 mono min-w-0"
+              />
+              <button type="submit" disabled={chatBusy} className="btn btn-primary btn-sm shrink-0">
+                {chatBusy ? "Menyimpan…" : "Simpan"}
+              </button>
+            </div>
+            <p className="t-200 text-[var(--text-muted)]">
+              Penjadwal mengirim pengingat tugas (H-1 19.00 dan 06.00 WIB) ke channel ini. Tanpa chat ID, pengingat hanya masuk ke daftar notifikasi dengan status gagal.
+            </p>
+          </form>
+
           <div className="glass-tile p-3.5 space-y-2.5 max-h-[260px] overflow-y-auto scroll-thin" aria-live="polite">
             {botChat.map((m, i) => (
               <div key={i} className={`flex ${m.from === "user" ? "justify-end" : "justify-start"}`}>
@@ -204,7 +237,9 @@ export default function IntegrasiPage({ navigate }) {
         <section className="lg:col-span-6 glass-card p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="t-500 font-extrabold">WhatsApp Baileys</h2>
-            <span className="badge badge-info">{baileys.status.replace("_", " ")}</span>
+            <span className="badge badge-warn" title="Belum ada koneksi Baileys di server; pengiriman dicatat sebagai pengumuman">
+              simulasi · {baileys.status.replace("_", " ")}
+            </span>
           </div>
 
           <div className="luminous-hero p-5 flex flex-col sm:flex-row items-center gap-5">
@@ -234,8 +269,11 @@ export default function IntegrasiPage({ navigate }) {
               <textarea id="wa-msg" rows={3} value={waMsg} onChange={(e) => setWaMsg(e.target.value)} className="w-full glass-input rounded-2xl p-3 t-300" />
             </div>
             <button type="submit" className="btn btn-primary w-full">
-              <Icon name="send" size={14} /> Kirim ke channel / grup
+              <Icon name="send" size={14} /> Kirim ke channel / grup (simulasi)
             </button>
+            <p className="t-200 text-[var(--text-muted)]">
+              Baileys belum tersambung di server. Tombol ini mencatat pesan sebagai pengumuman dan memasukkannya ke riwayat, bukan mengirim WhatsApp sungguhan.
+            </p>
           </form>
 
           <div className="glass-tile p-3.5 space-y-2">

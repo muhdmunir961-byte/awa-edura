@@ -6,7 +6,26 @@ import net from "node:net";
 import { createClient } from "@libsql/client";
 
 const app = express();
-app.use(cors());
+
+const ALLOWED_ORIGINS = (
+  process.env.ALLOWED_ORIGINS ||
+  "https://sdncb09-edura.awatech.my.id,https://awa-edura.pages.dev,http://localhost:5173,http://127.0.0.1:4173"
+)
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin(origin, cb) {
+      if (!origin) return cb(null, true); // server-to-server / curl
+      if (ALLOWED_ORIGINS.includes("*") || ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
+      return cb(null, false);
+    },
+    allowedHeaders: ["Content-Type", "Authorization", "x-edura-control-key"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  })
+);
 app.use(express.json({ limit: "6mb" }));
 
 const db = createClient({
@@ -18,11 +37,11 @@ const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS classes (id TEXT PRIMARY KEY, name TEXT, grade INTEGER, wali TEXT, rating REAL DEFAULT 0, pulang_mode INTEGER DEFAULT 0, pulang_time TEXT);
 CREATE TABLE IF NOT EXISTS students (id TEXT PRIMARY KEY, name TEXT, class_id TEXT, dob TEXT, status TEXT DEFAULT 'aktif', photo_url TEXT, input_by TEXT, qr_code TEXT UNIQUE, qr_active INTEGER DEFAULT 1, score_avg REAL DEFAULT 90);
-CREATE TABLE IF NOT EXISTS guardians (id TEXT PRIMARY KEY, student_id TEXT, name TEXT, relation TEXT, phone TEXT, telegram_linked INTEGER DEFAULT 0, tg_handle TEXT);
+CREATE TABLE IF NOT EXISTS guardians (id TEXT PRIMARY KEY, student_id TEXT, name TEXT, relation TEXT, phone TEXT, telegram_linked INTEGER DEFAULT 0, tg_handle TEXT, tg_chat_id TEXT);
 CREATE TABLE IF NOT EXISTS attendance (id TEXT PRIMARY KEY, student_id TEXT, date TEXT, time_in TEXT, time_out TEXT, status TEXT, late_minutes INTEGER DEFAULT 0, note TEXT);
 CREATE TABLE IF NOT EXISTS info_posts (id TEXT PRIMARY KEY, title TEXT, category TEXT, date TEXT, time TEXT, target TEXT, channel TEXT, body TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS announcements (id TEXT PRIMARY KEY, title TEXT, target TEXT, schedule TEXT, body TEXT, photo_url TEXT, sent_count INTEGER DEFAULT 0, total_count INTEGER DEFAULT 0, status TEXT DEFAULT 'terkirim');
-CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, class_id TEXT, subject TEXT, title TEXT, due_date TEXT, reminder_enabled INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, class_id TEXT, subject TEXT, title TEXT, due_date TEXT, reminder_enabled INTEGER DEFAULT 1, due_at TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, to_label TEXT, channel TEXT, message TEXT, time TEXT, status TEXT, error TEXT);
 CREATE TABLE IF NOT EXISTS audit_log (id TEXT PRIMARY KEY, time TEXT, actor TEXT, action TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS teachers (id TEXT PRIMARY KEY, name TEXT, nip TEXT, role TEXT, subject TEXT, class_id TEXT, phone TEXT, status TEXT DEFAULT 'aktif');
@@ -71,8 +90,12 @@ function sign(payload) {
     .digest("base64url");
 }
 
+const TOKEN_TTL_MS = Number(process.env.TOKEN_TTL_HOURS || 12) * 3600000;
+
 function makeToken(user) {
-  const payload = Buffer.from(JSON.stringify({ ...user, issuedAt: Date.now() })).toString("base64url");
+  const payload = Buffer.from(
+    JSON.stringify({ ...user, issuedAt: Date.now(), exp: Date.now() + TOKEN_TTL_MS })
+  ).toString("base64url");
   return `${payload}.${sign(payload)}`;
 }
 
@@ -86,10 +109,54 @@ function readToken(req) {
   const b = Buffer.from(expected);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   try {
-    return JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (data.exp && Date.now() > data.exp) return null;
+    return data;
   } catch {
     return null;
   }
+}
+
+const WRITE_ROLES = ["owner", "edura_admin", "admin", "wali", "scan"];
+const ADMIN_ROLES = ["owner", "edura_admin", "admin"];
+
+/** Resolves the caller: a valid signed token, or the owner control key. */
+function caller(req) {
+  const token = readToken(req);
+  if (token) return { ...token, via: "token" };
+  if (secretMatches(controlKey(req), process.env.OWNER_CONTROL_KEY)) return { role: "owner", local: false, via: "control-key" };
+  return null;
+}
+
+function requireRole(roles) {
+  return (req, res, next) => {
+    const who = caller(req);
+    if (!who) return res.status(401).json({ error: "Sesi tidak valid atau kedaluwarsa. Silakan masuk kembali." });
+    if (!roles.includes(who.role)) return res.status(403).json({ error: `Peran ${who.role} tidak boleh melakukan aksi ini` });
+    req.caller = who;
+    next();
+  };
+}
+
+/* Rate limiter for auth endpoints (per IP, in-memory). */
+const RL_WINDOW_MS = 5 * 60 * 1000;
+const RL_MAX = Number(process.env.LOGIN_RATE_LIMIT || 12);
+const rlBuckets = new Map();
+function rateLimit(req, res, next) {
+  const ip = req.ip || req.socket?.remoteAddress || "unknown";
+  const now = Date.now();
+  const bucket = rlBuckets.get(ip) || { count: 0, reset: now + RL_WINDOW_MS };
+  if (now > bucket.reset) {
+    bucket.count = 0;
+    bucket.reset = now + RL_WINDOW_MS;
+  }
+  bucket.count += 1;
+  rlBuckets.set(ip, bucket);
+  if (bucket.count > RL_MAX) {
+    res.setHeader("Retry-After", Math.ceil((bucket.reset - now) / 1000));
+    return res.status(429).json({ error: "Terlalu banyak percobaan. Coba lagi beberapa menit lagi." });
+  }
+  next();
 }
 
 function controlKey(req) {
@@ -350,6 +417,61 @@ async function fetchUrlContent(rawUrl) {
   }
 }
 
+/* ------------------------------------------------------------------ scoping */
+
+function wibParts(ms = Date.now()) {
+  const w = new Date(ms + 7 * 3600000);
+  return {
+    date: w.toISOString().slice(0, 10),
+    hh: w.getUTCHours(),
+    mm: w.getUTCMinutes(),
+    hhmm: `${String(w.getUTCHours()).padStart(2, "0")}.${String(w.getUTCMinutes()).padStart(2, "0")}`,
+  };
+}
+
+/** Narrows the state bundle to what the caller is allowed to see.
+ *  owner / edura_admin / admin / unscoped sessions get everything. */
+function scopeRows(rows, who) {
+  if (!who || ADMIN_ROLES.includes(who.role) || who.role === "scan") return rows;
+  const out = { ...rows };
+  const studentIds = (list) => new Set(list.map((r) => r.id));
+
+  if (who.role === "wali" && who.classId) {
+    const students = rows.students.filter((s) => s.class_id === who.classId);
+    const ids = studentIds(students);
+    out.classes = rows.classes.filter((c) => c.id === who.classId);
+    out.students = students;
+    out.guardians = rows.guardians.filter((g) => ids.has(g.student_id));
+    out.attendance = rows.attendance.filter((a) => ids.has(a.student_id));
+    out.tasks = rows.tasks.filter((t) => t.class_id === who.classId);
+    out.assessments = rows.assessments.filter((a) => ids.has(a.student_id) || a.type === "guru");
+    out.leave_letters = rows.leave_letters.filter((l) => ids.has(l.student_id));
+    out.tv_accounts = [];
+    out.audit_log = rows.audit_log.slice(0, 20);
+    return out;
+  }
+
+  if (who.role === "wali_murid" && who.studentId) {
+    const students = rows.students.filter((s) => s.id === who.studentId);
+    const ids = studentIds(students);
+    const classId = students[0]?.class_id;
+    const first = (students[0]?.name || "").split(" ")[0];
+    out.classes = rows.classes.filter((c) => c.id === classId);
+    out.students = students;
+    out.guardians = rows.guardians.filter((g) => ids.has(g.student_id));
+    out.attendance = rows.attendance.filter((a) => ids.has(a.student_id));
+    out.tasks = rows.tasks.filter((t) => t.class_id === classId);
+    out.assessments = rows.assessments.filter((a) => ids.has(a.student_id));
+    out.leave_letters = rows.leave_letters.filter((l) => ids.has(l.student_id));
+    out.notifications = rows.notifications.filter((n) => first && String(n.to_label).includes(first));
+    out.audit_log = [];
+    out.tv_accounts = [];
+    out.teachers = [];
+    return out;
+  }
+  return rows;
+}
+
 /* ------------------------------------------------------------------ routes */
 
 app.get("/", (_req, res) => res.json({ service: "awa-edura-api", ok: true, version: "1.1.0" }));
@@ -385,9 +507,20 @@ app.post("/api/system/settings", async (req, res) => {
   if (!token || !["owner", "edura_admin", "admin"].includes(token.role)) {
     return res.status(403).json({ error: "Butuh peran admin" });
   }
-  const { entryCutoff } = req.body || {};
+  const { entryCutoff, telegramChatId } = req.body || {};
   if (entryCutoff) await metaSet("entry_cutoff", String(entryCutoff).slice(0, 5));
-  res.json({ ok: true, entryCutoff: (await metaGet("entry_cutoff")) || "06.30" });
+  if (telegramChatId !== undefined) {
+    const clean = String(telegramChatId).trim();
+    if (clean && !/^-?\d{5,20}$|^@[A-Za-z0-9_]{4,}$/.test(clean)) {
+      return res.status(400).json({ error: "Chat ID harus angka (mis. -100123456789) atau @channel" });
+    }
+    await metaSet("telegram_chat_id", clean);
+  }
+  res.json({
+    ok: true,
+    entryCutoff: (await metaGet("entry_cutoff")) || "06.30",
+    telegramChatId: (await metaGet("telegram_chat_id")) || "",
+  });
 });
 
 /* ---- auth ---- */
@@ -404,10 +537,31 @@ const ROLE_ENV = {
 app.get("/api/auth/roles", (_req, res) => {
   const roles = {};
   for (const [role, [e, p]] of Object.entries(ROLE_ENV)) roles[role] = Boolean(process.env[e] && process.env[p]);
-  res.json({ roles });
+  res.json({
+    roles,
+    localSessions: process.env.DISABLE_LOCAL_SESSIONS !== "1",
+    homeroomClass: process.env.HOMEROOM_CLASS || null,
+  });
 });
 
-app.post("/api/auth/login", async (req, res) => {
+app.post("/api/auth/session", rateLimit, (req, res) => {
+  const role = String(req.body?.role || "");
+  const env = ROLE_ENV[role];
+  if (!env) return res.status(400).json({ error: "Peran tidak dikenal" });
+  if (process.env[env[0]] && process.env[env[1]]) {
+    return res.status(409).json({ error: "Peran ini memakai email & kata sandi", configured: true });
+  }
+  if (process.env.DISABLE_LOCAL_SESSIONS === "1") {
+    return res.status(403).json({ error: "Sesi lokal dimatikan di server" });
+  }
+  const scope = {
+    classId: role === "wali" ? process.env.HOMEROOM_CLASS || null : null,
+    studentId: role === "wali_murid" ? process.env.PARENT_STUDENT_ID || null : null,
+  };
+  res.json({ token: makeToken({ email: "local-session", role, local: true, ...scope }), role, scope });
+});
+
+app.post("/api/auth/login", rateLimit, async (req, res) => {
   const { email, password, role = "admin", username } = req.body || {};
   const identifier = email || username;
   const env = ROLE_ENV[role];
@@ -418,7 +572,11 @@ app.post("/api/auth/login", async (req, res) => {
   if (String(identifier || "").trim().toLowerCase() !== String(configured[0]).trim().toLowerCase() || !secretMatches(password, configured[1])) {
     return res.status(401).json({ error: "Email atau password salah" });
   }
-  res.json({ token: makeToken({ email: configured[0], role }), role, email: configured[0] });
+  const scope = {
+    classId: role === "wali" ? process.env.HOMEROOM_CLASS || null : null,
+    studentId: role === "wali_murid" ? process.env.PARENT_STUDENT_ID || null : null,
+  };
+  res.json({ token: makeToken({ email: configured[0], role, ...scope }), role, email: configured[0], scope });
 });
 
 app.get("/api/auth/me", (req, res) => {
@@ -429,18 +587,26 @@ app.get("/api/auth/me", (req, res) => {
 
 /* ---- state ---- */
 
-app.get("/api/state/bundle", async (_req, res) => {
+app.get("/api/state/bundle", async (req, res) => {
   try {
-    const out = {};
+    const who = caller(req);
+    if (!who) return res.status(401).json({ ok: false, error: "Sesi tidak valid atau kedaluwarsa. Silakan masuk kembali." });
+    const rows = {};
     await Promise.all(
       STATE_TABLES.map(async (t) => {
         const rs = await db.execute(`SELECT * FROM ${t}`);
-        out[t] = rs.rows;
+        rows[t] = rs.rows;
       })
     );
     const meta = await db.execute("SELECT key, value FROM meta");
-    out.meta = Object.fromEntries(meta.rows.map((r) => [r.key, r.value]));
-    res.json({ ok: true, rows: out, at: new Date().toISOString() });
+    rows.meta = Object.fromEntries(meta.rows.map((r) => [r.key, r.value]));
+    const scoped = scopeRows(rows, who);
+    res.json({
+      ok: true,
+      rows: scoped,
+      at: new Date().toISOString(),
+      scope: who ? { role: who.role, classId: who.classId || null, studentId: who.studentId || null } : null,
+    });
   } catch (err) {
     res.status(500).json({ ok: false, error: String(err) });
   }
@@ -457,7 +623,7 @@ app.get("/api/state/:table", async (req, res) => {
   }
 });
 
-app.post("/api/state/:table", async (req, res) => {
+app.post("/api/state/:table", requireRole(WRITE_ROLES), async (req, res) => {
   const t = req.params.table;
   if (!STATE_TABLES.includes(t)) return res.status(400).json({ error: "invalid table" });
   const body = req.body || {};
@@ -477,7 +643,7 @@ app.post("/api/state/:table", async (req, res) => {
   }
 });
 
-app.delete("/api/state/:table/:id", async (req, res) => {
+app.delete("/api/state/:table/:id", requireRole(ADMIN_ROLES), async (req, res) => {
   const { table, id } = req.params;
   if (!STATE_TABLES.includes(table)) return res.status(400).json({ error: "invalid table" });
   try {
@@ -607,6 +773,111 @@ app.post("/api/ai/test", async (req, res) => {
   }
 });
 
+async function callProviderStream(agent, messages, { maxTokens = 900, timeoutMs = 30000, onDelta }) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${agent.baseUrl}/chat/completions`, {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        "content-type": "application/json",
+        accept: "text/event-stream",
+        ...(agent.token ? { authorization: `Bearer ${agent.token}` } : {}),
+      },
+      body: JSON.stringify({ model: agent.model, temperature: agent.temperature, max_tokens: maxTokens, messages, stream: true }),
+    });
+    if (!res.ok || !res.body) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data?.error?.message || `Provider error ${res.status}`);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let text = "";
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) continue;
+        const payload = trimmed.slice(5).trim();
+        if (payload === "[DONE]") continue;
+        try {
+          const json = JSON.parse(payload);
+          const delta = json.choices?.[0]?.delta?.content || "";
+          if (delta) {
+            text += delta;
+            onDelta(delta);
+          }
+          if (json.usage) text = text; // usage arrives on the final non-delta chunk for some providers
+        } catch {}
+      }
+    }
+    return { text };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+app.post("/api/ai/chat/stream", async (req, res) => {
+  const started = Date.now();
+  const agent = resolveAgent(req, req.body?.agentId);
+  const messages = Array.isArray(req.body?.messages) ? [...req.body.messages] : [];
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders?.();
+
+  const send = (obj) => {
+    res.write(`data: ${JSON.stringify(obj)}\n\n`);
+  };
+
+  try {
+    if (!messages.length) {
+      send({ error: "messages wajib diisi" });
+      res.end();
+      return;
+    }
+    const url = req.body?.url;
+    if (url) {
+      try {
+        const fetched = await fetchUrlContent(url);
+        messages.unshift({
+          role: "system",
+          content: `Sumber web yang diambil pengguna (${fetched.url}) — judul: "${fetched.title}". Gunakan HANYA isi berikut sebagai fakta tentang tautan ini:\n\n${fetched.text}`,
+        });
+        send({ meta: { sources: [{ url: fetched.url, title: fetched.title, length: fetched.length }] } });
+      } catch (err) {
+        send({ error: `Gagal mengambil tautan: ${String(err.message || err)}` });
+        res.end();
+        return;
+      }
+    }
+    if (agent.persona) messages.unshift({ role: "system", content: agent.persona });
+
+    const result = await callProviderStream(agent, messages, {
+      maxTokens: Number(req.body?.maxTokens) || 900,
+      timeoutMs: Number(req.body?.timeoutMs) || 30000,
+      onDelta: (delta) => send({ delta }),
+    });
+    const latencyMs = Date.now() - started;
+    db.execute({
+      sql: "INSERT INTO ai_usage (id, agent_id, model, tokens, latency_ms, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      args: [`use-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, agent.id, agent.model, Math.round((result.text || "").length / 3.5), latencyMs, new Date().toISOString()],
+    }).catch(() => {});
+    send({ done: true, text: result.text, latencyMs, agent: { id: agent.id, name: agent.name, model: agent.model } });
+  } catch (err) {
+    send({ error: err.name === "AbortError" ? "Provider timeout" : String(err.message || err), latencyMs: Date.now() - started });
+  } finally {
+    res.end();
+  }
+});
+
 app.post("/api/ai/chat", async (req, res) => {
   const started = Date.now();
   try {
@@ -697,10 +968,15 @@ app.post("/api/telegram/connect", async (req, res) => {
 app.get("/api/telegram/status", async (_req, res) => {
   try {
     const token = await metaGet("telegram_token");
-    if (!token) return res.json({ ok: true, connected: false });
+    if (!token) return res.json({ ok: true, connected: false, chatId: (await metaGet("telegram_chat_id")) || "" });
     const r = await fetch(`https://api.telegram.org/bot${token}/getMe`);
     const data = await r.json().catch(() => ({}));
-    res.json({ ok: true, connected: Boolean(data.ok), botUsername: data.result?.username || (await metaGet("telegram_bot")) });
+    res.json({
+      ok: true,
+      connected: Boolean(data.ok),
+      botUsername: data.result?.username || (await metaGet("telegram_bot")),
+      chatId: (await metaGet("telegram_chat_id")) || "",
+    });
   } catch {
     res.json({ ok: true, connected: false });
   }
@@ -760,9 +1036,128 @@ app.post("/api/:table", async (req, res) => {
   }
 });
 
+
+/* ------------------------------------------------------------------ scheduler
+   Runs every minute: materialises task reminders (H-1 19.00 and 06.00 WIB)
+   into notifications, sends them to the configured Telegram channel when a bot
+   token + chat id exist, and resets pulang_mode just after midnight WIB. */
+
+const SCHEDULER_ON = process.env.SCHEDULER !== "0";
+
+async function sendTelegramText(text) {
+  const token = await metaGet("telegram_token");
+  const chatId = await metaGet("telegram_chat_id");
+  if (!token || !chatId) return { ok: false, error: "Bot token atau chat ID channel belum diatur" };
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !data.ok) return { ok: false, error: data.description || `Telegram ${r.status}` };
+    return { ok: true, messageId: data.result?.message_id };
+  } catch (err) {
+    return { ok: false, error: String(err.message || err) };
+  }
+}
+
+async function sendTaskReminder(task, level) {
+  const key = `reminder:${task.id}:${level}`;
+  if (await metaGet(key)) return;
+  const students = await db.execute({ sql: "SELECT id, name, class_id, status FROM students WHERE class_id = ? AND status = 'aktif'", args: [task.class_id] });
+  const guardians = await db.execute("SELECT student_id, name, tg_handle, telegram_linked FROM guardians");
+  const linked = guardians.rows.filter((g) => students.rows.some((s) => s.id === g.student_id) && Number(g.telegram_linked) === 1);
+  const when = level === "h1" ? "besok" : "hari ini";
+  const text = `📚 <b>Pengingat tugas</b> — Kelas ${task.class_id}\n<b>${escapeHtml(task.subject)}</b>: ${escapeHtml(task.title)}\nBatas pengumpulan: ${escapeHtml(task.due_date || "-")} (${when}).`;
+  const { hhmm, date } = wibParts();
+  let status = "terjadwal";
+  let errorText = "";
+  const send = await sendTelegramText(text);
+  if (send.ok) status = "terkirim";
+  else {
+    status = "gagal";
+    errorText = send.error;
+  }
+  const id = `ntf-rem-${task.id}-${level}`;
+  await db.execute({
+    sql: "INSERT INTO notifications (id, to_label, channel, message, time, status, error) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET status = excluded.status, error = excluded.error",
+    args: [id, `Kelas ${task.class_id} · ${linked.length} wali tertaut`, "Telegram", text.replace(/<[^>]+>/g, ""), hhmm, status, errorText],
+  });
+  await db.execute({
+    sql: "INSERT INTO audit_log (id, time, actor, action, detail) VALUES (?, ?, ?, ?, ?)",
+    args: [`aud-sched-${Date.now()}-${level}`, hhmm, "Penjadwal EDURA", `Pengingat tugas ${level.toUpperCase()}`, `${task.class_id} ${task.subject}: ${task.title}`],
+  });
+  await metaSet(key, new Date().toISOString());
+}
+
+function escapeHtml(str = "") {
+  return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function parseWibLocal(iso) {
+  if (!iso) return null;
+  const normalized = String(iso).trim().replace(" ", "T");
+  const m = normalized.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  if (!m) return null;
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]) - 7, Number(m[5]));
+}
+
+let schedulerBusy = false;
+async function runScheduler() {
+  if (!SCHEDULER_ON || schedulerBusy) return;
+  schedulerBusy = true;
+  try {
+    const { date, hh, mm } = wibParts();
+    const nowMs = Date.now();
+
+    // daily reset of pulang mode shortly after midnight WIB
+    if (hh === 0 && mm < 15) {
+      const lastReset = await metaGet("last_pulang_reset");
+      if (lastReset !== date) {
+        const active = await db.execute("SELECT id FROM classes WHERE pulang_mode = 1");
+        for (const c of active.rows) {
+          await db.execute({ sql: "UPDATE classes SET pulang_mode = 0, pulang_time = NULL WHERE id = ?", args: [c.id] });
+        }
+        await metaSet("last_pulang_reset", date);
+        if (active.rows.length) {
+          await db.execute({
+            sql: "INSERT INTO audit_log (id, time, actor, action, detail) VALUES (?, ?, ?, ?, ?)",
+            args: [`aud-reset-${date}`, "00.05", "Penjadwal EDURA", "Reset mode pulang harian", `${active.rows.length} kelas dikembalikan ke mode belajar`],
+          });
+        }
+      }
+    }
+
+    // task reminders
+    const tasks = await db.execute("SELECT * FROM tasks WHERE reminder_enabled = 1 AND due_at IS NOT NULL");
+    for (const task of tasks.rows) {
+      if (!task.due_at) continue;
+      const dueMs = parseWibLocal(task.due_at);
+      if (!dueMs) continue;
+      const dueDate = String(task.due_at).slice(0, 10);
+      const [y, mo, d] = dueDate.split("-").map(Number);
+      const h1At = Date.UTC(y, mo - 1, d, 19, 0) - 24 * 3600000 - 7 * 3600000; // day before at 19:00 WIB
+      const amAt = Date.UTC(y, mo - 1, d, 6, 0) - 7 * 3600000; // same day 06:00 WIB
+      if (nowMs >= h1At && nowMs < h1At + 26 * 3600000) await sendTaskReminder(task, "h1");
+      if (nowMs >= amAt && nowMs < amAt + 10 * 3600000) await sendTaskReminder(task, "am");
+    }
+  } catch (err) {
+    console.error("scheduler error", err);
+  } finally {
+    schedulerBusy = false;
+  }
+}
+
 const PORT = process.env.PORT || 3000;
 ensureSchema()
-  .then(() => app.listen(PORT, () => console.log(`awa-edura-api listening on ${PORT}`)))
+  .then(() => {
+    app.listen(PORT, () => console.log(`awa-edura-api listening on ${PORT}`));
+    if (SCHEDULER_ON) {
+      runScheduler();
+      setInterval(runScheduler, 60_000);
+    }
+  })
   .catch((err) => {
     console.error("schema error", err);
     app.listen(PORT, () => console.log(`awa-edura-api (no schema) on ${PORT}`));

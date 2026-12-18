@@ -3,6 +3,7 @@ import AppShell from "../components/AppShell";
 import { RichText } from "../components/RichText";
 import { Skeleton } from "../components/Skeleton";
 import Icon from "../components/Icon";
+import { compressImageFile } from "../lib/image";
 import { useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
 
@@ -96,16 +97,16 @@ export default function EduraCanvasPage({ navigate }) {
 
   const endDraw = () => setDrawing(false);
 
-  const handlePhoto = (e) => {
+  const handlePhoto = async (e) => {
     const f = e.target.files?.[0];
+    e.target.value = "";
     if (!f) return;
-    if (f.size > 3_000_000) {
-      toast("Foto terlalu besar (maks 3 MB).", "warn");
-      return;
+    try {
+      const out = await compressImageFile(f, { maxSize: 960, quality: 0.74 });
+      setPhotoUrl(out.dataUrl);
+    } catch (err) {
+      toast(err.message || "Foto tidak bisa diproses.", "warn");
     }
-    const r = new FileReader();
-    r.onload = () => setPhotoUrl(String(r.result || ""));
-    r.readAsDataURL(f);
   };
 
   const askTutor = async (customText) => {
@@ -114,6 +115,8 @@ export default function EduraCanvasPage({ navigate }) {
     const attachedUrl = url.trim();
     setTutorMessages((prev) => [...prev, { id: `u-${Date.now()}`, sender: "user", text, photoUrl, url: attachedUrl }]);
     setLoading(true);
+    const streamId = `a-${Date.now()}`;
+    let started = false;
     const res = await askEduraAi({
       prompt: `${text}${attempt.trim() ? `\nUsaha siswa: ${attempt.trim()}` : ""}`,
       mode: "canvas",
@@ -122,11 +125,29 @@ export default function EduraCanvasPage({ navigate }) {
       agentId: tutorAgent?.id,
       pageContext: "Canvas PR",
       pastMessages: tutorMessages,
+      onDelta: (delta) => {
+        if (!started) {
+          started = true;
+          setTutorMessages((prev) => [...prev, { id: streamId, sender: "ai", text: delta, streaming: true }]);
+        } else {
+          setTutorMessages((prev) => prev.map((m) => (m.id === streamId ? { ...m, text: m.text + delta } : m)));
+        }
+      },
     });
-    setTutorMessages((prev) => [
-      ...prev,
-      { id: `a-${Date.now()}`, sender: "ai", text: res.text, via: res.via, error: res.error, latencyMs: res.latencyMs },
-    ]);
+    if (started) {
+      setTutorMessages((prev) =>
+        prev.map((m) =>
+          m.id === streamId
+            ? { ...m, text: res.text || m.text, streaming: false, via: res.via, error: res.error, latencyMs: res.latencyMs }
+            : m
+        )
+      );
+    } else {
+      setTutorMessages((prev) => [
+        ...prev,
+        { id: streamId, sender: "ai", text: res.text, via: res.via, error: res.error, latencyMs: res.latencyMs },
+      ]);
+    }
     setLoading(false);
     setPhotoUrl("");
     setUrl("");

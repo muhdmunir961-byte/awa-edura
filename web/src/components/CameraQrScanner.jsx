@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Icon from "./Icon";
+import { decodeFrame } from "../lib/qrDecode";
+import { useT } from "../i18n/translations";
+import { useEdura } from "../store/eduraStore";
 
 /* Camera QR scanner with a banking-app viewfinder: dark mask outside the frame,
    corner brackets, animated scan line, torch toggle when the device supports it,
@@ -8,6 +11,8 @@ import Icon from "./Icon";
 const DEBOUNCE_MS = 2600;
 
 export default function CameraQrScanner({ onCode, className = "", hint = true }) {
+  const { lang } = useEdura();
+  const t = useT(lang);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const timerRef = useRef(null);
@@ -30,17 +35,13 @@ export default function CameraQrScanner({ onCode, className = "", hint = true })
     setTorch(false);
   }, []);
 
+  const busyRef = useRef(false);
   const readLoop = useCallback(async () => {
     const video = videoRef.current;
-    if (!video || video.readyState < 2) return;
-    if (!("BarcodeDetector" in window)) {
-      setState("unsupported");
-      return;
-    }
+    if (!video || video.readyState < 2 || busyRef.current) return;
+    busyRef.current = true;
     try {
-      const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
-      const codes = await detector.detect(video);
-      const raw = codes[0]?.rawValue;
+      const raw = await decodeFrame(video);
       if (!raw) return;
       const now = Date.now();
       const prev = lastEmitRef.current;
@@ -50,6 +51,8 @@ export default function CameraQrScanner({ onCode, className = "", hint = true })
       onCodeRef.current(raw);
     } catch {
       // frame busy — keep scanning
+    } finally {
+      busyRef.current = false;
     }
   }, []);
 
@@ -109,14 +112,14 @@ export default function CameraQrScanner({ onCode, className = "", hint = true })
   }, [startCamera]);
 
   const label = {
-    idle: "Kamera siap",
-    requesting: "Meminta izin kamera…",
-    running: lastCode ? `Terbaca: ${lastCode}` : "Arahkan kartu ke dalam kotak",
-    denied: "Izin kamera ditolak",
-    unsupported: "Browser ini tidak punya pemindai QR otomatis",
+    idle: t("camStart"),
+    requesting: "…",
+    running: lastCode ? `${t("camGuide")} · ${lastCode}` : t("camGuide"),
+    denied: t("camDenied"),
+    unsupported: t("camNone"),
   }[state];
 
-  const active = state === "running" || state === "unsupported";
+  const active = state === "running";
 
   return (
     <div className={`relative overflow-hidden rounded-[22px] bg-black border border-[var(--border-soft)] ${className}`} style={{ minHeight: 220 }}>
@@ -156,7 +159,7 @@ export default function CameraQrScanner({ onCode, className = "", hint = true })
       <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
         <span className="badge badge-muted" style={{ background: "rgba(0,0,0,0.55)", color: "#fff", borderColor: "rgba(255,255,255,0.14)" }}>
           <span className={`w-1.5 h-1.5 rounded-full ${state === "running" ? "bg-[var(--ok)] live-dot" : "bg-[var(--warn)]"}`} aria-hidden="true" />
-          {state === "running" ? "Kamera aktif" : state === "denied" ? "Kamera manual" : state === "unsupported" ? "Input manual" : "Kamera"}
+          {state === "running" ? t("camActive") : state === "denied" ? t("camManual") : state === "unsupported" ? "manual" : "…"}
         </span>
         <div className="flex items-center gap-1.5">
           {hasTorch && state === "running" && (
@@ -164,7 +167,7 @@ export default function CameraQrScanner({ onCode, className = "", hint = true })
               type="button"
               onClick={toggleTorch}
               aria-pressed={torch}
-              aria-label={torch ? "Matikan lampu" : "Nyalakan lampu"}
+              aria-label={torch ? t("camTorchOn") : t("camTorchOff")}
               className="w-10 h-10 rounded-full grid place-items-center cursor-pointer"
               style={{ background: torch ? "var(--accent)" : "rgba(0,0,0,0.55)", color: torch ? "var(--accent-ink)" : "#fff" }}
             >
@@ -181,7 +184,7 @@ export default function CameraQrScanner({ onCode, className = "", hint = true })
               className="h-10 px-3.5 rounded-full cursor-pointer t-200 font-bold"
               style={{ background: "rgba(0,0,0,0.55)", color: "#fff" }}
             >
-              Hentikan
+              {t("camStop")}
             </button>
           )}
         </div>
@@ -195,16 +198,16 @@ export default function CameraQrScanner({ onCode, className = "", hint = true })
           </div>
           <p className="t-300 text-white/85 max-w-[26ch]">
             {state === "idle"
-              ? "Kamera siap dipakai"
+              ? t("camStart")
               : state === "requesting"
-              ? "Meminta izin kamera…"
+              ? "…"
               : state === "denied"
-              ? "Izin kamera ditolak. Aktifkan izin, atau pakai kode manual di bawah."
-              : "Browser ini belum bisa memindai QR otomatis. Pakai kode manual di bawah."}
+              ? t("camDenied")
+              : t("camNone")}
           </p>
           {state !== "unsupported" && state !== "requesting" && (
             <button type="button" onClick={startCamera} className="btn btn-primary btn-sm">
-              {state === "denied" ? "Izinkan kamera" : "Mulai kamera"}
+              {state === "denied" ? t("camAllow") : t("camStart")}
             </button>
           )}
           {state === "requesting" && (

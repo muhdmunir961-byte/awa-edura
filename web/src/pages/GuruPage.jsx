@@ -11,12 +11,14 @@ const ROLES = ["Guru", "Wali Kelas", "Kepala Sekolah", "Guru BK", "Tenaga Admini
 const SUBJECTS = ["Guru Kelas", "Matematika", "Bahasa Indonesia", "IPA", "IPS", "Pendidikan Pancasila", "Seni Budaya", "PJOK"];
 
 export default function GuruPage({ navigate }) {
-  const { teachers, classes, assessments, addTeacher, user, lang, hydrating } = useEdura();
+  const { teachers, classes, assessments, addTeacher, updateTeacher, deleteTeacher, user, lang, hydrating } = useEdura();
   const t = useT(lang);
   const canManage = ["owner", "edura_admin", "admin"].includes(user.role);
   const [form, setForm] = useState({ name: "", nip: "", role: "Guru", subject: "Guru Kelas", classId: classes[0]?.id || "6A", phone: "" });
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
+  const [editingId, setEditingId] = useState(null);
+  const [confirmId, setConfirmId] = useState(null);
 
   const ratings = teacherRatings(teachers, assessments);
   const ratingOf = (id) => ratings.find((r) => r.id === id)?.score;
@@ -31,6 +33,12 @@ export default function GuruPage({ navigate }) {
     if (form.nip && !/^\d{8,20}$/.test(form.nip.trim())) return setError("NIP harus berupa 8–20 angka.");
     if (form.phone && !/^0\d{8,12}$|^\+62\d{8,13}$/.test(form.phone.trim())) return setError("Nomor HP belum valid (contoh 0812-xxxx-xxxx).");
     setError("");
+    if (editingId) {
+      updateTeacher(editingId, { ...form, name: form.name.trim() });
+      setEditingId(null);
+      setForm({ name: "", nip: "", role: "Guru", subject: "Guru Kelas", classId: classes[0]?.id || "6A", phone: "" });
+      return;
+    }
     addTeacher(form);
     setForm({ name: "", nip: "", role: "Guru", subject: "Guru Kelas", classId: classes[0]?.id || "6A", phone: "" });
   };
@@ -68,9 +76,43 @@ export default function GuruPage({ navigate }) {
                       NIP {tc.nip || "-"} · {tc.phone}
                     </p>
                   </div>
-                  <span className={`badge shrink-0 ${ratingOf(tc.id) ? "badge-warn" : "badge-muted"}`}>
-                    {ratingOf(tc.id) ? `Rating ${ratingOf(tc.id).toFixed(2)}` : "Belum dinilai"}
-                  </span>
+                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    <span className={`badge ${ratingOf(tc.id) ? "badge-warn" : "badge-muted"}`}>
+                      {ratingOf(tc.id) ? `Rating ${ratingOf(tc.id).toFixed(2)}` : "Belum dinilai"}
+                    </span>
+                    {canManage && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingId(tc.id);
+                            setForm({ name: tc.name, nip: tc.nip, role: tc.role, subject: tc.subject, classId: tc.classId, phone: tc.phone });
+                            setError("");
+                          }}
+                          className="btn btn-ghost btn-sm"
+                          aria-label={`Edit ${tc.name}`}
+                        >
+                          <Icon name="edit" size={13} />
+                        </button>
+                        {confirmId === tc.id ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              deleteTeacher(tc.id);
+                              setConfirmId(null);
+                            }}
+                            className="btn btn-danger btn-sm"
+                          >
+                            Yakin?
+                          </button>
+                        ) : (
+                          <button type="button" onClick={() => setConfirmId(tc.id)} className="btn btn-ghost btn-sm" aria-label={`Hapus ${tc.name}`}>
+                            <Icon name="trash" size={13} />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </article>
               ))}
             </div>
@@ -79,7 +121,7 @@ export default function GuruPage({ navigate }) {
 
         {canManage && (
           <form onSubmit={submit} className="lg:col-span-5 glass-card p-5 space-y-3">
-            <h2 className="t-400 font-extrabold">Daftarkan guru</h2>
+            <h2 className="t-400 font-extrabold">{editingId ? "Edit data guru" : "Daftarkan guru"}</h2>
             <div>
               <label htmlFor="guru-name" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
                 Nama lengkap &amp; gelar <span className="fg-danger">*</span>
@@ -108,9 +150,23 @@ export default function GuruPage({ navigate }) {
                 <Icon name="alert" size={12} /> {error}
               </p>
             )}
-            <button type="submit" className="btn btn-primary w-full">
-              <Icon name="plus" size={14} /> Daftarkan guru
-            </button>
+            <div className="flex gap-2">
+              {editingId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingId(null);
+                    setForm({ name: "", nip: "", role: "Guru", subject: "Guru Kelas", classId: classes[0]?.id || "6A", phone: "" });
+                  }}
+                  className="btn btn-ghost flex-1"
+                >
+                  Batal
+                </button>
+              )}
+              <button type="submit" className="btn btn-primary flex-1">
+                <Icon name={editingId ? "check" : "plus"} size={14} /> {editingId ? "Simpan perubahan" : "Daftarkan guru"}
+              </button>
+            </div>
           </form>
         )}
       </div>

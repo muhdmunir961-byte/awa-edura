@@ -8,11 +8,12 @@ import { useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
 
 export default function KelasPage({ navigate }) {
-  const { classes, students, teachers, addClass, user, lang, hydrating, togglePulang } = useEdura();
+  const { classes, students, teachers, addClass, updateClassWali, deleteClass, user, lang, hydrating, togglePulang } = useEdura();
   const t = useT(lang);
   const [form, setForm] = useState({ id: "", wali: teachers[0]?.name || "" });
   const [openClass, setOpenClass] = useState(classes[0]?.id || "6A");
   const [error, setError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(null);
   const canManage = ["owner", "edura_admin", "admin"].includes(user.role);
 
   const activeClass = classes.find((c) => c.id === openClass) || classes[0];
@@ -112,8 +113,41 @@ export default function KelasPage({ navigate }) {
               >
                 {activeClass?.pulangMode ? "Selesai pulang" : "Mulai pulang"}
               </button>
+              {canManage && activeClass && (
+                confirmDelete === activeClass.id ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (deleteClass(activeClass.id)) setConfirmDelete(null);
+                    }}
+                    className="btn btn-danger btn-sm"
+                  >
+                    Yakin hapus?
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => setConfirmDelete(activeClass.id)} className="btn btn-ghost btn-sm" aria-label={`Hapus kelas ${activeClass.id}`}>
+                    <Icon name="trash" size={13} />
+                  </button>
+                )
+              )}
             </div>
           </div>
+
+            {canManage && activeClass && teachers.length > 0 && (
+              <div className="glass-tile p-3 flex flex-wrap items-center gap-2">
+                <label className="t-200 font-bold text-[var(--text-muted)]" htmlFor="wali-select">
+                  Wali kelas
+                </label>
+                <GlassSelect
+                  id="wali-select"
+                  value={activeClass.wali}
+                  onChange={(v) => updateClassWali(activeClass.id, v)}
+                  className="flex-1 min-w-[180px]"
+                  ariaLabel="Wali kelas"
+                  options={teachers.map((x) => ({ value: x.name, label: x.name }))}
+                />
+              </div>
+            )}
 
           {hydrating ? (
             <SkeletonList rows={5} />

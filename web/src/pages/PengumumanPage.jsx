@@ -3,6 +3,7 @@ import AppShell from "../components/AppShell";
 import GlassSelect from "../components/GlassSelect";
 import { SkeletonList } from "../components/Skeleton";
 import Icon from "../components/Icon";
+import { compressImageFile } from "../lib/image";
 import { useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
 
@@ -10,7 +11,7 @@ const SCHEDULES = ["Kirim Sekarang", "Besok, 07.00 WIB", "Jumat, 19.00 WIB"];
 const SUBJECTS = ["Matematika", "Bahasa Indonesia", "IPA", "IPS", "Pendidikan Pancasila", "Seni Budaya", "PJOK"];
 
 export default function PengumumanPage({ navigate }) {
-  const { lang, classes, announcements, tasks, createAnnouncement, createTask, toggleTaskReminder, hydrating, students } = useEdura();
+  const { lang, classes, announcements, tasks, createAnnouncement, deleteAnnouncement, createTask, deleteTask, toggleTaskReminder, hydrating, students } = useEdura();
   const t = useT(lang);
   const [tab, setTab] = useState("acara");
 
@@ -19,12 +20,16 @@ export default function PengumumanPage({ navigate }) {
   const [taskForm, setTaskForm] = useState({ classId: classes[0]?.id || "6A", subject: SUBJECTS[0], title: "", dueDate: "" });
   const [taskError, setTaskError] = useState("");
 
-  const handlePhoto = (e) => {
+  const handlePhoto = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setAnnForm((f) => ({ ...f, photoUrl: String(reader.result || "") }));
-    reader.readAsDataURL(file);
+    try {
+      const out = await compressImageFile(file, { maxSize: 960, quality: 0.72 });
+      setAnnForm((f) => ({ ...f, photoUrl: out.dataUrl }));
+    } catch (err) {
+      setAnnError(err.message || "Foto tidak bisa diproses.");
+    }
   };
 
   const submitAnn = (e) => {
@@ -41,11 +46,12 @@ export default function PengumumanPage({ navigate }) {
     if (!taskForm.title.trim()) return setTaskError("Isi tugas wajib ditulis.");
     if (!taskForm.dueDate) return setTaskError("Batas pengumpulan wajib diisi.");
     setTaskError("");
-    const dt = new Date(taskForm.dueDate);
+    const dt = new Date(`${taskForm.dueDate}T${taskForm.dueTime || "06:30"}:00`);
     const dueDate = Number.isNaN(dt.getTime())
       ? taskForm.dueDate
-      : `${dt.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" })}${taskForm.dueTime ? `, ${taskForm.dueTime}` : ""}`;
-    createTask({ ...taskForm, dueDate });
+      : `${dt.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" })}${taskForm.dueTime ? `, ${taskForm.dueTime}` : ", 06.30"} WIB`;
+    const dueAt = `${taskForm.dueDate}T${taskForm.dueTime || "06:30"}`;
+    createTask({ ...taskForm, dueDate, dueAt });
     setTaskForm({ ...taskForm, title: "", dueDate: "" });
   };
 
@@ -137,8 +143,18 @@ export default function PengumumanPage({ navigate }) {
                           {a.hasPhoto ? " · lampiran foto" : ""}
                         </p>
                       </div>
-                      <span className={`badge shrink-0 num ${a.status === "terkirim" ? "badge-ok" : "badge-warn"}`}>
-                        Terkirim {a.sentCount}/{a.totalCount}
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        <span className={`badge num ${a.status === "terkirim" ? "badge-ok" : "badge-warn"}`}>
+                          Terkirim {a.sentCount}/{a.totalCount}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => deleteAnnouncement(a.id)}
+                          className="btn btn-ghost btn-sm"
+                          aria-label={`Hapus pengumuman ${a.title}`}
+                        >
+                          <Icon name="trash" size={13} />
+                        </button>
                       </span>
                     </div>
                     {a.photoUrl && <img src={a.photoUrl} alt={a.title} className="w-full max-h-44 object-cover rounded-xl" />}
@@ -223,14 +239,24 @@ export default function PengumumanPage({ navigate }) {
                         <h3 className="t-400 font-bold">{tk.title}</h3>
                         <p className="t-200 text-[var(--text-muted)]">Batas: {tk.dueDate}</p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => toggleTaskReminder(tk.id)}
-                        aria-pressed={tk.reminderEnabled}
-                        className={`badge shrink-0 cursor-pointer ${tk.reminderEnabled ? "badge-accent" : "badge-muted"}`}
-                      >
-                        {tk.reminderEnabled ? "Pengingat aktif" : "Pengingat mati"}
-                      </button>
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => toggleTaskReminder(tk.id)}
+                          aria-pressed={tk.reminderEnabled}
+                          className={`btn btn-sm cursor-pointer ${tk.reminderEnabled ? "btn-primary" : "btn-ghost"}`}
+                        >
+                          {tk.reminderEnabled ? "Pengingat aktif" : "Pengingat mati"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteTask(tk.id)}
+                          className="btn btn-ghost btn-sm"
+                          aria-label={`Hapus tugas ${tk.title}`}
+                        >
+                          <Icon name="trash" size={13} />
+                        </button>
+                      </span>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {tk.reminders.map((r, i) => (
