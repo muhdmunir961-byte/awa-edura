@@ -124,6 +124,36 @@ async function ensureSchema() {
       /* already exists */
     }
   }
+  // hot-path indexes (idempotent)
+  const INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_attendance_student_date ON attendance (student_id, date)",
+    "CREATE INDEX IF NOT EXISTS idx_attendance_date ON attendance (date)",
+    "CREATE INDEX IF NOT EXISTS idx_notifications_read ON notifications (read)",
+    "CREATE INDEX IF NOT EXISTS idx_signups_activity ON activity_signups (activity_id)",
+    "CREATE INDEX IF NOT EXISTS idx_merits_student ON merits (student_id)",
+    "CREATE INDEX IF NOT EXISTS idx_leave_student ON leave_letters (student_id)",
+    "CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_log (time)",
+  ];
+  for (const stmt of INDEXES) {
+    try {
+      await db.execute(stmt);
+    } catch {
+      /* ignore */
+    }
+  }
+  await loadRevoked();
+}
+
+/** Keeps audit_log bounded: keeps the newest `max` rows (default 1500). */
+async function pruneAudit(max = Number(process.env.AUDIT_MAX_ROWS || 1500)) {
+  try {
+    await db.execute({
+      sql: "DELETE FROM audit_log WHERE rowid NOT IN (SELECT rowid FROM audit_log ORDER BY rowid DESC LIMIT ?)",
+      args: [max],
+    });
+  } catch {
+    /* best effort */
+  }
 }
 
 /* ------------------------------------------------------------------ helpers */
@@ -133,6 +163,59 @@ function secretMatches(value, expected) {
   const a = Buffer.from(String(value));
   const b = Buffer.from(String(expected));
   return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/** Password check that accepts either a scrypt hash ("scrypt$salt$key") or the
+ *  legacy plaintext env value, so existing Coolify env vars keep working. */
+function passwordMatches(input, stored) {
+  if (!input || !stored) return false;
+  const s = String(stored);
+  if (s.startsWith("scrypt$")) {
+    const [, salt, key] = s.split("$");
+    if (!salt || !key) return false;
+    try {
+      const got = crypto.scryptSync(String(input), salt, 32).toString("hex");
+      return secretMatches(got, key);
+    } catch {
+      return false;
+    }
+  }
+  return secretMatches(input, s);
+}
+
+/** CLI helper: `node src/index.js --hash "password"` prints a scrypt hash. */
+if (process.argv[2] === "--hash") {
+  const salt = crypto.randomBytes(12).toString("hex");
+  const key = crypto.scryptSync(String(process.argv[3] || ""), salt, 32).toString("hex");
+  console.log(`scrypt$${salt}$${key}`);
+  process.exit(0);
+}
+
+/* Revoked session ids (jti) — in-memory + persisted list in meta (last 500). */
+const revokedJti = new Set();
+async function revokeToken(token) {
+  if (!token?.jti) return;
+  revokedJti.add(token.jti);
+  try {
+    const raw = await metaGet("revoked_jti");
+    const list = raw ? JSON.parse(raw) : [];
+    list.push({ jti: token.jti, exp: token.exp || Date.now() + TOKEN_TTL_MS });
+    const trimmed = list.filter((x) => x.exp > Date.now()).slice(-500);
+    await metaSet("revoked_jti", JSON.stringify(trimmed));
+  } catch {
+    /* best effort */
+  }
+}
+async function loadRevoked() {
+  try {
+    const raw = await metaGet("revoked_jti");
+    if (!raw) return;
+    for (const x of JSON.parse(raw)) {
+      if (x.exp > Date.now()) revokedJti.add(x.jti);
+    }
+  } catch {
+    /* ignore */
+  }
 }
 
 function sign(payload) {
@@ -146,7 +229,12 @@ const TOKEN_TTL_MS = Number(process.env.TOKEN_TTL_HOURS || 12) * 3600000;
 
 function makeToken(user) {
   const payload = Buffer.from(
-    JSON.stringify({ ...user, issuedAt: Date.now(), exp: Date.now() + TOKEN_TTL_MS })
+    JSON.stringify({
+      ...user,
+      jti: crypto.randomBytes(9).toString("base64url"),
+      issuedAt: Date.now(),
+      exp: Date.now() + TOKEN_TTL_MS,
+    })
   ).toString("base64url");
   return `${payload}.${sign(payload)}`;
 }
@@ -214,6 +302,7 @@ function verifyTokenString(raw) {
   try {
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
     if (data.exp && Date.now() > data.exp) return null;
+    if (data.jti && revokedJti.has(data.jti)) return null;
     return data;
   } catch {
     return null;
@@ -243,7 +332,31 @@ function csrfMatches(req) {
 
 const WRITE_ROLES = ["owner", "edura_admin", "admin", "wali", "scan"];
 const ADMIN_ROLES = ["owner", "edura_admin", "admin"];
-
+/** Which roles may write which state tables (least privilege). */
+const TABLE_WRITE = {
+  classes: ADMIN_ROLES,
+  students: ADMIN_ROLES,
+  guardians: ADMIN_ROLES,
+  teachers: ADMIN_ROLES,
+  tv_accounts: ADMIN_ROLES,
+  info_posts: ADMIN_ROLES,
+  announcements: ADMIN_ROLES,
+  assessments: ["owner", "edura_admin", "admin", "wali"],
+  tasks: ["owner", "edura_admin", "admin", "wali"],
+  activities: ["owner", "edura_admin", "admin", "wali"],
+  activity_slots: ["owner", "edura_admin", "admin", "wali"],
+  activity_signups: ["owner", "edura_admin", "admin", "wali", "scan"],
+  merits: ["owner", "edura_admin", "admin", "wali"],
+  leave_letters: ["owner", "edura_admin", "admin", "wali", "wali_murid", "scan"],
+  attendance: ["owner", "edura_admin", "admin", "wali", "scan"],
+  notifications: ["owner", "edura_admin", "admin", "wali", "scan"],
+  audit_log: ["owner", "edura_admin", "admin", "wali", "scan"],
+};
+function canWriteTable(role, table) {
+  if (role === "owner" || role === "edura_admin") return true;
+  const roles = TABLE_WRITE[table];
+  return Array.isArray(roles) ? roles.includes(role) : WRITE_ROLES.includes(role);
+}
 /** Resolves the caller: a valid signed token, or the owner control key. */
 function caller(req) {
   const token = readToken(req);
@@ -805,6 +918,7 @@ app.get("/api/auth/roles", (_req, res) => {
   res.json({
     roles,
     localSessions: process.env.DISABLE_LOCAL_SESSIONS !== "1",
+    privilegedLocal: process.env.ALLOW_PRIVILEGED_LOCAL_SESSIONS === "1",
     homeroomClass: process.env.HOMEROOM_CLASS || null,
   });
 });
@@ -821,6 +935,16 @@ app.post("/api/auth/session", rateLimit, async (req, res) => {
   }
   if (process.env.DISABLE_LOCAL_SESSIONS === "1") {
     return res.status(403).json({ error: "Sesi lokal dimatikan di server" });
+  }
+  // In production, privileged roles never get password-less sessions unless
+  // explicitly allowed — they must sign in with an env account.
+  const privileged = ["owner", "edura_admin", "admin"];
+  const allowPrivileged = process.env.NODE_ENV === "production" ? process.env.ALLOW_PRIVILEGED_LOCAL_SESSIONS === "1" : true;
+  if (privileged.includes(role) && !allowPrivileged) {
+    return res.status(403).json({
+      error: `Peran ${role} wajib memakai email & kata sandi (akun belum diatur di server)`,
+      needsAccount: true,
+    });
   }
   const scope = {
     classId: role === "wali" ? process.env.HOMEROOM_CLASS || null : null,
@@ -843,7 +967,7 @@ app.post("/api/auth/login", rateLimit, loginGuard, async (req, res) => {
   if (!configured[0] || !configured[1]) {
     return res.status(503).json({ error: "Peran ini belum dikonfigurasi di server", role, unconfigured: true });
   }
-  if (String(identifier || "").trim().toLowerCase() !== String(configured[0]).trim().toLowerCase() || !secretMatches(password, configured[1])) {
+  if (String(identifier || "").trim().toLowerCase() !== String(configured[0]).trim().toLowerCase() || !passwordMatches(password, configured[1])) {
     noteLoginFail(req);
     return res.status(401).json({ error: "Email atau password salah" });
   }
@@ -871,7 +995,9 @@ app.get("/api/auth/me", (req, res) => {
   res.json({ email: token.email, role: token.role, issuedAt: token.issuedAt, exp: token.exp, local: Boolean(token.local), scope: { classId: token.classId || null, studentId: token.studentId || null } });
 });
 
-app.post("/api/auth/logout", (req, res) => {
+app.post("/api/auth/logout", async (req, res) => {
+  const token = readToken(req);
+  if (token) await revokeToken(token);
   clearSessionCookie(res);
   res.append("Set-Cookie", `${CSRF_COOKIE}=; Path=/; SameSite=Lax; Max-Age=0${isProd ? "; Secure" : ""}`);
   res.json({ ok: true });
@@ -918,6 +1044,10 @@ app.get("/api/state/:table", async (req, res) => {
 app.post("/api/state/:table", requireRole(WRITE_ROLES), async (req, res) => {
   const t = req.params.table;
   if (!STATE_TABLES.includes(t)) return res.status(400).json({ error: "invalid table" });
+  const who = req.caller || caller(req);
+  if (!canWriteTable(who?.role, t)) {
+    return res.status(403).json({ error: `Peran ${who?.role} tidak boleh mengubah ${t}` });
+  }
   const body = req.body || {};
   if (!body.id) return res.status(400).json({ error: "id wajib diisi" });
   try {
@@ -1402,7 +1532,13 @@ function parseWibLocal(iso) {
 }
 
 let schedulerBusy = false;
+let lastPruneDay = "";
 async function runScheduler() {
+  const todayIso = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+  if (lastPruneDay !== todayIso) {
+    lastPruneDay = todayIso;
+    await pruneAudit();
+  }
   if (!SCHEDULER_ON || schedulerBusy) return;
   schedulerBusy = true;
   try {

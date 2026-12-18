@@ -1,0 +1,13 @@
+{
+  "name": "awa-edu",
+  "private": true,
+  "description": "AWA EDURA \u2014 school attendance app (web + backend)",
+  "scripts": {
+    "test": "node --test web/tests/",
+    "test:web": "npm --prefix web test",
+    "build": "npm --prefix web run build"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

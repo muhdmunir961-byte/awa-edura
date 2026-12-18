@@ -240,7 +240,7 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
       <main
         id="edura-main"
         className="relative z-10 max-w-[1140px] mx-auto px-4 sm:px-6 space-y-4"
-        style={{ paddingTop: 16, paddingBottom: `calc(104px + env(safe-area-inset-bottom))` }}
+        style={{ paddingTop: 16, paddingBottom: `calc(128px + env(safe-area-inset-bottom))` }}
       >
         {title && (
           <div className="flex flex-wrap items-end justify-between gap-3 px-0.5">

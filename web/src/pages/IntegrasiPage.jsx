@@ -92,7 +92,7 @@ export default function IntegrasiPage({ navigate }) {
       body: waMsg.trim(),
       photoUrl: "",
     });
-    toast(`Pesan dikirim ke ${waChannel} via antrean Baileys.`, "ok");
+    toast(`Dicatat sebagai pengumuman (${waChannel}). WhatsApp belum tersambung — pesan tidak dikirim.`, "warn");
   };
 
   const submitTelegram = async (e) => {
@@ -237,17 +237,17 @@ export default function IntegrasiPage({ navigate }) {
         <section className="lg:col-span-6 glass-card p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="t-500 font-extrabold">WhatsApp Baileys</h2>
-            <span className="badge badge-warn" title="Belum ada koneksi Baileys di server; pengiriman dicatat sebagai pengumuman">
-              simulasi · {baileys.status.replace("_", " ")}
+            <span className="badge badge-warn" title="Belum ada gateway WhatsApp di server">
+              belum tersambung · {baileys.status.replace("_", " ")}
             </span>
           </div>
 
           <div className="luminous-hero p-5 flex flex-col sm:flex-row items-center gap-5">
-            <div className="bg-white p-3 rounded-2xl shrink-0">
+            <div className="bg-white p-3 rounded-2xl shrink-0" aria-hidden="true">
               <QrSvg code={`BAILEYS:${baileys.phone}:${baileys.pairingCode}`} className="w-28 h-28" />
             </div>
             <div className="text-center sm:text-left space-y-2 min-w-0">
-              <span className="t-200 font-extrabold uppercase tracking-widest opacity-75">Pairing code</span>
+              <span className="t-200 font-extrabold uppercase tracking-widest opacity-75">Contoh pairing (bukan QR asli)</span>
               <div className="mono t-700 font-extrabold tracking-[0.16em]">{baileys.pairingCode}</div>
               <button type="button" onClick={regeneratePairingCode} className="btn btn-sm" style={{ background: "#0B0D11", color: "#fff" }}>
                 <Icon name="refresh" size={13} /> Refresh
@@ -269,7 +269,7 @@ export default function IntegrasiPage({ navigate }) {
               <textarea id="wa-msg" rows={3} value={waMsg} onChange={(e) => setWaMsg(e.target.value)} className="w-full glass-input rounded-2xl p-3 t-300" />
             </div>
             <button type="submit" className="btn btn-primary w-full">
-              <Icon name="send" size={14} /> Kirim ke channel / grup (simulasi)
+              <Icon name="send" size={14} /> Catat sebagai pengumuman
             </button>
             <p className="t-200 text-[var(--text-muted)]">
               Baileys belum tersambung di server. Tombol ini mencatat pesan sebagai pengumuman dan memasukkannya ke riwayat, bukan mengirim WhatsApp sungguhan.

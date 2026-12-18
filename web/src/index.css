@@ -15,7 +15,7 @@
 
 :root {
   /* type scale (rem, 1.25 ratio; headings fluid) */
-  --fs-100: 0.625rem;
+  --fs-100: 0.6875rem;
   --fs-200: 0.75rem;
   --fs-300: 0.8125rem;
   --fs-400: 0.875rem;
@@ -227,6 +227,7 @@
   }
 
   html {
+  scroll-padding-bottom: 120px;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
   }

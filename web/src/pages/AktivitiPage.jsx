@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import AppShell from "../components/AppShell";
 import GlassSelect from "../components/GlassSelect";
 import { StudentPortrait } from "../components/StudentPortrait";
+import CameraQrScanner from "../components/CameraQrScanner";
 import { SkeletonList } from "../components/Skeleton";
 import Icon from "../components/Icon";
 import { isoDate, minutesOfDay, useEdura, wibNow } from "../store/eduraStore";
@@ -77,6 +78,7 @@ export default function AktivitiPage({ navigate }) {
   const [scanCode, setScanCode] = useState("");
   const [meritReason, setMeritReason] = useState(MERIT_REASONS[0]);
   const [lastCard, setLastCard] = useState(null);
+  const [camOpen, setCamOpen] = useState(false);
   const [now, setNow] = useState(() => minutesOfDay());
 
   const active = activities.find((a) => a.id === openId) || activities[0];
@@ -136,6 +138,20 @@ export default function AktivitiPage({ navigate }) {
     const res = scanActivity(active.id, scanCode.trim(), { reason: meritReason });
     if (res.ok) {
       setScanCode("");
+      setLastCard({
+        student: res.student,
+        activity: res.activity,
+        signup: res.signup,
+        filled: res.filled,
+        quota: res.quota,
+      });
+    }
+  };
+
+  const handleCameraCode = (code) => {
+    if (!active || !code) return;
+    const res = scanActivity(active.id, String(code).trim(), { reason: meritReason });
+    if (res.ok) {
       setLastCard({
         student: res.student,
         activity: res.activity,
@@ -339,7 +355,7 @@ export default function AktivitiPage({ navigate }) {
               {active.status !== "selesai" && canManage && (
                 <form onSubmit={doScan} className="glass-tile p-3.5 space-y-2.5">
                   <span className="t-300 font-extrabold block">Scan QR murid</span>
-                  <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2">
                     <input
                       type="text"
                       value={scanCode}
@@ -351,7 +367,20 @@ export default function AktivitiPage({ navigate }) {
                     <button type="submit" className="btn btn-primary btn-sm shrink-0">
                       <Icon name="scan" size={13} /> Catat hadir
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setCamOpen((v) => !v)}
+                      aria-expanded={camOpen}
+                      className="btn btn-ghost btn-sm shrink-0"
+                    >
+                      <Icon name="image" size={13} /> {camOpen ? "Tutup kamera" : "Kamera"}
+                    </button>
                   </div>
+                  {camOpen && (
+                    <div className="pt-1">
+                      <CameraQrScanner onCode={handleCameraCode} />
+                    </div>
+                  )}
                   {active.kind === "merit" && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="t-200 font-bold text-[var(--text-muted)]">Sebab apresiasi:</span>
