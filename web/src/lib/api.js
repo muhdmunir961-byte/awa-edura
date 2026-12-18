@@ -1,5 +1,5 @@
 // Backend API on Coolify (Express + Turso libSQL)
-export const API_BASE = "http://cjmaysjtxjsdsgwxwmozj2o8.43.134.91.79.sslip.io";
+export const API_BASE = "https://sdncb09-api.awatech.my.id";
 
 async function req(path, options = {}) {
   try {
