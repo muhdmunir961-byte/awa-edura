@@ -1,13 +1,14 @@
 import React from "react";
 import AppShell from "../components/AppShell";
 import { useEdura } from "../store/eduraStore";
+import { L } from "../i18n/translations";
 
 export default function InformasiPage({ navigate }) {
-  const { school, classes, students, infoPosts, announcements, user } = useEdura();
+  const { school, classes, students, infoPosts, announcements, user, lang } = useEdura();
   const active = students.filter((s) => s.status === "aktif").length;
 
   return (
-    <AppShell route="/informasi" navigate={navigate} title="Informasi Umum" subtitle={school.name}>
+    <AppShell route="/informasi" navigate={navigate} title={L(lang, "Informasi Umum", "Public Information")} subtitle={school.name}>
       <section className="glass-card p-5 flex flex-col sm:flex-row items-center gap-5 anim-fade-up">
         <img src="/assets/sdn-cb-logo.svg" alt={school.name} className="w-20 h-20 shrink-0" />
         <div className="text-center sm:text-left space-y-1">

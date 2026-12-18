@@ -24,7 +24,7 @@ export const DICT = {
     navSettings: "Pengaturan",
     logout: "Keluar",
     dashboardAdminTitle: "Dashboard Sekolah",
-    dashboardAdminSub: "Statistik asli real-time lintas 12 kelas, grafik kehadiran & kabar wali murid.",
+    dashboardAdminSub: "Ringkasan lintas 12 kelas, grafik kehadiran, dan kabar wali murid.",
     presentLabel: "Hadir Tepat",
     lateLabel: "Terlambat",
     unscannedLabel: "Belum Scan",
@@ -78,7 +78,7 @@ export const DICT = {
     navSettings: "Settings",
     logout: "Sign Out",
     dashboardAdminTitle: "School Dashboard",
-    dashboardAdminSub: "Real-time statistics across 12 classes, attendance charts & parent alerts.",
+    dashboardAdminSub: "Overview across 12 classes, attendance charts, and parent alerts.",
     presentLabel: "On Time",
     lateLabel: "Late",
     unscannedLabel: "Not Scanned",
@@ -108,6 +108,8 @@ export const DICT = {
     settingsSub: "Color themes, ID/EN language, OpenAI-compatible AI model config, Owner Popup Broadcast & Audit Log.",
   },
 };
+
+export const L = (lang, id, en) => (lang === "en" ? en : id);
 
 export function useT(lang) {
   const map = DICT[lang] || DICT.id;

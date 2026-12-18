@@ -2,9 +2,10 @@ import React, { useState } from "react";
 import AppShell from "../components/AppShell";
 import GlassSelect from "../components/GlassSelect";
 import { useEdura } from "../store/eduraStore";
+import { L } from "../i18n/translations";
 
 export default function InfoPage({ navigate }) {
-  const { infoPosts, addInfoPost, user, leaveLetters, students, addLeaveLetter, approveLeave } = useEdura();
+  const { infoPosts, addInfoPost, user, leaveLetters, students, addLeaveLetter, approveLeave, lang } = useEdura();
   const canPost = ["owner", "edura_admin", "admin"].includes(user.role);
   const [q, setQ] = useState("");
   const [tab, setTab] = useState("info");
@@ -31,7 +32,7 @@ export default function InfoPage({ navigate }) {
   };
 
   return (
-    <AppShell route="/info" navigate={navigate} title="Info Sekolah" subtitle="Event, libur, dan surat izin atau sakit.">
+    <AppShell route="/info" navigate={navigate} title={L(lang, "Info Sekolah", "School Info")} subtitle={L(lang, "Event, libur, dan surat izin atau sakit.", "Events, holidays, and leave or sick letters.")}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex glass-card p-1.5 rounded-full">
           <button type="button" onClick={() => setTab("info")} className={`px-5 py-2 rounded-full text-[12px] font-bold cursor-pointer ${tab === "info" ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "text-[var(--text-muted)]"}`}>

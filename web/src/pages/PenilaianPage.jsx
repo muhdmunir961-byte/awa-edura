@@ -3,11 +3,12 @@ import AppShell from "../components/AppShell";
 import GlassSelect from "../components/GlassSelect";
 import { StudentPortrait } from "../components/StudentPortrait";
 import { useEdura } from "../store/eduraStore";
+import { L } from "../i18n/translations";
 
 const SUBJECTS = ["Matematika", "Bahasa Indonesia", "IPA", "IPS", "Pendidikan Pancasila", "Seni Budaya"];
 
 export default function PenilaianPage({ navigate }) {
-  const { students, teachers, assessments, saveAssessment, user } = useEdura();
+  const { students, teachers, assessments, saveAssessment, user, lang } = useEdura();
   const canScore = ["owner", "edura_admin", "admin", "wali"].includes(user.role);
   const [tab, setTab] = useState("siswa");
   const [studentId, setStudentId] = useState(students[0]?.id);
@@ -33,7 +34,7 @@ export default function PenilaianPage({ navigate }) {
   };
 
   return (
-    <AppShell route="/penilaian" navigate={navigate} title="Penilaian" subtitle="Nilai siswa per mapel dan penilaian guru.">
+    <AppShell route="/penilaian" navigate={navigate} title={L(lang, "Penilaian", "Assessment")} subtitle={L(lang, "Nilai siswa per mapel dan penilaian guru.", "Student grades by subject and teacher evaluation.")}>
       <div className="inline-flex glass-card p-1.5 rounded-full">
         <button
           type="button"

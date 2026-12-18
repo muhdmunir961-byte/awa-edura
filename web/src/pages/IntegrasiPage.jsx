@@ -145,7 +145,7 @@ export default function IntegrasiPage({ navigate }) {
                   className="glass-tile py-2.5 px-3 rounded-xl text-[11.5px] font-bold flex items-center justify-between gap-2 hover:bg-[var(--accent)] hover:text-[var(--accent-ink)] transition cursor-pointer"
                 >
                   <span>{btn}</span>
-                  <span className="opacity-60">↗</span>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" className="opacity-60 shrink-0"><path d="M7 17L17 7M9 7h8v8"/></svg>
                 </button>
               ))}
             </div>

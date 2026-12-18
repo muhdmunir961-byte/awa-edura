@@ -3,9 +3,10 @@ import AppShell from "../components/AppShell";
 import GlassSelect from "../components/GlassSelect";
 import { StudentPortrait } from "../components/StudentPortrait";
 import { useEdura } from "../store/eduraStore";
+import { L } from "../i18n/translations";
 
 export default function KelasPage({ navigate }) {
-  const { classes, students, teachers, addClass, user } = useEdura();
+  const { classes, students, teachers, addClass, user, lang } = useEdura();
   const [form, setForm] = useState({ id: "", wali: teachers[0]?.name || "" });
   const [openClass, setOpenClass] = useState(classes[0]?.id || "6A");
   const canManage = ["owner", "edura_admin", "admin"].includes(user.role);
@@ -18,7 +19,7 @@ export default function KelasPage({ navigate }) {
   };
 
   return (
-    <AppShell route="/kelas" navigate={navigate} title="Kelas & Rombel" subtitle="Pendaftaran kelas, wali kelas, dan anggota rombel.">
+    <AppShell route="/kelas" navigate={navigate} title={L(lang, "Kelas & Rombel", "Classes & Groups")} subtitle={L(lang, "Pendaftaran kelas, wali kelas, dan anggota rombel.", "Class registration, homeroom teacher, and student roster.")}>
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         <section className="lg:col-span-5 glass-card p-5 space-y-4">
           <h3 className="text-[15px] font-extrabold">Daftar Kelas ({classes.length})</h3>

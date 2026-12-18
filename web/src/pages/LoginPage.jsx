@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { THEMES, useEdura } from "../store/eduraStore";
-import { useT } from "../i18n/translations";
+import { useT, L } from "../i18n/translations";
 
 export default function LoginPage({ navigate }) {
   const { school, setUser, theme, setTheme, lang, setLang, toast } = useEdura();
@@ -10,11 +10,11 @@ export default function LoginPage({ navigate }) {
   const [password, setPassword] = useState("••••••••");
 
   const roles = [
-    { id: "scan", label: t("roleScan"), user: "petugas.gerbang", name: "Petugas Gerbang", dest: "/scan" },
+    { id: "scan", label: L(lang, "Petugas", "Scanner"), user: "petugas.gerbang", name: "Petugas Gerbang", dest: "/scan" },
     { id: "wali", label: t("roleWali"), user: "wali.kelas6a", name: "Ibu Ratna Sari", dest: "/dashboard/wali-kelas" },
-    { id: "admin", label: "Kepala Sekolah", user: "kepsek.sdncb09", name: "Kepala Sekolah SDN CB 09", dest: "/dashboard/admin" },
-    { id: "edura_admin", label: "EDURA Admin", user: "admin.edura", name: "EDURA Administration", dest: "/dashboard/admin" },
-    { id: "owner", label: "Owner", user: "owner.edura", name: "Owner EDURA", dest: "/dashboard/admin" },
+    { id: "admin", label: L(lang, "Kepala Sekolah", "Principal"), user: "kepsek.sdncb09", name: "Kepala Sekolah SDN CB 09", dest: "/dashboard/admin" },
+    { id: "edura_admin", label: L(lang, "EDURA Admin", "EDURA Admin"), user: "admin.edura", name: "EDURA Administration", dest: "/dashboard/admin" },
+    { id: "owner", label: L(lang, "Pemilik", "Owner"), user: "owner.edura", name: "Owner EDURA", dest: "/dashboard/admin" },
     { id: "wali_murid", label: t("roleWaliMurid"), user: "wali.aisyah", name: "Bapak Ahmad Fauzi", dest: "/edura-canvas" },
   ];
 
@@ -83,7 +83,7 @@ export default function LoginPage({ navigate }) {
         </div>
 
         {/* Role Selector */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 glass-tile p-1 rounded-2xl">
+        <div className="grid grid-cols-3 gap-1.5 glass-tile p-1 rounded-2xl">
           {roles.map((r) => (
             <button
               key={r.id}
@@ -160,7 +160,7 @@ export default function LoginPage({ navigate }) {
               <circle cx="12" cy="12" r="9" />
               <path d="M12 11v5M12 8h.01" />
             </svg>
-            Informasi
+            {L(lang, "Informasi", "Information")}
           </button>
         </div>
 

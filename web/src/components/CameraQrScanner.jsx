@@ -111,7 +111,7 @@ export default function CameraQrScanner({ onCode }) {
 
       {(state === "idle" || state === "denied" || state === "unsupported" || state === "requesting") && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 p-4 text-center">
-          <p className="text-[12px] text-white/85">{label}</p>
+          <p className="text-[12px] text-white/85">{state === "idle" ? "Kamera siap dipakai" : label}</p>
           {state !== "unsupported" && (
             <button
               type="button"
@@ -124,9 +124,11 @@ export default function CameraQrScanner({ onCode }) {
         </div>
       )}
 
-      <div className="absolute bottom-3 left-3 right-3 text-center text-[11px] font-semibold text-white/90 bg-black/60 rounded-full px-3 py-1.5 truncate">
-        {label}
-      </div>
+      {(state === "running" || state === "unsupported" || state === "requesting") && (
+        <div className="absolute bottom-3 left-3 right-3 text-center text-[11px] font-semibold text-white/90 bg-black/60 rounded-full px-3 py-1.5 truncate">
+          {label}
+        </div>
+      )}
     </div>
   );
 }

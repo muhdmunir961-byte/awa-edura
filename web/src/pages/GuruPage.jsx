@@ -2,9 +2,10 @@ import React, { useState } from "react";
 import AppShell from "../components/AppShell";
 import GlassSelect from "../components/GlassSelect";
 import { useEdura } from "../store/eduraStore";
+import { L } from "../i18n/translations";
 
 export default function GuruPage({ navigate }) {
-  const { teachers, classes, assessments, addTeacher, user } = useEdura();
+  const { teachers, classes, assessments, addTeacher, user, lang } = useEdura();
   const canManage = ["owner", "edura_admin", "admin"].includes(user.role);
   const [form, setForm] = useState({ name: "", nip: "", role: "Guru", subject: "Guru Kelas", classId: "6A", phone: "" });
 
@@ -18,7 +19,7 @@ export default function GuruPage({ navigate }) {
   };
 
   return (
-    <AppShell route="/guru" navigate={navigate} title="Guru & Wali Kelas" subtitle="Pendaftaran guru, penugasan kelas, dan kontak.">
+    <AppShell route="/guru" navigate={navigate} title={L(lang, "Guru & Wali Kelas", "Teachers & Homeroom")} subtitle={L(lang, "Pendaftaran guru, penugasan kelas, dan kontak.", "Teacher registration, class assignment, and contact.")}>
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         <section className="lg:col-span-7 glass-card p-5 space-y-3">
           <div className="flex items-center justify-between">

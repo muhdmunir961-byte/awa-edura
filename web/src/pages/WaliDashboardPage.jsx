@@ -3,9 +3,10 @@ import AppShell from "../components/AppShell";
 import GlassSelect from "../components/GlassSelect";
 import { StudentPortrait } from "../components/StudentPortrait";
 import { useEdura } from "../store/eduraStore";
+import { L } from "../i18n/translations";
 
 export default function WaliDashboardPage({ navigate }) {
-  const { classes, students, attendance, tasks, togglePulang, correctAttendance, toggleTaskReminder } = useEdura();
+  const { lang, classes, students, attendance, tasks, togglePulang, correctAttendance, toggleTaskReminder } = useEdura();
   const [selectedClass, setSelectedClass] = useState("6A");
   const [correctModal, setCorrectModal] = useState(null);
   const [newStatus, setNewStatus] = useState("izin");
@@ -27,8 +28,8 @@ export default function WaliDashboardPage({ navigate }) {
     <AppShell
       route="/dashboard/wali-kelas"
       navigate={navigate}
-      title="Dashboard Wali Kelas"
-      subtitle="Pilih salah satu dari 12 kelas, aktifkan tombol Mulai Pulang kelas sendiri, atau koreksi izin/sakit/alpa."
+      title={L(lang, "Dashboard Wali Kelas", "Homeroom Dashboard")}
+      subtitle={L(lang, "Aktifkan Mulai Pulang untuk kelas sendiri dan koreksi izin, sakit, atau alpa.", "Start dismissal for your class and correct leave, sick, or absent status.")}
     >
       <section className="glass-card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
