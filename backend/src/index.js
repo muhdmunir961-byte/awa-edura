@@ -1,5 +1,6 @@
 import express from "express";
 import cors from "cors";
+import crypto from "node:crypto";
 import { createClient } from "@libsql/client";
 
 const app = express();
@@ -30,7 +31,45 @@ async function ensureSchema() {
   }
 }
 
+function secretMatches(value, expected) {
+  if (!value || !expected) return false;
+  const a = Buffer.from(String(value));
+  const b = Buffer.from(String(expected));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function controlKey(req) {
+  return req.get("x-edura-control-key") || (req.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+}
+
 app.get("/", (_req, res) => res.json({ service: "awa-edura-api", ok: true }));
+app.get("/api/system/status", async (_req, res) => {
+  const row = await db.execute("SELECT value FROM meta WHERE key = 'maintenance'");
+  res.json({ maintenance: row.rows[0]?.value === "1", api: "online", database: "turso" });
+});
+
+app.post("/api/auth/login", async (req, res) => {
+  const { email, password, role = "admin" } = req.body || {};
+  const configured = {
+    owner: [process.env.OWNER_EMAIL, process.env.OWNER_PASSWORD],
+    edura_admin: [process.env.EDURA_ADMIN_EMAIL, process.env.EDURA_ADMIN_PASSWORD],
+    admin: [process.env.SCHOOL_ADMIN_EMAIL, process.env.SCHOOL_ADMIN_PASSWORD],
+    wali: [process.env.HOMEROOM_EMAIL, process.env.HOMEROOM_PASSWORD],
+  }[role];
+  if (!configured?.[0] || !configured?.[1]) return res.status(503).json({ error: "Role belum dikonfigurasi di server" });
+  if (email !== configured[0] || !secretMatches(password, configured[1])) return res.status(401).json({ error: "Email atau password salah" });
+  const payload = Buffer.from(JSON.stringify({ email, role, issuedAt: Date.now() })).toString("base64url");
+  const sig = crypto.createHmac("sha256", process.env.AUTH_SECRET || "configure-auth-secret").update(payload).digest("base64url");
+  res.json({ token: `${payload}.${sig}`, role, email });
+});
+
+app.post("/api/system/maintenance", async (req, res) => {
+  if (!secretMatches(controlKey(req), process.env.OWNER_CONTROL_KEY)) return res.status(403).json({ error: "Owner control required" });
+  const enabled = Boolean(req.body?.enabled);
+  await db.execute({ sql: "INSERT INTO meta (key, value) VALUES ('maintenance', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", args: [enabled ? "1" : "0"] });
+  res.json({ ok: true, maintenance: enabled });
+});
+
 app.get("/health", async (_req, res) => {
   try {
     await db.execute("SELECT 1");
