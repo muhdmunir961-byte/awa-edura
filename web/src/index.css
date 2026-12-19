@@ -79,9 +79,9 @@
   --info-soft: rgba(168, 200, 255, 0.14);
   --neutral-soft: rgba(148, 163, 184, 0.16);
 
-  --hero-gradient: linear-gradient(140deg, rgba(226, 240, 214, 0.96) 0%, rgba(219, 234, 254, 0.9) 55%, rgba(245, 238, 203, 0.94) 100%);
-  --hero-ink: #0b0f17;
-  --hero-muted: rgba(11, 15, 23, 0.66);
+  --hero-gradient: linear-gradient(135deg, #1a2130 0%, #12161f 100%);
+  --hero-ink: #f2f6ef;
+  --hero-muted: rgba(226, 236, 224, 0.72);
 
   --ring: #e2f0d6;
   --shadow-1: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 16px 40px -28px rgba(0, 0, 0, 0.7);
@@ -122,9 +122,9 @@
   --accent-soft: rgba(94, 234, 212, 0.14);
   --accent-line: rgba(94, 234, 212, 0.35);
   --ring: #5eead4;
-  --hero-gradient: linear-gradient(140deg, rgba(204, 251, 241, 0.96) 0%, rgba(167, 243, 208, 0.92) 100%);
-  --hero-ink: #06231f;
-  --hero-muted: rgba(6, 35, 31, 0.68);
+  --hero-gradient: linear-gradient(135deg, #0f2a26 0%, #0a1715 100%);
+  --hero-ink: #e6fff8;
+  --hero-muted: rgba(196, 241, 230, 0.72);
   --dock-bg: rgba(9, 24, 21, 0.9);
   --skeleton-base: rgba(255, 255, 255, 0.06);
   --skeleton-shine: rgba(167, 243, 208, 0.16);
@@ -152,9 +152,9 @@
   --accent-soft: rgba(191, 219, 254, 0.14);
   --accent-line: rgba(191, 219, 254, 0.35);
   --ring: #bfdbfe;
-  --hero-gradient: linear-gradient(140deg, rgba(219, 234, 254, 0.96) 0%, rgba(233, 213, 255, 0.9) 100%);
-  --hero-ink: #0f172a;
-  --hero-muted: rgba(15, 23, 42, 0.68);
+  --hero-gradient: linear-gradient(135deg, #16203a 0%, #0d1424 100%);
+  --hero-ink: #eef4ff;
+  --hero-muted: rgba(205, 220, 248, 0.72);
   --dock-bg: rgba(12, 18, 34, 0.92);
   --skeleton-base: rgba(255, 255, 255, 0.06);
   --skeleton-shine: rgba(191, 219, 254, 0.18);
@@ -194,7 +194,7 @@
   --info-ink: #ffffff;
   --info-soft: rgba(29, 78, 216, 0.09);
   --neutral-soft: rgba(15, 23, 42, 0.08);
-  --hero-gradient: linear-gradient(140deg, #0b0f17 0%, #1b2538 100%);
+  --hero-gradient: linear-gradient(135deg, #0b0f17 0%, #1b2538 100%);
   --hero-ink: #ffffff;
   --hero-muted: rgba(255, 255, 255, 0.72);
   --ring: #0b0f17;
