@@ -6,6 +6,8 @@ import Icon from "../components/Icon";
 import { useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
 import { teacherRatings } from "../lib/stats";
+import { TeacherPortrait } from "../components/TeacherPortrait";
+import { compressImageFile } from "../lib/image";
 
 const ROLES = ["Guru", "Wali Kelas", "Kepala Sekolah", "Guru BK", "Tenaga Administrasi"];
 const SUBJECTS = ["Guru Kelas", "Matematika", "Bahasa Indonesia", "IPA", "IPS", "Pendidikan Pancasila", "Seni Budaya", "PJOK"];
@@ -14,11 +16,24 @@ export default function GuruPage({ navigate }) {
   const { teachers, classes, assessments, addTeacher, updateTeacher, deleteTeacher, user, lang, hydrating } = useEdura();
   const t = useT(lang);
   const canManage = ["owner", "edura_admin", "admin"].includes(user.role);
-  const [form, setForm] = useState({ name: "", nip: "", role: "Guru", subject: "Guru Kelas", classId: classes[0]?.id || "6A", phone: "" });
+  const [form, setForm] = useState({ name: "", nip: "", role: "Guru", subject: "Guru Kelas", classId: classes[0]?.id || "6A", phone: "", photoUrl: "" });
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [editingId, setEditingId] = useState(null);
   const [confirmId, setConfirmId] = useState(null);
+
+  const handlePhoto = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const out = await compressImageFile(file, { maxSize: 360, square: true, quality: 0.72 });
+      setForm((f) => ({ ...f, photoUrl: out.dataUrl }));
+      setError("");
+    } catch (err) {
+      setError(err.message || "Foto tidak bisa diproses.");
+    }
+  };
 
   const ratings = teacherRatings(teachers, assessments);
   const ratingOf = (id) => ratings.find((r) => r.id === id)?.score;
@@ -36,11 +51,11 @@ export default function GuruPage({ navigate }) {
     if (editingId) {
       updateTeacher(editingId, { ...form, name: form.name.trim() });
       setEditingId(null);
-      setForm({ name: "", nip: "", role: "Guru", subject: "Guru Kelas", classId: classes[0]?.id || "6A", phone: "" });
+      setForm({ name: "", nip: "", role: "Guru", subject: "Guru Kelas", classId: classes[0]?.id || "6A", phone: "", photoUrl: "" });
       return;
     }
     addTeacher(form);
-    setForm({ name: "", nip: "", role: "Guru", subject: "Guru Kelas", classId: classes[0]?.id || "6A", phone: "" });
+    setForm({ name: "", nip: "", role: "Guru", subject: "Guru Kelas", classId: classes[0]?.id || "6A", phone: "", photoUrl: "" });
   };
 
   return (
@@ -67,14 +82,17 @@ export default function GuruPage({ navigate }) {
             <div className="space-y-2 stagger">
               {visible.map((tc) => (
                 <article key={tc.id} className="glass-tile p-3.5 flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h3 className="t-400 font-extrabold truncate">{tc.name}</h3>
-                    <p className="t-200 text-[var(--text-muted)]">
-                      {tc.role} · {tc.subject} · Kelas {tc.classId}
-                    </p>
-                    <p className="t-200 num text-[var(--text-muted)]">
-                      NIP {tc.nip || "-"} · {tc.phone}
-                    </p>
+                  <div className="flex items-start gap-3 min-w-0">
+                    <TeacherPortrait name={tc.name} photoUrl={tc.photoUrl} className="w-12 h-12" />
+                    <div className="min-w-0">
+                      <h3 className="t-400 font-extrabold truncate">{tc.name}</h3>
+                      <p className="t-200 text-[var(--text-muted)]">
+                        {tc.role} · {tc.subject} · Kelas {tc.classId}
+                      </p>
+                      <p className="t-200 num text-[var(--text-muted)]">
+                        NIP {tc.nip || "-"} · {tc.phone}
+                      </p>
+                    </div>
                   </div>
                   <div className="flex flex-col items-end gap-1.5 shrink-0">
                     <span className={`badge ${ratingOf(tc.id) ? "badge-warn" : "badge-muted"}`}>
@@ -86,7 +104,7 @@ export default function GuruPage({ navigate }) {
                           type="button"
                           onClick={() => {
                             setEditingId(tc.id);
-                            setForm({ name: tc.name, nip: tc.nip, role: tc.role, subject: tc.subject, classId: tc.classId, phone: tc.phone });
+                            setForm({ name: tc.name, nip: tc.nip, role: tc.role, subject: tc.subject, classId: tc.classId, phone: tc.phone, photoUrl: tc.photoUrl || "" });
                             setError("");
                           }}
                           className="btn btn-ghost btn-sm"
@@ -122,6 +140,18 @@ export default function GuruPage({ navigate }) {
         {canManage && (
           <form onSubmit={submit} className="lg:col-span-5 glass-card p-5 space-y-3">
             <h2 className="t-400 font-extrabold">{editingId ? "Edit data guru" : "Daftarkan guru"}</h2>
+            <div className="flex items-center gap-3">
+              <TeacherPortrait name={form.name || "Guru"} photoUrl={form.photoUrl} className="w-16 h-16" />
+              <label className="btn btn-ghost btn-sm cursor-pointer">
+                <Icon name="image" size={14} /> {form.photoUrl ? "Ganti foto" : "Unggah foto"}
+                <input type="file" accept="image/*" onChange={handlePhoto} className="sr-only" />
+              </label>
+              {form.photoUrl && (
+                <button type="button" onClick={() => setForm((f) => ({ ...f, photoUrl: "" }))} className="t-200 font-bold fg-danger cursor-pointer px-2 py-2">
+                  Hapus foto
+                </button>
+              )}
+            </div>
             <div>
               <label htmlFor="guru-name" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
                 Nama lengkap &amp; gelar <span className="fg-danger">*</span>
@@ -156,7 +186,7 @@ export default function GuruPage({ navigate }) {
                   type="button"
                   onClick={() => {
                     setEditingId(null);
-                    setForm({ name: "", nip: "", role: "Guru", subject: "Guru Kelas", classId: classes[0]?.id || "6A", phone: "" });
+                    setForm({ name: "", nip: "", role: "Guru", subject: "Guru Kelas", classId: classes[0]?.id || "6A", phone: "", photoUrl: "" });
                   }}
                   className="btn btn-ghost flex-1"
                 >

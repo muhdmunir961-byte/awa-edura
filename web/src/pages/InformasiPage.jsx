@@ -4,6 +4,8 @@ import Icon from "../components/Icon";
 import { SkeletonList } from "../components/Skeleton";
 import { useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
+import DashboardHub from "../components/DashboardHub";
+import { ROLE_ROUTES } from "../store/eduraStore";
 
 export default function InformasiPage({ navigate }) {
   const { school, classes, students, infoPosts, user, lang, hydrating, telegram } = useEdura();
@@ -21,13 +23,15 @@ export default function InformasiPage({ navigate }) {
           </p>
           <div className="flex flex-wrap gap-1.5 justify-center sm:justify-start">
             <span className="badge badge-accent">Masuk {school.entryCutoff}</span>
-            <span className="badge badge-muted">Peran: {({ owner: "EDURA", edura_admin: "EDURA", admin: "Kepala Sekolah", wali: "Wali Kelas", scan: "Petugas Gerbang", wali_murid: "Wali Murid" })[user.role] || user.role}</span>
+            <span className="badge badge-muted">Peran: {({ owner: "EDURA", edura_admin: "EDURA", admin: "Kepala Sekolah", wali: "Wali Kelas", tutor: "Tutor", scan: "Petugas Gerbang", wali_murid: "Wali Murid" })[user.role] || user.role}</span>
             <span className={`badge ${telegram.connected ? "badge-ok" : "badge-muted"}`}>
               {telegram.connected ? "Telegram tersambung" : "Telegram belum tertaut"}
             </span>
           </div>
         </div>
       </section>
+
+      <DashboardHub navigate={navigate} allowed={ROLE_ROUTES[user.role] || []} />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <section className="glass-card p-5 space-y-2.5">

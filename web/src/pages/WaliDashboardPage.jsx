@@ -9,6 +9,8 @@ import Icon from "../components/Icon";
 import { minutesOfDay, useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
 import { classAttendanceRows, statusBadge } from "../lib/stats";
+import DashboardHub from "../components/DashboardHub";
+import { ROLE_ROUTES } from "../store/eduraStore";
 
 export default function WaliDashboardPage({ navigate }) {
   const { lang, classes, students, history, tasks, togglePulang, correctAttendance, toggleTaskReminder, hydrating, user, school } = useEdura();
@@ -80,6 +82,8 @@ export default function WaliDashboardPage({ navigate }) {
           </p>
         )}
       </section>
+
+      <DashboardHub navigate={navigate} allowed={ROLE_ROUTES[user.role] || []} />
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 items-start">
         <section className="lg:col-span-3 glass-card p-5 space-y-3">

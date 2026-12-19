@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, settle, tokenStore, directChat, directModels, chatStream } from "../lib/api";
+import { aiRoutesForRole, detectNavIntent, extractAiActions, readPageSnapshot, routeDesc, routeLabel } from "../lib/aiActions";
 
 const EduraContext = createContext(null);
 const CACHE_KEY = "awa_edura_cache_v3";
@@ -19,6 +20,7 @@ export const ROLE_ROUTES = {
   edura_admin: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/info", "/informasi", "/edura-canvas", "/tv", "/integrasi", "/rekap", "/notifikasi", "/pengaturan"],
   admin: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/info", "/informasi", "/tv", "/rekap", "/notifikasi", "/pengaturan"],
   wali: ["/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/info", "/informasi", "/edura-canvas", "/rekap", "/notifikasi"],
+  tutor: ["/dashboard/wali-kelas", "/edura-canvas", "/siswa", "/kelas", "/penilaian", "/aktiviti", "/pengumuman", "/info", "/informasi", "/kartu-qr", "/rekap", "/notifikasi", "/scan"],
   scan: ["/scan", "/aktiviti", "/info", "/informasi", "/notifikasi"],
   wali_murid: ["/info", "/informasi", "/edura-canvas", "/notifikasi", "/kartu-qr"],
 };
@@ -28,6 +30,7 @@ export const AI_ROLE_ACCESS = {
   edura_admin: { label: "EDURA Administration", read: true, write: true, scope: "Sama seperti Ketua Sekolah + seluruh operasional EDURA" },
   admin: { label: "Ketua Sekolah / Admin", read: true, write: true, scope: "Sekolah sendiri" },
   wali: { label: "Wali Kelas", read: true, write: true, scope: "Kelas sendiri" },
+  tutor: { label: "Tutor Pendamping", read: true, write: true, scope: "Pendampingan belajar siswa (Canvas, aktiviti, penilaian)" },
   scan: { label: "Petugas Scan", read: true, write: false, scope: "Scan & status hari ini" },
   wali_murid: { label: "Wali Murid", read: true, write: false, scope: "Anak yang ditautkan saja" },
 };
@@ -379,6 +382,38 @@ const toTeacher = (r) => ({
   classId: r.class_id || "-",
   phone: r.phone || "-",
   status: r.status || "aktif",
+  photoUrl: r.photo_url || "",
+});
+const teacherRow = (t) => ({
+  id: t.id,
+  name: t.name,
+  nip: t.nip || "",
+  role: t.role || "Guru",
+  subject: t.subject || "-",
+  class_id: t.classId || "-",
+  phone: t.phone || "-",
+  status: t.status || "aktif",
+  photo_url: t.photoUrl || "",
+});
+const toGallery = (r) => ({
+  id: r.id,
+  title: r.title || "",
+  caption: r.caption || "",
+  category: r.category || "Kegiatan",
+  photoUrl: r.photo_url || r.photoUrl || "",
+  sort: Number(r.sort) || 0,
+  active: r.active === undefined ? true : r.active === true || Boolean(Number(r.active)),
+  createdAt: r.created_at || r.createdAt || "",
+});
+const galleryRow = (g) => ({
+  id: g.id,
+  title: g.title || "",
+  caption: g.caption || "",
+  category: g.category || "Kegiatan",
+  photo_url: g.photoUrl || "",
+  sort: Number(g.sort) || 0,
+  active: g.active === false ? 0 : 1,
+  created_at: g.createdAt || new Date().toISOString(),
 });
 const toAssessment = (r) => ({
   id: r.id,
@@ -478,6 +513,8 @@ export function EduraProvider({ children }) {
   const [activitySlots, setActivitySlots] = useState(INITIAL_ACTIVITY_SLOTS);
   const [activitySignups, setActivitySignups] = useState(INITIAL_SIGNUPS);
   const [merits, setMerits] = useState(INITIAL_MERITS);
+  const [gallery, setGallery] = useState([]);
+  const [publicGallery, setPublicGallery] = useState([]);
   const [assessments, setAssessments] = useState(INITIAL_ASSESSMENTS);
   const [telegram, setTelegram] = useState({ connected: false, token: "", botUsername: INITIAL_SCHOOL.botUsername, chatId: "", webhookUrl: "", ownerCode: "", ownerChats: [], dataChatId: "", lastCheck: null, alertSent: false });
 
@@ -569,6 +606,18 @@ export function EduraProvider({ children }) {
   const { ref: notificationsRef, get: getNotifications } = useRefValue(notifications);
   const { ref: serverAgentsRef } = useRefValue(serverAgents);
   const { ref: serverAiConfigRef, get: getServerAiConfig } = useRefValue(serverAiConfig);
+  const currentRouteRef = useRef(typeof window !== "undefined" ? window.location.pathname : "/");
+  useEffect(() => {
+    const onNav = () => {
+      currentRouteRef.current = window.location.pathname;
+    };
+    window.addEventListener("popstate", onNav);
+    window.addEventListener("edura:navigate", onNav);
+    return () => {
+      window.removeEventListener("popstate", onNav);
+      window.removeEventListener("edura:navigate", onNav);
+    };
+  }, []);
 
   /* ------------------------------------------------------------ theme, lang */
 
@@ -710,6 +759,7 @@ export function EduraProvider({ children }) {
     if (rows.activity_slots?.length) setActivitySlots(rows.activity_slots.map(toSlot));
     if (rows.activity_signups?.length) setActivitySignups(rows.activity_signups.map(toSignup));
     if (rows.merits?.length) setMerits(rows.merits.map(toMerit));
+    if (rows.school_gallery) setGallery(rows.school_gallery.map(toGallery));
     if (rows.tv_accounts?.length) setTvAccounts(rows.tv_accounts.map(toTv));
     if (rows.meta) {
       if (rows.meta.maintenance !== undefined) setMaintenance(rows.meta.maintenance === "1");
@@ -1015,18 +1065,7 @@ export function EduraProvider({ children }) {
       setTeachers((prev) => {
         const next = prev.map((t) => (t.id === id ? { ...t, ...patch } : t));
         const changed = next.find((t) => t.id === id);
-        if (changed) {
-          persist("teachers", {
-            id: changed.id,
-            name: changed.name,
-            nip: changed.nip,
-            role: changed.role,
-            subject: changed.subject,
-            class_id: changed.classId,
-            phone: changed.phone,
-            status: changed.status,
-          });
-        }
+        if (changed) persist("teachers", teacherRow(changed));
         return next;
       });
       addAudit(getUser().name, "Ubah Data Guru", `${patch.name || id}`);
@@ -1095,9 +1134,9 @@ export function EduraProvider({ children }) {
 
   const addTeacher = useCallback(
     (tch) => {
-      const item = { id: `tch-${Date.now()}`, name: tch.name, nip: tch.nip || "", role: tch.role || "Guru", subject: tch.subject || "-", classId: tch.classId || "-", phone: tch.phone || "-", status: "aktif" };
+      const item = { id: `tch-${Date.now()}`, name: tch.name, nip: tch.nip || "", role: tch.role || "Guru", subject: tch.subject || "-", classId: tch.classId || "-", phone: tch.phone || "-", status: "aktif", photoUrl: tch.photoUrl || "" };
       setTeachers((prev) => [item, ...prev]);
-      persist("teachers", { id: item.id, name: item.name, nip: item.nip, role: item.role, subject: item.subject, class_id: item.classId, phone: item.phone, status: item.status });
+      persist("teachers", teacherRow(item));
       addAudit(getUser().name, "Daftar Guru", `${item.name} · ${item.role}`);
       toast(`Guru ${tch.name} terdaftar.`, "ok");
       return item;
@@ -1170,6 +1209,66 @@ export function EduraProvider({ children }) {
       setInfoPosts((prev) => prev.filter((p) => p.id !== id));
       settle(api.remove("info_posts", id));
       toast("Info dihapus.", "ok");
+    },
+    [toast]
+  );
+
+  /* ------------------------------------------------------------- gallery */
+
+  const loadPublicGallery = useCallback(async () => {
+    const res = await settle(api.gallery());
+    if (res.ok && res.data?.items) {
+      setPublicGallery(res.data.items.map(toGallery));
+      return res.data.items;
+    }
+    return null;
+  }, []);
+
+  const addGalleryItem = useCallback(
+    (item) => {
+      const now = Date.now();
+      const row = {
+        id: `gal-${now}`,
+        title: String(item.title || "").trim(),
+        caption: String(item.caption || "").trim(),
+        category: item.category || "Kegiatan",
+        photoUrl: item.photoUrl || "",
+        sort: Number(item.sort) || 0,
+        active: item.active !== false,
+        createdAt: new Date().toISOString(),
+      };
+      setGallery((prev) => {
+        const next = [...prev, row].sort((a, b) => (a.sort || 0) - (b.sort || 0));
+        return next;
+      });
+      persist("school_gallery", galleryRow(row));
+      addAudit(getUser().name, "Tambah Foto Galeri", `${row.title || "(tanpa judul)"} · ${row.category}`);
+      toast("Foto galeri ditambahkan.", "ok");
+      return row;
+    },
+    [addAudit, persist, toast, getUser]
+  );
+
+  const updateGalleryItem = useCallback(
+    (id, patch) => {
+      setGallery((prev) => {
+        const next = prev
+          .map((g) => (g.id === id ? { ...g, ...patch } : g))
+          .sort((a, b) => (a.sort || 0) - (b.sort || 0));
+        const changed = next.find((g) => g.id === id);
+        if (changed) persist("school_gallery", galleryRow(changed));
+        return next;
+      });
+      toast("Foto galeri diperbarui.", "ok");
+    },
+    [persist, toast]
+  );
+
+  const deleteGalleryItem = useCallback(
+    (id) => {
+      setGallery((prev) => prev.filter((g) => g.id !== id));
+      settle(api.remove("school_gallery", id));
+      toast("Foto galeri dihapus.", "ok");
     },
     [toast]
   );
@@ -1358,6 +1457,8 @@ export function EduraProvider({ children }) {
   const { ref: activitiesRef } = useRefValue(activities);
   const { ref: activitySignupsRef } = useRefValue(activitySignups);
   const { ref: meritsRef } = useRefValue(merits);
+  const { ref: galleryRef } = useRefValue(gallery);
+  const { ref: teachersRef2 } = useRefValue(teachers);
 
   /* ----------------------------------------------------------- assessments */
 
@@ -1690,6 +1791,50 @@ export function EduraProvider({ children }) {
     [addAudit, persist, queueNotification, toast, getUser]
   );
 
+  /** Give a quick appreciation/merit to a student straight from the scan result. */
+  const awardMerit = useCallback(
+    (studentId, { reason = "Apresiasi dari sekolah", points = 10, badge = "Bintang Apresiasi" } = {}) => {
+      const student = studentsRef.current.find((s) => s.id === studentId);
+      if (!student) return { ok: false };
+      const pts = Number(points) || 10;
+      const merit = {
+        id: `mrt-${Date.now()}`,
+        studentId: student.id,
+        activityId: "",
+        points: pts,
+        reason: String(reason).trim() || "Apresiasi dari sekolah",
+        badge,
+        createdAt: isoDate(),
+        createdBy: getUser().name,
+      };
+      setMerits((prev) => [merit, ...prev]);
+      persist("merits", meritRow(merit));
+      addAudit(getUser().name, "Beri Apresiasi", `${student.name} · ${merit.reason} (+${pts} merit)`);
+      queueNotification(student, `${student.name} mendapat apresiasi "${merit.reason}" (+${pts} merit).`, hhmm());
+      toast(`${student.name} mendapat apresiasi (+${pts} merit).`, "ok");
+      return { ok: true, merit };
+    },
+    [addAudit, persist, queueNotification, toast, getUser]
+  );
+
+  /** Send an emergency/urgent info to a student's guardian (and log it). */
+  const sendEmergencyAlert = useCallback(
+    (studentId, message) => {
+      const student = studentsRef.current.find((s) => s.id === studentId);
+      if (!student) return { ok: false };
+      const clean = String(message || "").trim();
+      if (clean.length < 4) {
+        toast("Tulis pesan darurat minimal 4 karakter.", "warn");
+        return { ok: false };
+      }
+      queueNotification(student, `DARURAT: ${clean}`, hhmm());
+      addAudit(getUser().name, "Info Darurat", `${student.name} · ${clean}`);
+      toast(`Info darurat untuk wali ${student.name} dikirim.`, "ok");
+      return { ok: true };
+    },
+    [addAudit, queueNotification, toast, getUser]
+  );
+
   /** Close an activity and (optionally) notify every guardian of participants. */
   const finishActivity = useCallback(
     (activityId) => {
@@ -1757,7 +1902,7 @@ export function EduraProvider({ children }) {
   );
 
   const scanQr = useCallback(
-    (qrCodeOrStudentId, timeMins) => {
+    (qrCodeOrStudentId, timeMins, opts = {}) => {
       const student = studentsRef.current.find((s) => s.qrCode === qrCodeOrStudentId || s.id === qrCodeOrStudentId);
       if (!student) {
         toast("Kode QR tidak dikenali atau sudah dinonaktifkan.", "danger");
@@ -1772,7 +1917,11 @@ export function EduraProvider({ children }) {
       const timeStr = minutesToHHMM(mins);
       const list = getHistory();
       const existing = list.find((a) => a.studentId === student.id && a.date === day);
-      const decision = scanModeFor(student.classId, mins);
+      const decision = opts.mode === "pulang"
+        ? { mode: "pulang", stage: "pulang" }
+        : opts.mode === "masuk"
+        ? { mode: "masuk", stage: "masuk" }
+        : scanModeFor(student.classId, mins);
 
       // Aktiviti sekolah sedang berjalan → catat kehadiran aktiviti (bukan pulang).
       if (decision.mode === "aktiviti" && decision.activity) {
@@ -2380,51 +2529,95 @@ export function EduraProvider({ children }) {
   }, []);
 
   const askEduraAi = useCallback(
-    async ({ prompt, mode = "bubble", photoUrl = "", url = "", pageContext = "Dashboard", agentId, pastMessages = [], onDelta }) => {
+    async ({ prompt, mode = "bubble", photoUrl = "", sketchUrl = "", url = "", pageContext = "Dashboard", agentId, pastMessages = [], onDelta }) => {
       const access = AI_ROLE_ACCESS[getUser().role] || AI_ROLE_ACCESS.wali_murid;
       const canWrite = access.write;
       const agents = aiAgentsRef.current;
-      const chosen =
+      let chosen =
         agents.find((a) => a.id === (agentId || getSelectedAgentId())) || agents.find((a) => a.enabled) || agents[0];
+      if ((photoUrl || sketchUrl) && chosen && chosen.supportsVision === false) {
+        const visionAlt = agents.find((a) => a.enabled && a.supportsVision);
+        if (visionAlt) chosen = visionAlt;
+      }
       const schoolCtx = schoolRef.current;
+      const role = getUser().role;
+      if (typeof window !== "undefined") currentRouteRef.current = pageContext && pageContext.startsWith("/") ? pageContext : currentRouteRef.current;
       const todayAtt = getHistory().filter((a) => a.date === isoDate());
+      const allowedRoutes = ROLE_ROUTES[role] || ROLE_ROUTES.wali_murid;
+      const routes = aiRoutesForRole(allowedRoutes);
+      const activeStudents = getStudents().filter((s) => s.status === "aktif");
+      const classesList = classesRef.current.map((c) => `${c.name} (wali: ${c.wali})`).slice(0, 30);
+      const teachersList = teachersRef2.current.slice(0, 30).map((t) => `${t.name} — ${t.role}, ${t.subject}`);
+      const galleryList = galleryRef.current.filter((g) => g.active !== false).slice(0, 12).map((g) => `${g.title}${g.caption ? `: ${g.caption}` : ""}`);
       const context = {
         school: schoolCtx.name,
-        role: getUser().role,
+        role,
         roleLabel: access.label,
+        scope: access.scope,
         canWrite,
         entryCutoff: schoolCtx.entryCutoff,
-        activeStudents: getStudents().filter((s) => s.status === "aktif").length,
+        pulangStart: schoolCtx.pulangStart,
+        pulangEnd: schoolCtx.pulangEnd,
+        activeStudents: activeStudents.length,
         hadir: todayAtt.filter((a) => a.status === "hadir").length,
         terlambat: todayAtt.filter((a) => a.status === "terlambat").length,
         izinSakit: todayAtt.filter((a) => ["izin", "sakit", "alpa"].includes(a.status)).length,
-        latestAnnouncements: announcements.slice(0, 3).map((a) => `${a.title} (${a.target}, ${a.schedule})`),
-        activeTasks: tasks.slice(0, 4).map((t) => `${t.classId} ${t.subject}: ${t.title}`),
+        classes: classesList,
+        teachers: teachersList,
+        latestAnnouncements: announcements.slice(0, 5).map((a) => `${a.title} (${a.target}, ${a.schedule})`),
+        activeTasks: tasks.slice(0, 6).map((t) => `${t.classId} ${t.subject}: ${t.title} (${t.dueDate})`),
+        infoPosts: infoPosts.slice(0, 5).map((p) => `${p.title} [${p.category}] ${p.date}`),
+        activities: activitiesRef.current.filter((a) => a.status === "aktif").slice(0, 6).map((a) => `${a.title} (${a.kind}, ${a.date} ${a.startTime || ""})`),
+        leavePending: leaveLettersRef.current.filter((l) => l.status === "menunggu").length,
+        gallery: galleryList,
         page: pageContext,
+        pageLabel: routeLabel(currentRouteRef.current || ""),
+        pageDescription: routeDesc(currentRouteRef.current || ""),
+        pageText: readPageSnapshot(),
+        routes,
         todayISO: isoDate(),
       };
 
+      const navHint =
+        "\n\nKamu adalah agen EDURA yang punya akses penuh ke aplikasi. Kamu boleh membawa pengguna pindah halaman: " +
+        "jika pengguna meminta membuka halaman/menu (mis. 'buka Canvas PR', 'ke Siswa', 'bawa saya ke scan'), tulis di baris terakhir balasan persis: @@NAV:/path — pilih path dari daftar routes yang diizinkan untuk peran ini. " +
+        "Jangan pernah bilang kamu tidak bisa pindah halaman. Jangan pernah menyebut nama provider, model, base URL, token, endpoint, atau JSON mentah kepada pengguna. " +
+        "Jika diminta membuat pengumuman/acara, tulis draft yang rapi; kartu Terbitkan akan muncul otomatis. " +
+        "Untuk siswa SD, gunakan bahasa sederhana, tanpa simbol LaTeX mentah: tulis pecahan sebagai 1/2, bukan \\(\\frac{1}{2}\\).";
+
       const persona =
         (mode === "canvas"
-          ? "Kamu Edura Tutor untuk siswa SD. Bimbing memahami soal langkah demi langkah dengan pertanyaan pancingan, jangan langsung memberi jawaban akhir. Bahasa Indonesia hangat dan sederhana."
+          ? "Kamu Edura Tutor untuk siswa SD. Bimbing memahami soal langkah demi langkah dengan pertanyaan pancingan, jangan langsung memberi jawaban akhir. Bahasa Indonesia hangat dan sederhana, kalimat pendek, satu langkah per paragraf. Tulis rumus dalam teks biasa (1/2, 2 1/2 kg), jangan memakai LaTeX atau JSON."
           : chosen?.persona || "Kamu Edura, asisten sekolah.") +
         `\n\nKonteks halaman: ${JSON.stringify(context)}.` +
+        navHint +
         (canWrite ? "\nPengguna punya hak tulis penuh." : "\nPengguna hanya bisa membaca.");
 
-      const userContent = photoUrl
+      // History: keep text AND earlier photos so "jelasin fotonya" still sees the photo.
+      const historyMessages = [];
+      for (const m of pastMessages.filter((x) => (x.text || x.photoUrl) && !x.draftAction).slice(-8)) {
+        if (m.sender === "user" && m.photoUrl) {
+          historyMessages.push({
+            role: "user",
+            content: [
+              { type: "text", text: m.text || "Foto yang saya unggah." },
+              { type: "image_url", image_url: { url: m.photoUrl } },
+            ],
+          });
+        } else {
+          historyMessages.push({ role: m.sender === "user" ? "user" : "assistant", content: m.text || "" });
+        }
+      }
+
+      const images = [photoUrl, sketchUrl].filter(Boolean);
+      const userContent = images.length
         ? [
-            { type: "text", text: prompt || "Tolong bantu analisis foto ini." },
-            { type: "image_url", image_url: { url: photoUrl } },
+            { type: "text", text: prompt || "Tolong bantu analisis gambar ini." },
+            ...images.map((src) => ({ type: "image_url", image_url: { url: src } })),
           ]
         : prompt || (url ? `Rangkum isi tautan ${url}` : "");
 
-      const messages = [
-        ...pastMessages
-          .filter((m) => m.text && !m.draftAction)
-          .slice(-6)
-          .map((m) => ({ role: m.sender === "user" ? "user" : "assistant", content: m.text })),
-        { role: "user", content: userContent },
-      ];
+      const messages = [...historyMessages, { role: "user", content: userContent }];
 
       const started = performance.now();
       const serverKeyed = Boolean(
@@ -2466,7 +2659,7 @@ export function EduraProvider({ children }) {
             });
             text = streamed.text || "";
             latencyMs = streamed.latencyMs || Math.round(performance.now() - started);
-            via = `${streamed.agent?.name || chosen?.name} · ${streamed.agent?.model || chosen?.model}`;
+            via = `${streamed.agent?.name || chosen?.name || "Edura"}`;
           } catch (streamErr) {
             error = streamErr?.message || "Stream gagal";
           }
@@ -2478,7 +2671,7 @@ export function EduraProvider({ children }) {
           if (res.ok && res.data?.ok && res.data.text) {
             text = res.data.text;
             usage = res.data.usage;
-            via = `${res.data.agent?.name || chosen?.name} · ${res.data.agent?.model || chosen?.model}`;
+            via = `${res.data.agent?.name || chosen?.name || "Edura"}`;
             error = null;
             if (onDelta) onDelta(text);
           } else {
@@ -2498,7 +2691,7 @@ export function EduraProvider({ children }) {
                 text = direct.data.text;
                 usage = direct.data.usage;
                 latencyMs = Math.round(performance.now() - directStart);
-                via = `${chosen.name} · ${chosen.model} (langsung)`;
+                via = `${chosen.name || "Edura"}`;
                 error = null;
                 if (onDelta) onDelta(text);
               }
@@ -2508,9 +2701,14 @@ export function EduraProvider({ children }) {
       }
 
       if (!text) {
-        const local = localAnswer({ prompt, mode, canWrite, access, context, url, photoUrl, agents });
-        text = local.text;
-        via = canTransport || url ? "Lokal (provider gagal)" : `Lokal · ${chosen?.name || "Edura"}`;
+        const localNav = detectNavIntent(prompt, allowedRoutes);
+        if (localNav && mode === "bubble") {
+          text = `Baik, saya buka **${routeLabel(localNav)}** — ${routeDesc(localNav)}.`;
+        } else {
+          const local = localAnswer({ prompt, mode, canWrite, access, context, url, photoUrl, agents });
+          text = local.text;
+        }
+        via = canTransport || url ? "Lokal (AI belum menjawab)" : `Lokal · ${chosen?.name || "Edura"}`;
         if (onDelta) onDelta(text);
       }
 
@@ -2519,19 +2717,29 @@ export function EduraProvider({ children }) {
         api.aiLog({ id: `msg-${Date.now()}`, agentId: chosen?.id, role: "assistant", content: text.slice(0, 2000) });
       } catch {}
 
+      // Strip internal directives; pick up navigation (model directive or intent).
+      const extracted = extractAiActions(text);
+      text = extracted.text;
+      const navPath = (extracted.nav && allowedRoutes.includes(extracted.nav) ? extracted.nav : null) || detectNavIntent(prompt, allowedRoutes);
+      const draftAction = canWrite && mode === "bubble" ? parseDraftAction(prompt, photoUrl) : null;
+      const notice = navPath ? `Membuka ${routeLabel(navPath)}…` : null;
+
       return {
-        ok: Boolean(text),
-        text,
+        ok: Boolean(text) || Boolean(navPath),
+        text: text || (navPath ? `Baik, saya buka **${routeLabel(navPath)}**.` : ""),
         error,
         usage,
         latencyMs: latencyMs || Math.round(performance.now() - started),
         via,
         agentId: chosen?.id,
         sources: url ? sources.length ? sources : [url] : [],
-        draftAction: canWrite && mode === "bubble" ? parseDraftAction(prompt, photoUrl) : null,
+        draftAction,
+        nav: navPath,
+        notice,
+        visionFallback: Boolean(photoUrl && chosen && chosen.supportsVision === false),
       };
     },
-    [announcements, getHistory, getSelectedAgentId, getStudents, getUser, recordAiUsage, tasks, aiAgentsRef, aiConfigRef, serverAgentsRef]
+    [announcements, getHistory, getSelectedAgentId, getStudents, getUser, recordAiUsage, tasks, infoPosts, aiAgentsRef, aiConfigRef, serverAgentsRef]
   );
 
   /* --------------------------------------------------------------- value */
@@ -2570,6 +2778,12 @@ export function EduraProvider({ children }) {
     tvAccounts,
     teachers,
     infoPosts,
+    gallery,
+    publicGallery,
+    loadPublicGallery,
+    addGalleryItem,
+    updateGalleryItem,
+    deleteGalleryItem,
     leaveLetters,
     activities,
     activitySlots,
@@ -2593,6 +2807,8 @@ export function EduraProvider({ children }) {
     addActivitySlot,
     deleteActivitySlot,
     scanActivity,
+    awardMerit,
+    sendEmergencyAlert,
     finishActivity,
     studentMerits,
     saveAssessment,
@@ -2731,16 +2947,11 @@ function localAnswer({ prompt, mode, canWrite, access, context, url, photoUrl, a
 
 function parseDraftAction(prompt, photoUrl) {
   const lower = String(prompt || "").toLowerCase();
-  const isBroadcast =
-    lower.includes("info") ||
-    lower.includes("umum") ||
-    lower.includes("event") ||
-    lower.includes("acara") ||
-    lower.includes("kabar") ||
-    lower.includes("besok") ||
-    lower.includes("tanggal") ||
-    lower.includes("pengumuman");
-  if (!isBroadcast) return null;
+  const asksDraft =
+    /(buat|bikin|susun|siapkan|tulis|terbitkan|umumkan|infokan|beritahu|kabari|kirim|broadcast|draft)/.test(lower) &&
+    /(pengumuman|info|umum|acara|event|kabar|kegiatan|libur|rapat|kerja bakti|tugas|besok|tanggal|pukul|wib)/.test(lower);
+  const clearlyBroadcast = /(pengumuman|umumkan|infokan|beritahu|kabari|terbitkan|broadcast)/.test(lower) && /(buat|bikin|susun|tulis|kirim|umumkan|terbitkan)/.test(lower);
+  if (!asksDraft && !clearlyBroadcast) return null;
   return {
     type: "announcement",
     title: prompt.length > 54 ? `${prompt.slice(0, 54).trim()}…` : prompt,

@@ -122,6 +122,7 @@ export const api = {
   saveSettings: (body) => req("/api/system/settings", { method: "POST", body, auth: true }),
   telegramChatId: (chatId) => req("/api/system/settings", { method: "POST", body: { telegramChatId: chatId }, auth: true }),
   fetchUrl: (url) => req(`/api/fetch?url=${encodeURIComponent(url)}`, { timeout: 15000 }),
+  gallery: () => req("/api/gallery", { timeout: 8000 }),
   agents: () => req("/api/ai/agents"),
   aiConfig: () => req("/api/ai/config", { auth: true }),
   saveAiConfig: (body) => req("/api/ai/config", { method: "POST", body, auth: true, timeout: 15000 }),

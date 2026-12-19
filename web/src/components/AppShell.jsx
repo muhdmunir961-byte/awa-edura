@@ -7,54 +7,64 @@ import SystemBroadcastModal from "./SystemBroadcastModal";
 import ScanSheet from "./ScanSheet";
 
 const NAV = [
-  { path: "/dashboard/admin", key: "navAdmin", icon: "home" },
-  { path: "/dashboard/wali-kelas", key: "navWali", icon: "users" },
-  { path: "/scan", key: "navScan", icon: "scan" },
-  { path: "/siswa", key: "navSiswa", icon: "users" },
-  { path: "/kelas", key: "navKelas", icon: "book" },
-  { path: "/guru", key: "navGuru", icon: "graduation" },
-  { path: "/penilaian", key: "navNilai", icon: "chart" },
-  { path: "/info", key: "navInfo", icon: "info" },
-  { path: "/informasi", key: "navInformasi", icon: "globe" },
-  { path: "/kartu-qr", key: "navKartu", icon: "scan" },
-  { path: "/aktiviti", key: "navAktiviti", icon: "sparkles" },
-  { path: "/pengumuman", key: "navAcara", icon: "send" },
-  { path: "/edura-canvas", key: "navCanvas", icon: "sparkles" },
-  { path: "/tv", key: "navTv", icon: "tv" },
-  { path: "/integrasi", key: "navIntegrasi", icon: "bot" },
-  { path: "/rekap", key: "navRekap", icon: "clipboard" },
-  { path: "/notifikasi", key: "navNotif", icon: "bell" },
-  { path: "/pengaturan", key: "navSettings", icon: "settings" },
+  { path: "/dashboard/admin", key: "navAdmin", icon: "home", group: "utama" },
+  { path: "/dashboard/wali-kelas", key: "navWali", icon: "users", group: "utama" },
+  { path: "/scan", key: "navScan", icon: "scan", group: "utama" },
+  { path: "/edura-canvas", key: "navCanvas", icon: "sparkles", group: "utama" },
+  { path: "/siswa", key: "navSiswa", icon: "users", group: "data" },
+  { path: "/kelas", key: "navKelas", icon: "book", group: "data" },
+  { path: "/guru", key: "navGuru", icon: "graduation", group: "data" },
+  { path: "/penilaian", key: "navNilai", icon: "chart", group: "data" },
+  { path: "/kartu-qr", key: "navKartu", icon: "scan", group: "data" },
+  { path: "/aktiviti", key: "navAktiviti", icon: "sparkles", group: "kegiatan" },
+  { path: "/pengumuman", key: "navAcara", icon: "send", group: "kegiatan" },
+  { path: "/info", key: "navInfo", icon: "info", group: "kegiatan" },
+  { path: "/informasi", key: "navInformasi", icon: "globe", group: "kegiatan" },
+  { path: "/rekap", key: "navRekap", icon: "clipboard", group: "laporan" },
+  { path: "/notifikasi", key: "navNotif", icon: "bell", group: "laporan" },
+  { path: "/tv", key: "navTv", icon: "tv", group: "laporan" },
+  { path: "/integrasi", key: "navIntegrasi", icon: "bot", group: "laporan" },
+  { path: "/pengaturan", key: "navSettings", icon: "settings", group: "laporan" },
+];
+
+const GROUPS = [
+  { id: "utama", label: "Utama" },
+  { id: "data", label: "Data sekolah" },
+  { id: "kegiatan", label: "Kegiatan & info" },
+  { id: "laporan", label: "Laporan & pengaturan" },
 ];
 
 export default function AppShell({ route, navigate, title, subtitle, actions, children }) {
-  const { school, user, theme, setTheme, lang, setLang, toastMsg, toastKind, notifications, maintenance, offline, syncPending, hydrating, lastSync, logout, authRequired, ensureSession, refreshSystemStatus } =
+  const { school, user, theme, setTheme, lang, setLang, toastMsg, toastKind, notifications, maintenance, offline, authRequired, ensureSession, refreshSystemStatus, lastSync, logout } =
     useEdura();
   const t = useT(lang);
   const [menuOpen, setMenuOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const closeScan = useCallback(() => setScanOpen(false), []);
-  const [themeOpen, setThemeOpen] = useState(false);
-  const themeRef = useRef(null);
+  const drawerRef = useRef(null);
+  const openerRef = useRef(null);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
   const failedCount = notifications.filter((n) => n.status === "gagal").length;
   const allowed = ROLE_ROUTES[user.role] || ROLE_ROUTES.wali_murid;
   const navItems = useMemo(() => NAV.filter((item) => allowed.includes(item.path)), [allowed]);
 
+  // Drawer: Escape closes, body scroll locks, focus returns to opener.
   useEffect(() => {
-    if (!themeOpen) return undefined;
-    const onDown = (e) => {
-      if (themeRef.current && !themeRef.current.contains(e.target)) setThemeOpen(false);
+    if (!menuOpen) return undefined;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    drawerRef.current?.querySelector("button, a")?.focus?.();
+    const onKey = (e) => {
+      if (e.key === "Escape") setMenuOpen(false);
     };
-    const onKey = (e) => e.key === "Escape" && setThemeOpen(false);
-    document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+      openerRef.current?.focus?.();
     };
-  }, [themeOpen]);
+  }, [menuOpen]);
 
   const canScan = allowed.includes("/scan");
   const centreAction = canScan ? "/scan" : allowed.includes("/edura-canvas") ? "/edura-canvas" : allowed[0];
@@ -62,7 +72,6 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
 
   const blocked = maintenance && !["owner", "edura_admin"].includes(user.role);
 
-  // keep maintenance + system notice fresh while the shell is open
   useEffect(() => {
     const id = setInterval(() => refreshSystemStatus(), 45000);
     const onFocus = () => refreshSystemStatus();
@@ -76,14 +85,11 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
 
   return (
     <div className="min-h-dvh ambient-canvas text-[var(--text-main)] relative">
-      <a
-        href="#edura-main"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 btn btn-primary"
-      >
+      <a href="#edura-main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 btn btn-primary">
         Lompat ke konten
       </a>
 
-      {/* Top bar */}
+      {/* Top bar — deliberately quiet: identity + notifications + one menu button */}
       <header className="sticky top-0 z-30 border-b border-[var(--border-soft)]" style={{ background: "var(--surface-float)", paddingTop: "env(safe-area-inset-top)" }}>
         <div className="max-w-[1140px] mx-auto px-4 py-2.5 flex items-center justify-between gap-3">
           <button type="button" onClick={() => navigate(allowed[0] || "/")} className="flex items-center gap-2.5 text-left cursor-pointer min-w-0">
@@ -91,21 +97,16 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
               <img src="/assets/sdn-cb-logo.svg" alt="" className="w-7 h-7" />
             </div>
             <div className="min-w-0">
-              <div className="t-400 font-extrabold tracking-tight truncate max-w-[38vw] sm:max-w-none">{school.shortName}</div>
+              <div className="t-400 font-extrabold tracking-tight truncate max-w-[46vw] sm:max-w-none">{school.shortName}</div>
               <div className="t-200 font-semibold text-[var(--text-muted)] flex items-center gap-1.5">
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${offline ? "bg-[var(--warn)]" : "bg-[var(--ok)]"} live-dot`} aria-hidden="true" />
-                <span className="truncate max-w-[38vw] sm:max-w-none">{roleLabel(user.role)}</span>
+                <span className="truncate max-w-[40vw] sm:max-w-none">{roleLabel(user.role)}</span>
                 <span className="hidden sm:inline">· masuk {school.entryCutoff}</span>
               </div>
             </div>
           </button>
 
           <div className="flex items-center gap-1.5 relative shrink-0">
-            {syncPending > 0 && (
-              <span className="badge badge-warn hidden sm:inline-flex" title="Perubahan menunggu dikirim ke server">
-                <Icon name="refresh" size={12} /> {syncPending}
-              </span>
-            )}
             {offline && (
               <span className="badge badge-warn" title="Server tidak terjangkau; perubahan disimpan di antrean lokal">
                 <Icon name="wifiOff" size={12} />
@@ -125,57 +126,6 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
 
             <button
               type="button"
-              onClick={() => setLang(lang === "id" ? "en" : "id")}
-              className="glass-tile h-11 min-w-11 px-3 rounded-full t-200 font-extrabold cursor-pointer grid place-items-center"
-              title={lang === "id" ? "Switch to English" : "Ganti ke Bahasa Indonesia"}
-              aria-label={lang === "id" ? "Switch to English" : "Ganti ke Bahasa Indonesia"}
-            >
-              {lang.toUpperCase()}
-            </button>
-
-            <div className="relative" ref={themeRef}>
-              <button
-                type="button"
-                onClick={() => setThemeOpen((v) => !v)}
-                aria-haspopup="menu"
-                aria-expanded={themeOpen}
-                aria-label="Pilih tema warna"
-                className="glass-tile h-11 px-3 rounded-full t-200 font-bold flex items-center gap-1.5 cursor-pointer"
-                title="Pilih tema warna"
-              >
-                <Icon name="palette" size={15} />
-                <span className="hidden sm:inline">Tema</span>
-              </button>
-              {themeOpen && (
-                <div role="menu" className="absolute right-0 mt-2 w-52 glass-card-strong p-1.5 rounded-2xl z-50 space-y-0.5 anim-pop-in">
-                  {THEMES.map((th) => (
-                    <button
-                      key={th.id}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={theme === th.id}
-                      onClick={() => {
-                        setTheme(th.id);
-                        setThemeOpen(false);
-                      }}
-                      className={`w-full px-3 py-2.5 rounded-xl text-left t-300 font-bold flex items-center gap-2.5 cursor-pointer ${
-                        theme === th.id ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "hover:bg-[var(--surface-2-hover)]"
-                      }`}
-                    >
-                      <span
-                        className="w-3.5 h-3.5 rounded-full border shrink-0"
-                        style={{ background: `linear-gradient(135deg, ${th.preview[0]} 50%, ${th.preview[1]} 50%)`, borderColor: "var(--border-strong)" }}
-                        aria-hidden="true"
-                      />
-                      <span>{th.label}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
               onClick={() => navigate("/notifikasi")}
               aria-label={unreadCount > 0 ? `Notifikasi, ${unreadCount} belum dibaca` : "Notifikasi"}
               className="glass-tile w-11 h-11 rounded-full grid place-items-center cursor-pointer relative"
@@ -189,53 +139,110 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
             </button>
 
             <button
+              ref={openerRef}
               type="button"
-              onClick={() => setMenuOpen((v) => !v)}
+              onClick={() => setMenuOpen(true)}
               aria-expanded={menuOpen}
-              aria-label="Menu navigasi"
-              className="glass-tile w-11 h-11 rounded-full grid place-items-center cursor-pointer"
+              aria-haspopup="dialog"
+              aria-label="Buka menu & pengaturan"
+              className="glass-tile h-11 px-3.5 rounded-full grid place-items-center cursor-pointer gap-1.5 flex items-center"
             >
-              <Icon name={menuOpen ? "close" : "more"} size={16} />
+              <Icon name="filter" size={16} />
+              <span className="t-200 font-bold hidden sm:inline">Menu</span>
             </button>
           </div>
         </div>
+      </header>
 
-        {menuOpen && (
-          <div className="max-w-[1140px] mx-auto px-4 pb-3 anim-slide-down">
-            <div className="glass-card-strong p-2.5 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5">
-              {navItems.map((item) => (
-                <button
-                  key={item.path}
-                  type="button"
-                  aria-current={route === item.path ? "page" : undefined}
-                  onClick={() => {
-                    navigate(item.path);
-                    setMenuOpen(false);
-                  }}
-                  className={`px-3 py-2.5 rounded-xl text-left t-300 font-bold flex items-center gap-2 cursor-pointer ${
-                    route === item.path ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "glass-tile"
-                  }`}
-                >
-                  <Icon name={item.icon} size={15} />
-                  <span className="truncate">{t(item.key)}</span>
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  logout();
-                  navigate("/");
-                }}
-                className="px-3 py-2.5 rounded-xl text-left t-300 font-bold flex items-center gap-2 badge-danger cursor-pointer"
-              >
-                <Icon name="logout" size={15} />
-                {t("logout")}
+      {/* Side drawer: grouped navigation + preferences + logout in one place */}
+      {menuOpen && (
+        <div className="fixed inset-0 z-[120] flex justify-end" role="presentation" style={{ background: "var(--scrim)", backdropFilter: "blur(6px)" }} onClick={(e) => e.target === e.currentTarget && setMenuOpen(false)}>
+          <div
+            ref={drawerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu navigasi dan pengaturan"
+            className="glass-card-strong h-full w-[min(360px,calc(100vw-32px))] p-4 space-y-4 overflow-y-auto scroll-thin anim-fade-up"
+            style={{ borderRadius: "24px 0 0 24px", paddingTop: "calc(16px + env(safe-area-inset-top))", paddingBottom: "calc(16px + env(safe-area-inset-bottom))" }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="t-400 font-extrabold truncate">{school.shortName}</div>
+                <div className="t-200 text-[var(--text-muted)] truncate">{roleLabel(user.role)} · {user.name || user.email || ""}</div>
+              </div>
+              <button type="button" onClick={() => setMenuOpen(false)} aria-label="Tutup menu" className="w-11 h-11 rounded-full glass-tile grid place-items-center cursor-pointer shrink-0">
+                <Icon name="close" size={16} />
               </button>
             </div>
+
+            {GROUPS.map((grp) => {
+              const items = navItems.filter((i) => i.group === grp.id);
+              if (!items.length) return null;
+              return (
+                <nav key={grp.id} aria-label={grp.label} className="space-y-1">
+                  <div className="t-100 font-bold uppercase tracking-wide text-[var(--text-faint)] px-1">{grp.label}</div>
+                  <div className="space-y-1">
+                    {items.map((item) => (
+                      <button
+                        key={item.path}
+                        type="button"
+                        aria-current={route === item.path ? "page" : undefined}
+                        onClick={() => {
+                          navigate(item.path);
+                          setMenuOpen(false);
+                        }}
+                        className={`w-full px-3 py-2.5 rounded-xl text-left t-300 font-bold flex items-center gap-2 cursor-pointer ${
+                          route === item.path ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "glass-tile"
+                        }`}
+                      >
+                        <Icon name={item.icon} size={15} />
+                        <span className="truncate">{t(item.key)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </nav>
+              );
+            })}
+
+            <div className="space-y-2 pt-2 border-t border-[var(--border-soft)]">
+              <div className="t-100 font-bold uppercase tracking-wide text-[var(--text-faint)] px-1">Tampilan</div>
+              <div className="flex flex-wrap gap-1.5">
+                {THEMES.map((th) => (
+                  <button
+                    key={th.id}
+                    type="button"
+                    onClick={() => setTheme(th.id)}
+                    aria-pressed={theme === th.id}
+                    className={`glass-tile px-2.5 py-2 rounded-full t-200 font-bold flex items-center gap-1.5 cursor-pointer ${theme === th.id ? "ring-2" : ""}`}
+                    style={theme === th.id ? { borderColor: "var(--accent)" } : undefined}
+                  >
+                    <span className="w-3.5 h-3.5 rounded-full border shrink-0" style={{ background: `linear-gradient(135deg, ${th.preview[0]} 50%, ${th.preview[1]} 50%)`, borderColor: "var(--border-strong)" }} aria-hidden="true" />
+                    {th.label}
+                  </button>
+                ))}
+                <button type="button" onClick={() => setLang(lang === "id" ? "en" : "id")} className="glass-tile px-3 py-2 rounded-full t-200 font-extrabold cursor-pointer">
+                  {lang.toUpperCase()}
+                </button>
+              </div>
+              {lastSync && !offline && (
+                <p className="t-100 text-[var(--text-faint)] px-1">Sinkron terakhir {new Date(lastSync).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}</p>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                logout();
+                navigate("/");
+              }}
+              className="btn btn-danger w-full"
+            >
+              <Icon name="logout" size={15} /> {t("logout")}
+            </button>
           </div>
-        )}
-      </header>
+        </div>
+      )}
 
       <main
         id="edura-main"
@@ -299,7 +306,6 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
           <img src="/assets/awa-mark.svg" alt="" aria-hidden="true" className="w-4 h-4 shrink-0 opacity-70" />
           <span className="t-200 text-[var(--text-muted)]">
             Powered by <strong className="text-[var(--text-main)]">EDURA</strong> · PT AWA Teknologi Indonesia
-            {lastSync && !offline ? ` · sinkron ${new Date(lastSync).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}` : ""}
           </span>
         </footer>
       </main>
@@ -356,6 +362,7 @@ function roleLabel(role) {
       edura_admin: "EDURA Admin",
       admin: "Kepala Sekolah",
       wali: "Wali Kelas",
+      tutor: "Tutor",
       scan: "Petugas Gerbang",
       wali_murid: "Wali Murid",
     }[role] || String(role || "").replace("_", " ")

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import AppShell from "../components/AppShell";
 import GlassSelect from "../components/GlassSelect";
 import { StudentPortrait } from "../components/StudentPortrait";
+import { TeacherPortrait } from "../components/TeacherPortrait";
 import { SkeletonList } from "../components/Skeleton";
 import Icon from "../components/Icon";
 import { useEdura } from "../store/eduraStore";
@@ -152,9 +153,12 @@ export default function PenilaianPage({ navigate }) {
                   const tc = teachers.find((x) => x.id === a.teacherId);
                   return (
                     <div key={a.id} className="glass-tile p-3.5 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="t-300 font-bold truncate">{tc?.name || "Guru"}</div>
-                        <div className="t-200 text-[var(--text-muted)]">{a.note || "Tanpa catatan"}</div>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <TeacherPortrait name={tc?.name} photoUrl={tc?.photoUrl} className="w-10 h-10" />
+                        <div className="min-w-0">
+                          <div className="t-300 font-bold truncate">{tc?.name || "Guru"}</div>
+                          <div className="t-200 text-[var(--text-muted)]">{a.note || "Tanpa catatan"}</div>
+                        </div>
                       </div>
                       <span className="num t-500 font-extrabold">{Number(a.score).toFixed(2)}</span>
                     </div>

@@ -10,20 +10,20 @@ import { useT } from "../i18n/translations";
 const STUDY_MODES = [
   {
     id: "socratic",
-    label: "Bimbing aku (Socratic)",
-    desc: "AI bertanya balik, satu langkah per kalimat — tidak langsung memberi jawaban akhir.",
+    label: "Bimbing aku",
+    short: "Ditanya balik, satu langkah demi satu langkah.",
     instruction: "JANGAN langsung memberi jawaban akhir. Bimbing dengan pertanyaan pancingan, satu langkah per paragraf, mulai dari apa yang sudah diketahui siswa.",
   },
   {
     id: "direct",
     label: "Jawab langsung",
-    desc: "Penjelasan lengkap dengan langkah pengerjaan, untuk memeriksa setelah mencoba.",
-    instruction: "Berikan penjelasan langsung dan lengkap langkah demi langkah, dengan contoh angka yang jelas.",
+    short: "Penjelasan lengkap dengan langkah pengerjaan.",
+    instruction: "Berikan penjelasan langsung dan lengkap langkah demi langkah, dengan contoh angka yang jelas. Tulis pecahan sebagai 1/2 (bukan LaTeX).",
   },
   {
     id: "practice",
-    label: "Buat latihan soal",
-    desc: "AI membuat beberapa soal latihan bertingkat dari topik yang ditulis.",
+    label: "Latihan soal",
+    short: "Beberapa soal bertingkat dari topikmu.",
     instruction: "Buat 5 soal latihan bertingkat (mudah → sulit) dari topik yang disebut siswa, lalu tampilkan kunci singkat di bawah setelah dipisah garis.",
   },
 ];
@@ -54,12 +54,20 @@ const SUBJECT_STARTERS = [
 
 const PEN_COLORS = ["#E2F0D6", "#93C5FD", "#FDE68A", "#FBCFE8", "#C4B5FD"];
 
+const WELCOME = {
+  id: "g-0",
+  sender: "ai",
+  text: "Halo! Aku **Edura Tutor**. Tulis soalmu, foto PR-mu, atau coret langkahmu di kanvas. Aku bantu dengan pertanyaan pemandu — bukan langsung memberi jawaban, supaya kamu makin paham.",
+};
+
 export default function EduraCanvasPage({ navigate }) {
-  const { lang, askEduraAi, aiAgents, toast } = useEdura();
+  const { lang, askEduraAi, aiAgents, toast, user } = useEdura();
   const t = useT(lang);
   const canvasRef = useRef(null);
+  const scrollerRef = useRef(null);
   const [studyMode, setStudyMode] = useState("socratic");
   const [drawing, setDrawing] = useState(false);
+  const [hasSketch, setHasSketch] = useState(false);
   const [penColor, setPenColor] = useState(PEN_COLORS[0]);
   const [question, setQuestion] = useState(SUBJECT_STARTERS[0].prompts[0]);
   const [lastRoute, setLastRoute] = useState(null);
@@ -67,20 +75,20 @@ export default function EduraCanvasPage({ navigate }) {
   const [photoUrl, setPhotoUrl] = useState("");
   const [url, setUrl] = useState("");
   const [loading, setLoading] = useState(false);
-  const [tutorMessages, setTutorMessages] = useState([
-    {
-      id: "g-0",
-      sender: "ai",
-      text: "Selamat datang di **Edura Belajar**. Tulis soal PR, tempel tautan, atau unggah foto catatan. Coret-coret langkahmu di kanvas, lalu minta petunjuk — saya membimbing, bukan mengerjakan.",
-    },
-  ]);
+  const [tutorMessages, setTutorMessages] = useState([WELCOME]);
 
   const tutorAgent = aiAgents.find((a) => a.id === "edura-tutor") || aiAgents[0];
+  const isStudent = user?.role === "wali_murid";
 
   useEffect(() => {
     paintBackground();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const node = scrollerRef.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [tutorMessages.length, loading]);
 
   function paintBackground() {
     const cvs = canvasRef.current;
@@ -92,7 +100,6 @@ export default function EduraCanvasPage({ navigate }) {
     ctx.fillStyle = bg;
     ctx.globalAlpha = 1;
     ctx.fillRect(0, 0, cvs.width, cvs.height);
-    // faint ruled baseline so the canvas reads as a notebook, not a black box
     ctx.globalAlpha = 0.12;
     ctx.strokeStyle = "#94a3b8";
     ctx.lineWidth = 1;
@@ -103,6 +110,7 @@ export default function EduraCanvasPage({ navigate }) {
       ctx.stroke();
     }
     ctx.restore();
+    setHasSketch(false);
   }
 
   const getPos = (e) => {
@@ -134,6 +142,7 @@ export default function EduraCanvasPage({ navigate }) {
     ctx.lineJoin = "round";
     ctx.lineTo(p.x, p.y);
     ctx.stroke();
+    if (!hasSketch) setHasSketch(true);
   };
 
   const endDraw = () => setDrawing(false);
@@ -150,23 +159,35 @@ export default function EduraCanvasPage({ navigate }) {
     }
   };
 
+  const sketchSnapshot = () => {
+    if (!hasSketch || !canvasRef.current) return "";
+    try {
+      return canvasRef.current.toDataURL("image/webp", 0.72);
+    } catch {
+      return "";
+    }
+  };
+
   const askTutor = async (customText) => {
     const text = (customText || question).trim();
-    if (!text && !photoUrl && !url.trim()) return;
+    const sketchUrl = sketchSnapshot();
+    if (!text && !photoUrl && !url.trim() && !sketchUrl) return;
     const attachedUrl = url.trim();
-    setTutorMessages((prev) => [...prev, { id: `u-${Date.now()}`, sender: "user", text, photoUrl, url: attachedUrl }]);
+    const historyForAi = tutorMessages;
+    setTutorMessages((prev) => [...prev, { id: `u-${Date.now()}`, sender: "user", text, photoUrl, sketchUrl, url: attachedUrl }]);
     setLoading(true);
     const streamId = `a-${Date.now()}`;
     let started = false;
     const modeDef = STUDY_MODES.find((m) => m.id === studyMode) || STUDY_MODES[0];
     const res = await askEduraAi({
-      prompt: `[Mode: ${modeDef.label}] ${modeDef.instruction}\n\nPertanyaan siswa: ${text}${attempt.trim() ? `\nUsaha siswa: ${attempt.trim()}` : ""}`,
+      prompt: `[Mode: ${modeDef.label}] ${modeDef.instruction}\n\nPertanyaan siswa: ${text || "(lihat gambar)"}${attempt.trim() ? `\nUsaha siswa: ${attempt.trim()}` : ""}${sketchUrl ? "\nGambar kedua adalah coretan kanvas siswa." : ""}`,
       mode: "canvas",
       photoUrl,
+      sketchUrl,
       url: attachedUrl || undefined,
       agentId: tutorAgent?.id,
-      pageContext: "Canvas PR",
-      pastMessages: tutorMessages,
+      pageContext: "/edura-canvas",
+      pastMessages: historyForAi,
       onDelta: (delta) => {
         if (!started) {
           started = true;
@@ -176,18 +197,19 @@ export default function EduraCanvasPage({ navigate }) {
         }
       },
     });
+    const finalText = res.text || "";
     if (started) {
       setTutorMessages((prev) =>
         prev.map((m) =>
           m.id === streamId
-            ? { ...m, text: res.text || m.text, streaming: false, via: res.via, error: res.error, latencyMs: res.latencyMs }
+            ? { ...m, text: finalText || m.text, streaming: false, via: res.via, error: res.error, latencyMs: res.latencyMs }
             : m
         )
       );
     } else {
       setTutorMessages((prev) => [
         ...prev,
-        { id: streamId, sender: "ai", text: res.text, via: res.via, error: res.error, latencyMs: res.latencyMs },
+        { id: streamId, sender: "ai", text: finalText, via: res.via, error: res.error, latencyMs: res.latencyMs },
       ]);
     }
     setLastRoute({ via: res.via, latencyMs: res.latencyMs, error: res.error, mode: modeDef.label });
@@ -197,29 +219,28 @@ export default function EduraCanvasPage({ navigate }) {
     setAttempt("");
   };
 
+  const activeMode = STUDY_MODES.find((m) => m.id === studyMode) || STUDY_MODES[0];
+
   return (
-    <AppShell route="/edura-canvas" navigate={navigate} title={t("canvasTitle")} subtitle={t("canvasSub")}>
-      <section className="luminous-hero p-4 sm:p-5 space-y-4">
+    <AppShell route="/edura-canvas" navigate={navigate} title="Edura Belajar" subtitle="Tempat belajar bersama AI: tulis soal, foto PR, coret langkahmu, lalu minta petunjuk.">
+      {/* Simple, student-friendly guide — no technical/provider details */}
+      <section className="luminous-hero p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <span className="t-200 font-extrabold uppercase tracking-wide opacity-70">Cara kerja Edura Belajar</span>
-            <h2 className="t-600 font-extrabold mt-0.5">Pahami soal, tunjukkan usahamu, lalu dapatkan petunjuk.</h2>
+            <h2 className="t-600 font-extrabold">Pahami soal, tunjukkan usahamu, lalu dapatkan petunjuk.</h2>
             <p className="t-300 fg-hero-muted mt-1 max-w-[64ch]">
-              Kanvas ini tempat belajar bersama AI, bukan mesin jawaban. Kamu menulis soal (atau memfoto PR), AI membimbing
-              dari apa yang sudah kamu coba.
+              {isStudent
+                ? "Kamu bisa menulis soal, memfoto PR, atau mencoret di kanvas. Edura akan menuntun langkah demi langkah, bukan langsung memberi jawaban."
+                : "Halaman ini bisa dipakai siswa untuk belajar mandiri: tulis soal, foto PR, atau coret di kanvas lalu minta petunjuk."}
             </p>
           </div>
-          <span className="badge badge-accent shrink-0">
-            {tutorAgent?.name || "Edura Tutor"} · {tutorAgent?.model || "model di Pengaturan"}
-          </span>
+          <span className="badge badge-accent shrink-0">{tutorAgent?.name || "Edura Tutor"}</span>
         </div>
-
-        <ol className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 list-none p-0 m-0">
+        <ol className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 list-none p-0 m-0">
           {[
-            { n: "1", title: "Tulis / foto soal", body: "Ketik soal, tempel tautan materi, atau foto PR lewat tombol Foto PR." },
-            { n: "2", title: "Coret di kanvas", body: "Tulis langkah yang sudah kamu coba — dipakai AI untuk menilai bagian mana yang macet." },
-            { n: "3", title: "Pilih mode belajar", body: "Socratic (ditanya balik), jawab langsung, atau minta latihan soal." },
-            { n: "4", title: "AI menjawab bertahap", body: "Jawaban muncul potongan demi potongan; sumber & waktu tempuhnya tertulis di bawah balasan." },
+            { n: "1", title: "Tulis atau foto soal", body: "Ketik soal, tempel tautan materi, atau tekan Foto PR." },
+            { n: "2", title: "Coret langkahmu", body: "Tulis yang sudah kamu coba di kanvas — ikut terkirim ke Edura." },
+            { n: "3", title: "Pilih cara belajar", body: "Ditanya balik, dijelaskan langsung, atau minta latihan soal." },
           ].map((st) => (
             <li key={st.n} className="glass-tile p-3 flex gap-2.5">
               <span className="w-6 h-6 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] grid place-items-center t-200 font-extrabold shrink-0">{st.n}</span>
@@ -230,19 +251,12 @@ export default function EduraCanvasPage({ navigate }) {
             </li>
           ))}
         </ol>
-
-        <p className="t-200 fg-hero-muted">
-          <strong>Di mana AI diproses?</strong> Permintaan dikirim ke server sekolah (endpoint <code className="mono">/api/ai/chat/stream</code>),
-          lalu server meneruskannya ke provider <em>OpenAI-compatible</em> yang kuncinya tersimpan di Pengaturan (
-          <code className="mono">{tutorAgent?.baseUrl || "base URL"}</code>). Kunci tidak pernah dikirim ke browser. Bila server
-          tidak menjawab, aplikasi mencoba token di browser, lalu terakhir menjawab lokal dengan penanda “Lokal”.
-        </p>
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         <section className="lg:col-span-6 glass-card p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="t-400 font-extrabold">Kanvas coretan &amp; foto soal</h2>
+            <h2 className="t-400 font-extrabold">Kanvas &amp; foto soal</h2>
             <div className="flex flex-wrap items-center gap-1">
               {PEN_COLORS.map((c) => (
                 <button
@@ -280,17 +294,25 @@ export default function EduraCanvasPage({ navigate }) {
             className="w-full rounded-[18px] border border-[var(--border-soft)] touch-none cursor-crosshair"
             style={{ aspectRatio: "7 / 4", height: "auto" }}
           />
+          {hasSketch && <p className="t-200 text-[var(--text-muted)]">Coretan kanvas akan ikut terkirim ke Edura saat kamu minta petunjuk.</p>}
 
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="t-200 font-bold text-[var(--text-muted)]">Contoh soal cepat</span>
-              <div className="flex gap-1.5">
-                <label className="btn btn-ghost btn-sm cursor-pointer">
-                  <Icon name="image" size={14} /> Foto PR
-                  <input type="file" accept="image/*" onChange={handlePhoto} className="sr-only" />
-                </label>
-              </div>
+              <label className="btn btn-ghost btn-sm cursor-pointer">
+                <Icon name="image" size={14} /> Foto PR
+                <input type="file" accept="image/*" onChange={handlePhoto} className="sr-only" />
+              </label>
             </div>
+            {photoUrl && (
+              <div className="glass-tile p-2 flex items-center gap-2">
+                <img src={photoUrl} alt="Foto PR" className="w-20 h-14 object-cover rounded-xl" />
+                <span className="t-200 flex-1 min-w-0">Foto siap dikirim ke Edura.</span>
+                <button type="button" onClick={() => setPhotoUrl("")} className="t-200 font-bold fg-danger cursor-pointer px-2 py-2">
+                  Hapus
+                </button>
+              </div>
+            )}
             {SUBJECT_STARTERS.map((group) => (
               <div key={group.subject} className="space-y-1">
                 <span className="t-100 font-bold uppercase tracking-wide text-[var(--text-muted)]">{group.subject}</span>
@@ -306,28 +328,20 @@ export default function EduraCanvasPage({ navigate }) {
                       }`}
                       title={sp}
                     >
-                      {sp.slice(0, 46)}{sp.length > 46 ? "…" : ""}
+                      {sp.slice(0, 44)}{sp.length > 44 ? "…" : ""}
                     </button>
                   ))}
                 </div>
               </div>
             ))}
-            {photoUrl && (
-              <div className="flex items-center gap-2">
-                <img src={photoUrl} alt="Foto PR" className="w-24 h-16 object-cover rounded-xl" />
-                <button type="button" onClick={() => setPhotoUrl("")} className="t-200 font-bold fg-danger cursor-pointer">
-                  Hapus foto
-                </button>
-              </div>
-            )}
           </div>
         </section>
 
         <section className="lg:col-span-6 glass-card p-5 flex flex-col gap-3 min-h-[480px]">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-soft)]">
             <h2 className="t-400 font-extrabold">Bimbingan Edura</h2>
-            <span className={`badge ${lastRoute?.error && /lokal/i.test(lastRoute.via || "") ? "badge-warn" : "badge-ok"}`}>
-              {lastRoute?.via ? `Dijawab: ${lastRoute.via}` : "Siap menjawab"}
+            <span className={`badge ${lastRoute?.via && /lokal/i.test(lastRoute.via) ? "badge-warn" : "badge-ok"}`}>
+              {lastRoute?.via ? "Edura siap" : "Siap membantu"}
             </span>
           </div>
 
@@ -347,24 +361,24 @@ export default function EduraCanvasPage({ navigate }) {
                 </button>
               ))}
             </div>
-            <p className="t-200 text-[var(--text-muted)]">{STUDY_MODES.find((m) => m.id === studyMode)?.desc}</p>
+            <p className="t-200 text-[var(--text-muted)]">{activeMode.short}</p>
           </div>
 
-          <div className="flex-1 space-y-2.5 max-h-[300px] overflow-y-auto pr-1 scroll-thin">
+          <div ref={scrollerRef} className="flex-1 space-y-2.5 max-h-[320px] overflow-y-auto pr-1 scroll-thin">
             {tutorMessages.map((m) => (
               <div key={m.id} className={`flex flex-col ${m.sender === "user" ? "items-end" : "items-start"}`}>
                 <div className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 t-300 leading-relaxed ${m.sender === "user" ? "bg-[var(--accent)] text-[var(--accent-ink)] font-semibold" : "glass-tile"}`}>
-                  {m.photoUrl && <img src={m.photoUrl} alt="PR" className="w-full max-h-32 object-cover rounded-xl mb-2" />}
+                  {m.photoUrl && <img src={m.photoUrl} alt="Foto PR" className="w-full max-h-36 object-cover rounded-xl mb-2" />}
+                  {m.sketchUrl && <img src={m.sketchUrl} alt="Coretan kanvas" className="w-full max-h-28 object-cover rounded-xl mb-2" />}
                   {m.url && (
                     <span className="t-200 inline-flex items-center gap-1 mb-1.5 px-2 py-0.5 rounded-full inset">
                       <Icon name="link" size={11} /> {m.url}
                     </span>
                   )}
-                  <div className="whitespace-pre-wrap break-words">
+                  <div className="space-y-1">
                     <RichText text={m.text} />
                   </div>
                   {m.error && <p className="badge badge-warn mt-2">{m.error}</p>}
-                  {m.sender === "ai" && m.via && <div className="t-100 text-[var(--text-faint)] mt-2">{m.via}{m.latencyMs ? ` · ${m.latencyMs} ms` : ""}</div>}
                 </div>
               </div>
             ))}
@@ -391,7 +405,7 @@ export default function EduraCanvasPage({ navigate }) {
                 type="url"
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
-                placeholder="Tempel tautan materi (opsional, https://…)"
+                placeholder="Tempel tautan materi (opsional)"
                 aria-label="Tautan materi"
                 className="flex-1 glass-input rounded-full px-4 py-2 t-300 min-w-0"
               />
@@ -403,7 +417,7 @@ export default function EduraCanvasPage({ navigate }) {
               type="text"
               value={attempt}
               onChange={(e) => setAttempt(e.target.value)}
-              placeholder="Tulis coba-coba jawabanmu dulu (opsional)…"
+              placeholder="Tulis jawabanmu dulu (opsional)…"
               aria-label="Usaha siswa"
               className="w-full glass-input rounded-full px-4 py-2 t-200"
             />

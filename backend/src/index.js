@@ -68,7 +68,8 @@ CREATE TABLE IF NOT EXISTS announcements (id TEXT PRIMARY KEY, title TEXT, targe
 CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, class_id TEXT, subject TEXT, title TEXT, due_date TEXT, reminder_enabled INTEGER DEFAULT 1, due_at TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, to_label TEXT, channel TEXT, message TEXT, time TEXT, status TEXT, error TEXT, read INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS audit_log (id TEXT PRIMARY KEY, time TEXT, actor TEXT, action TEXT, detail TEXT);
-CREATE TABLE IF NOT EXISTS teachers (id TEXT PRIMARY KEY, name TEXT, nip TEXT, role TEXT, subject TEXT, class_id TEXT, phone TEXT, status TEXT DEFAULT 'aktif');
+CREATE TABLE IF NOT EXISTS teachers (id TEXT PRIMARY KEY, name TEXT, nip TEXT, role TEXT, subject TEXT, class_id TEXT, phone TEXT, status TEXT DEFAULT 'aktif', photo_url TEXT);
+CREATE TABLE IF NOT EXISTS school_gallery (id TEXT PRIMARY KEY, title TEXT, caption TEXT, category TEXT, photo_url TEXT, sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1, created_at TEXT);
 CREATE TABLE IF NOT EXISTS assessments (id TEXT PRIMARY KEY, type TEXT, student_id TEXT, teacher_id TEXT, subject TEXT, score REAL, note TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS leave_letters (id TEXT PRIMARY KEY, student_id TEXT, type TEXT, date TEXT, reason TEXT, attachment TEXT, status TEXT DEFAULT 'menunggu', start_date TEXT, end_date TEXT, time_from TEXT, time_to TEXT, class_id TEXT, template TEXT, note TEXT, reviewed_by TEXT, reviewed_at TEXT, evidence TEXT);
 CREATE TABLE IF NOT EXISTS tv_accounts (id TEXT PRIMARY KEY, label TEXT, username TEXT, token TEXT, created_via TEXT, active INTEGER DEFAULT 1);
@@ -99,6 +100,7 @@ const STATE_TABLES = [
   "activity_slots",
   "activity_signups",
   "merits",
+  "school_gallery",
 ];
 
 async function ensureSchema() {
@@ -118,6 +120,7 @@ async function ensureSchema() {
     ["leave_letters", "reviewed_at", "TEXT"],
     ["leave_letters", "evidence", "TEXT"],
     ["notifications", "read", "INTEGER DEFAULT 0"],
+    ["teachers", "photo_url", "TEXT"],
   ];
   for (const [table, col, type] of EXTRA) {
     try {
@@ -317,7 +320,7 @@ function csrfMatches(req) {
   return secretMatches(headerVal, cookieVal);
 }
 
-const WRITE_ROLES = ["owner", "edura_admin", "admin", "wali", "scan"];
+const WRITE_ROLES = ["owner", "edura_admin", "admin", "wali", "tutor", "scan"];
 const ADMIN_ROLES = ["owner", "edura_admin", "admin"];
 /** Which roles may write which state tables (least privilege). */
 const TABLE_WRITE = {
@@ -328,16 +331,17 @@ const TABLE_WRITE = {
   tv_accounts: ADMIN_ROLES,
   info_posts: ADMIN_ROLES,
   announcements: ADMIN_ROLES,
-  assessments: ["owner", "edura_admin", "admin", "wali"],
-  tasks: ["owner", "edura_admin", "admin", "wali"],
-  activities: ["owner", "edura_admin", "admin", "wali"],
-  activity_slots: ["owner", "edura_admin", "admin", "wali"],
-  activity_signups: ["owner", "edura_admin", "admin", "wali", "scan"],
-  merits: ["owner", "edura_admin", "admin", "wali"],
-  leave_letters: ["owner", "edura_admin", "admin", "wali", "wali_murid", "scan"],
-  attendance: ["owner", "edura_admin", "admin", "wali", "scan"],
-  notifications: ["owner", "edura_admin", "admin", "wali", "scan"],
-  audit_log: ["owner", "edura_admin", "admin", "wali", "scan"],
+  assessments: ["owner", "edura_admin", "admin", "wali", "tutor"],
+  tasks: ["owner", "edura_admin", "admin", "wali", "tutor"],
+  activities: ["owner", "edura_admin", "admin", "wali", "tutor"],
+  activity_slots: ["owner", "edura_admin", "admin", "wali", "tutor"],
+  activity_signups: ["owner", "edura_admin", "admin", "wali", "tutor", "scan"],
+  merits: ["owner", "edura_admin", "admin", "wali", "tutor"],
+  leave_letters: ["owner", "edura_admin", "admin", "wali", "tutor", "wali_murid", "scan"],
+  attendance: ["owner", "edura_admin", "admin", "wali", "tutor", "scan"],
+  notifications: ["owner", "edura_admin", "admin", "wali", "tutor", "scan"],
+  audit_log: ["owner", "edura_admin", "admin", "wali", "tutor", "scan"],
+  school_gallery: ADMIN_ROLES,
 };
 function canWriteTable(role, table) {
   if (role === "owner" || role === "edura_admin") return true;
@@ -770,7 +774,7 @@ function wibParts(ms = Date.now()) {
 /** Narrows the state bundle to what the caller is allowed to see.
  *  owner / edura_admin / admin / unscoped sessions get everything. */
 function scopeRows(rows, who) {
-  if (!who || ADMIN_ROLES.includes(who.role) || who.role === "scan") return rows;
+  if (!who || ADMIN_ROLES.includes(who.role) || who.role === "scan" || who.role === "tutor") return rows;
   const out = { ...rows };
   const studentIds = (list) => new Set(list.map((r) => r.id));
 
@@ -828,6 +832,7 @@ function scopeRows(rows, who) {
     out.activity_slots = [];
     out.activity_signups = [];
     out.merits = [];
+    out.school_gallery = rows.school_gallery || [];
     return out;
   }
   return rows;
@@ -863,6 +868,33 @@ async function readSystemNotice() {
     return null;
   }
 }
+
+/** Public gallery for the login screen (no session needed): active photos only. */
+app.get("/api/gallery", async (_req, res) => {
+  try {
+    let rows = [];
+    try {
+      const rs = await db.execute("SELECT id, title, caption, category, photo_url, sort, created_at, active FROM school_gallery WHERE active = 1 ORDER BY sort ASC, created_at DESC LIMIT 24");
+      rows = rs.rows;
+    } catch {
+      rows = [];
+    }
+    res.json({
+      ok: true,
+      items: rows.map((r) => ({
+        id: r.id,
+        title: r.title || "",
+        caption: r.caption || "",
+        category: r.category || "Kegiatan",
+        photoUrl: r.photo_url || "",
+        sort: Number(r.sort) || 0,
+        createdAt: r.created_at || "",
+      })),
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err), items: [] });
+  }
+});
 
 app.get("/api/system/status", async (_req, res) => {
   try {
@@ -969,6 +1001,7 @@ const ROLE_ENV = {
   edura_admin: ["EDURA_ADMIN_EMAIL", "EDURA_ADMIN_PASSWORD"],
   admin: ["SCHOOL_ADMIN_EMAIL", "SCHOOL_ADMIN_PASSWORD"],
   wali: ["HOMEROOM_EMAIL", "HOMEROOM_PASSWORD"],
+  tutor: ["TUTOR_EMAIL", "TUTOR_PASSWORD"],
   scan: ["SCANNER_EMAIL", "SCANNER_PASSWORD"],
   wali_murid: ["PARENT_EMAIL", "PARENT_PASSWORD"],
 };
@@ -1426,7 +1459,7 @@ function minutesFromCutoff(cutoff) {
   return (h || 6) * 60 + (m || 30);
 }
 
-app.post("/api/attendance/scan", requireRole(["owner", "edura_admin", "admin", "wali", "scan"]), async (req, res) => {
+app.post("/api/attendance/scan", requireRole(["owner", "edura_admin", "admin", "wali", "tutor", "scan"]), async (req, res) => {
   const { qrCode, timeMins, mode } = req.body || {};
   if (!qrCode) return res.status(400).json({ error: "qrCode required" });
   const who = req.caller || caller(req);
@@ -1493,12 +1526,18 @@ app.get("/api/attendance/history", async (req, res) => {
 
 /* ---- AI ---- */
 
-app.get("/api/ai/agents", (_req, res) => {
+app.get("/api/ai/agents", (req, res) => {
   const s = serverAgents();
+  const who = caller(req);
+  const privileged = Boolean(who && ["owner", "edura_admin"].includes(who.role));
+  // Provider details (base URL, model, persona) are private: only owner/EDURA see them.
+  const catalog = privileged
+    ? s.catalog
+    : s.catalog.map((a) => ({ id: a.id, name: a.name, tag: a.tag || "", supportsVision: Boolean(a.supportsVision), enabled: true }));
   res.json({
     ok: true,
-    catalog: s.catalog,
-    providers: s.providers,
+    catalog,
+    providers: privileged ? s.providers : [],
     configured: s.configured,
     hasServerKey: s.hasServerKey,
     custom: [],
@@ -1509,7 +1548,18 @@ app.get("/api/ai/agents", (_req, res) => {
 app.get("/api/ai/config", async (req, res) => {
   const who = caller(req);
   if (!who) return res.status(401).json({ error: "Sesi tidak valid" });
-  res.json({ ok: true, ...(await aiConfigPublic()) });
+  const pub = await aiConfigPublic();
+  if (["owner", "edura_admin"].includes(who.role)) {
+    return res.json({ ok: true, ...pub });
+  }
+  // Everyone else only learns whether a key exists — never the provider, model or base URL.
+  res.json({
+    ok: true,
+    agents: pub.agents.map((a) => ({ id: a.id, name: a.name, supportsVision: Boolean(a.supportsVision), hasToken: Boolean(a.hasToken) })),
+    defaultAgentId: pub.defaultAgentId || "",
+    hasKey: pub.hasKey,
+    agentIdsWithKey: pub.agentIdsWithKey,
+  });
 });
 
 app.post("/api/ai/config", requireRole(ACCOUNT_ADMIN), async (req, res) => {

@@ -1,7 +1,7 @@
 // Pure account helpers shared by the API and the tests (no DB, no Express).
 import crypto from "node:crypto";
 
-export const ROLES = ["owner", "edura_admin", "admin", "wali", "scan", "wali_murid"];
+export const ROLES = ["owner", "edura_admin", "admin", "wali", "tutor", "scan", "wali_murid"];
 
 /** scrypt:salt:key — colon form survives Coolify/docker env interpolation. */
 export function hashPassword(pw) {

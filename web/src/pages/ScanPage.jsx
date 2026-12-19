@@ -9,6 +9,9 @@ import { isoDate, minutesOfDay, useEdura, minutesToHHMM } from "../store/eduraSt
 import { scheduleState, toMins } from "../lib/schedule";
 import { useT } from "../i18n/translations";
 import { classAttendanceRows } from "../lib/stats";
+import ScanResultActions from "../components/ScanResultActions";
+import DashboardHub from "../components/DashboardHub";
+import { ROLE_ROUTES } from "../store/eduraStore";
 
 export default function ScanPage({ navigate }) {
   const { students, classes, history, scanQr, togglePulang, hydrating, lang, user, school } = useEdura();
@@ -75,7 +78,7 @@ export default function ScanPage({ navigate }) {
     >
       {user?.role === "scan" && (
         <p className="badge badge-muted">
-          <Icon name="info" size={12} /> Peran Petugas Gerbang: catat kehadiran masuk/pulang sahaja — data kelas, siswa dan tetapan diurus admin sekolah.
+          <Icon name="info" size={12} /> Peran Petugas Gerbang: hanya mencatat kehadiran masuk/pulang — data kelas, siswa, dan pengaturan diurus admin sekolah.
         </p>
       )}
       <section className="glass-card p-4 sm:p-5 space-y-4">
@@ -132,24 +135,7 @@ export default function ScanPage({ navigate }) {
           <div className="space-y-3">
             <CameraQrScanner onCode={runScan} />
 
-            {lastScan && (
-              <div className="glass-card-strong p-4 flex items-center gap-3.5 anim-pop-in" style={{ borderColor: "var(--ok)" }} role="status">
-                <StudentPortrait
-                  index={students.findIndex((s) => s.id === lastScan.student.id)}
-                  name={lastScan.student.name}
-                  className="w-14 h-14 shrink-0"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className={`badge ${lastScan.late > 0 ? "badge-warn" : "badge-ok"}`}>
-                    {lastScan.late > 0 ? `Terlambat ${lastScan.late} menit` : lastScan.mode === "pulang" ? "Pulang" : "Hadir"}
-                  </div>
-                  <div className="t-500 font-extrabold truncate mt-1">{lastScan.student.name}</div>
-                  <div className="t-200 num text-[var(--text-muted)]">
-                    {lastScan.student.classId} · {lastScan.timeStr}
-                  </div>
-                </div>
-              </div>
-            )}
+            {lastScan && <ScanResultActions scan={lastScan} onDone={() => setLastScan(null)} />}
 
             <button
               type="button"
@@ -218,6 +204,8 @@ export default function ScanPage({ navigate }) {
           </div>
         </div>
       </section>
+
+      {user?.role === "scan" && <DashboardHub navigate={navigate} allowed={ROLE_ROUTES[user.role] || []} />}
     </AppShell>
   );
 }

@@ -6,6 +6,7 @@ import Icon from "./Icon";
 import { isoDate, minutesOfDay, minutesToHHMM, useEdura } from "../store/eduraStore";
 import { scheduleState } from "../lib/schedule";
 import { useT } from "../i18n/translations";
+import ScanResultActions from "./ScanResultActions";
 
 /* Bottom sheet opened by the centre QR button in the dock.
    Same flow as a mobile-banking "Scan QR": camera viewfinder first, class chip,
@@ -192,30 +193,7 @@ export default function ScanSheet({ open, onClose, navigate }) {
             </p>
           )}
 
-          {lastScan && (
-            <div
-              className="glass-tile p-3 flex items-center gap-3 anim-pop-in"
-              role="status"
-              style={{ borderColor: lastScan.late > 0 ? "var(--warn)" : "var(--ok)" }}
-            >
-              <StudentPortrait
-                index={students.findIndex((s) => s.id === lastScan.student.id)}
-                name={lastScan.student.name}
-                photoUrl={lastScan.student.photoUrl}
-                className="w-12 h-12 shrink-0"
-              />
-              <div className="min-w-0 flex-1">
-                <span className={`badge ${lastScan.late > 0 ? "badge-warn" : "badge-ok"}`}>
-                  {lastScan.late > 0 ? `${t("lateBadge")} ${lastScan.late} menit` : lastScan.mode === "pulang" ? t("leftBadge") : t("presentBadge")}
-                </span>
-                <div className="t-400 font-extrabold truncate mt-1">{lastScan.student.name}</div>
-                <div className="t-200 num text-[var(--text-muted)]">
-                  {lastScan.student.classId} · {lastScan.timeStr}
-                </div>
-              </div>
-              <Icon name="check" size={18} className="shrink-0 fg-ok" />
-            </div>
-          )}
+          {lastScan && <ScanResultActions scan={lastScan} onDone={() => setLastScan(null)} />}
 
           {showManual ? (
             <form onSubmit={handleManual} className="flex gap-2 anim-slide-down">

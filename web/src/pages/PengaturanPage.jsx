@@ -4,6 +4,7 @@ import GlassSelect from "../components/GlassSelect";
 import Icon from "../components/Icon";
 import { SkeletonList } from "../components/Skeleton";
 import { SYSTEM_TEMPLATES, THEMES, useEdura } from "../store/eduraStore";
+import GalleryManager from "../components/GalleryManager";
 
 /* Task presets: a new agent usually needs one of these jobs, not a blank persona. */
 const AGENT_TASKS = [
@@ -67,6 +68,7 @@ import { api, settle } from "../lib/api";
 
 const TABS = [
   { id: "sekolah", label: "Sekolah & sistem" },
+  { id: "galeri", label: "Galeri sekolah" },
   { id: "akun", label: "Akun login" },
   { id: "pengumuman", label: "Pengumuman" },
   { id: "ai", label: "Agen AI" },
@@ -78,6 +80,7 @@ const ROLE_LABELS = {
   owner: "EDURA (owner)",
   admin: "Kepsek / Admin Sekolah",
   wali: "Wali Kelas",
+  tutor: "Tutor Pendamping",
   scan: "Petugas Gerbang",
   wali_murid: "Wali Murid",
 };
@@ -146,7 +149,7 @@ export default function PengaturanPage({ navigate }) {
   const isAdmin = user.role === "admin";
   const allowedTabs = TABS.filter((x) => {
     if (isOwner) return true;
-    if (isAdmin) return ["sekolah", "audit"].includes(x.id);
+    if (isAdmin) return ["sekolah", "galeri", "audit"].includes(x.id);
     return false;
   }).map((x) => x.id);
   const activeTab = allowedTabs.includes(tab) ? tab : allowedTabs[0] || "sekolah";
@@ -456,7 +459,7 @@ export default function PengaturanPage({ navigate }) {
           </div>
           <div>
             <label htmlFor="school-pulang-end" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
-              Hujung pulang
+              Batas akhir pulang
             </label>
             <input id="school-pulang-end" type="text" value={pulangEnd} onChange={(e) => setPulangEnd(e.target.value)} inputMode="decimal" placeholder="14.00" className="w-24 glass-input rounded-2xl px-4 py-2.5 t-400 num font-bold" />
           </div>
@@ -465,11 +468,15 @@ export default function PengaturanPage({ navigate }) {
           </button>
         </div>
         <p className="t-200 text-[var(--text-muted)] max-w-[62ch]">
-          Selepas jam <strong>auto pulang</strong>, semua scan QR terus dicatat sebagai pulang — tidak perlu tekan "Mulai Pulang". Butang manual masih boleh paksa lebih awal. Aktiviti sekolah (koko/event) yang sedang berjalan didahulukan sebagai kehadiran aktiviti.
+          Setelah jam <strong>auto pulang</strong>, semua scan QR langsung dicatat sebagai pulang — tidak perlu menekan "Mulai Pulang". Tombol manual tetap bisa memaksa lebih awal. Aktiviti sekolah (kegiatan/event) yang sedang berjalan didahulukan sebagai kehadiran aktiviti.
         </p>
       </form>
 
         </div>
+      )}
+
+      {activeTab === "galeri" && (
+        <GalleryManager />
       )}
 
       {activeTab === "pengumuman" && isOwner && (
@@ -623,7 +630,7 @@ export default function PengaturanPage({ navigate }) {
               <div>
                 <h2 className="t-500 font-extrabold">Buat akun login</h2>
                 <p className="t-300 text-[var(--text-muted)] max-w-[52ch]">
-                  Semua peran boleh dibuat dari sini — kepsek, wali kelas, petugas gerbang, wali murid, owner. Kata sandi kosong = dibuatkan otomatis.
+                  Semua peran bisa dibuat dari sini — kepsek, wali kelas, tutor, petugas gerbang, wali murid, owner. Kata sandi kosong = dibuatkan otomatis.
                 </p>
               </div>
               <form onSubmit={submitAccount} className="space-y-3">
@@ -784,7 +791,7 @@ export default function PengaturanPage({ navigate }) {
 
         <div className="glass-tile p-3.5 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="t-300 font-extrabold">Konfigurasi AI dikongsi (server)</span>
+            <span className="t-300 font-extrabold">Konfigurasi AI bersama (server)</span>
             <span className={`badge ${serverAiConfig?.hasKey ? "badge-ok" : "badge-muted"}`}>
               {serverAiConfig?.hasKey ? `kunci aktif: ${(serverAiConfig.agentIdsWithKey || []).join(", ") || "fallback"}` : "belum ada kunci di server"}
             </span>
@@ -805,7 +812,7 @@ export default function PengaturanPage({ navigate }) {
             <Icon name={savingAi ? "loader" : "download"} size={13} className={savingAi ? "animate-spin" : ""} />
             {savingAi ? "Menyimpan…" : "Simpan konfigurasi AI ke server"}
           </button>
-          {!isOwner && <p className="t-200 text-[var(--text-muted)]">Hanya owner / EDURA admin boleh menyimpan kunci ke server.</p>}
+          {!isOwner && <p className="t-200 text-[var(--text-muted)]">Hanya owner / EDURA admin yang bisa menyimpan kunci ke server.</p>}
         </div>
 
         {agentForm && (

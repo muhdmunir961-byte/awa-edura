@@ -8,6 +8,8 @@ import { isoDate, useEdura } from "../store/eduraStore";
 import { useCountUp } from "../lib/useCountUp";
 import { useT } from "../i18n/translations";
 import { attendanceStats, classAttendanceRows, donutSlices, gradeBars, trendSeries } from "../lib/stats";
+import DashboardHub from "../components/DashboardHub";
+import { ROLE_ROUTES } from "../store/eduraStore";
 
 export default function AdminDashboardPage({ navigate }) {
   const { school, user, lang, students, classes, history, notifications, triggerSystemAlert, hydrating, refresh } = useEdura();
@@ -132,6 +134,8 @@ export default function AdminDashboardPage({ navigate }) {
           </div>
         </section>
       </div>
+
+      <DashboardHub navigate={navigate} allowed={ROLE_ROUTES[user.role] || []} />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <section className="lg:col-span-6 glass-card p-5 space-y-4 self-start">

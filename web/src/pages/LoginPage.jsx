@@ -5,17 +5,19 @@ import { useT } from "../i18n/translations";
 import Icon from "../components/Icon";
 import SystemBroadcastModal from "../components/SystemBroadcastModal";
 import { Skeleton } from "../components/Skeleton";
+import SchoolGallery from "../components/SchoolGallery";
 
 const ROLES = [
   { id: "scan", name: "Petugas Gerbang", username: "", dest: "/scan", icon: "scan" },
   { id: "wali", name: "Wali Kelas", username: "", dest: "/dashboard/wali-kelas", icon: "users" },
+  { id: "tutor", name: "Tutor", username: "", dest: "/dashboard/wali-kelas", icon: "graduation" },
   { id: "admin", name: "Kepala Sekolah", username: "", dest: "/dashboard/admin", icon: "home" },
   { id: "edura", name: "EDURA", username: "", dest: "/dashboard/admin", icon: "settings" },
   { id: "wali_murid", name: "Wali Murid", username: "", dest: "/informasi", icon: "mail" },
 ];
 
 export default function LoginPage({ navigate }) {
-  const { school, login, theme, setTheme, lang, setLang, toast, maintenance, systemNotice, systemAlert, refreshSystemStatus } = useEdura();
+  const { school, login, theme, setTheme, lang, setLang, toast, maintenance, systemNotice, systemAlert, refreshSystemStatus, publicGallery, loadPublicGallery } = useEdura();
   const t = useT(lang);
   const [role, setRole] = useState("admin");
   const [username, setUsername] = useState("");
@@ -27,6 +29,7 @@ export default function LoginPage({ navigate }) {
 
   const [noticeSeen, setNoticeSeen] = useState("");
   const [ownerBypass, setOwnerBypass] = useState(false);
+  const [galleryLoading, setGalleryLoading] = useState(true);
 
   useEffect(() => {
     let alive = true;
@@ -34,6 +37,7 @@ export default function LoginPage({ navigate }) {
       if (alive && res.ok && res.data?.roles) setConfigured(res.data.roles);
     });
     refreshSystemStatus();
+    Promise.resolve(loadPublicGallery()).finally(() => { if (alive) setGalleryLoading(false); });
     const timer = setInterval(() => refreshSystemStatus(), 30000);
     return () => {
       alive = false;
@@ -107,6 +111,7 @@ export default function LoginPage({ navigate }) {
   const roleMeta = [
     { id: "scan", icon: "scan", hint: t("roleScanHint") },
     { id: "wali", icon: "users", hint: t("roleWaliHint") },
+    { id: "tutor", icon: "graduation", hint: t("roleTutorHint") },
     { id: "admin", icon: "home", hint: t("roleAdminHint") },
     { id: "wali_murid", icon: "mail", hint: t("roleParentHint") },
     { id: "edura", icon: "settings", hint: t("roleEduraHint") },
@@ -114,7 +119,7 @@ export default function LoginPage({ navigate }) {
 
   return (
     <div
-      className="min-h-dvh ambient-canvas text-[var(--text-main)] flex items-center justify-center px-4 py-6 sm:px-6"
+      className="min-h-dvh ambient-canvas text-[var(--text-main)] flex flex-col items-center justify-center px-4 py-6 sm:px-6"
       style={{ paddingTop: "calc(20px + env(safe-area-inset-top))", paddingBottom: "calc(20px + env(safe-area-inset-bottom))" }}
     >
       {loginNotice && (
@@ -325,6 +330,18 @@ export default function LoginPage({ navigate }) {
           </div>
         </section>
       </main>
+
+      <section className="relative z-10 w-full max-w-[960px] mt-4 sm:mt-5 anim-fade-up">
+        <div className="glass-card-strong p-4 sm:p-5">
+          <SchoolGallery
+            items={publicGallery}
+            loading={galleryLoading}
+            title="Galeri sekolah"
+            subtitle="Pencapaian, walkthrough, kegiatan, dan fasilitas sekolah."
+            compact
+          />
+        </div>
+      </section>
     </div>
   );
 }
@@ -333,6 +350,7 @@ function roleLabel(id, lang) {
   const map = {
     scan: lang === "en" ? "Gate Scanner" : "Petugas Gerbang",
     wali: lang === "en" ? "Homeroom" : "Wali Kelas",
+    tutor: lang === "en" ? "Tutor" : "Tutor",
     admin: lang === "en" ? "Principal" : "Kepsek",
     edura_admin: "EDURA",
     owner: "EDURA",

@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useEdura } from "../store/eduraStore";
+import { NAVIGATE_EVENT } from "../lib/router";
+import { routeDesc, routeLabel } from "../lib/aiActions";
 import { RichText } from "./RichText";
 import Icon from "./Icon";
 import { Skeleton } from "./Skeleton";
@@ -22,6 +24,13 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
     aiAccess,
     toast,
     offline,
+    user,
+    school,
+    students,
+    classes,
+    history,
+    notifications,
+    gallery,
   } = useEdura();
 
   const [open, setOpen] = useState(false);
@@ -33,10 +42,35 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
   const [loading, setLoading] = useState(false);
   const [lastPrompt, setLastPrompt] = useState(null);
   const [showAgents, setShowAgents] = useState(false);
+  const [pageNotice, setPageNotice] = useState("");
+  const [liveRoute, setLiveRoute] = useState(route);
   const scrollerRef = useRef(null);
   const canWrite = aiAccess.write;
   const ready = agentHasTransport(activeAgent) || offline;
+  const isPrivileged = ["owner", "edura_admin"].includes(user?.role);
 
+  // Detect page changes without resetting the chat: keep the conversation,
+  // tell the user which page Edura now sees, and let the agent read its content.
+  useEffect(() => {
+    const current = route || "/";
+    setLiveRoute(current);
+    setPageNotice(`Halaman sekarang: ${routeLabel(current)}`);
+  }, [route]);
+
+  useEffect(() => {
+    const onNav = () => {
+      setLiveRoute(window.location.pathname);
+      setPageNotice(`Halaman sekarang: ${routeLabel(window.location.pathname)}`);
+    };
+    window.addEventListener(NAVIGATE_EVENT, onNav);
+    window.addEventListener("popstate", onNav);
+    return () => {
+      window.removeEventListener(NAVIGATE_EVENT, onNav);
+      window.removeEventListener("popstate", onNav);
+    };
+  }, []);
+
+  // agent list (hide provider details from non-privileged users)
   const agentOptions = useMemo(
     () => aiAgents.map((a) => ({ value: a.id, label: `${a.enabled ? "" : "○ "}${a.name}` })),
     [aiAgents]
@@ -90,49 +124,39 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
     let started = false;
     const res = await askEduraAi({
       ...payload,
+      pageContext: liveRoute,
       pastMessages: aiChatMessages,
       onDelta: (delta) => {
         if (!started) {
           started = true;
-          pushAiMessage({ id: streamId, sender: "ai", text: delta, streaming: true, via: "menulis…" });
+          pushAiMessage({ id: streamId, sender: "ai", text: delta, streaming: true });
         } else {
           setAiChatMessages((prev) => prev.map((m) => (m.id === streamId ? { ...m, text: m.text + delta } : m)));
         }
       },
     });
+    const finished = {
+      text: res.text || "",
+      streaming: false,
+      error: res.error,
+      latencyMs: res.latencyMs,
+      usage: res.usage,
+      sources: res.sources,
+      draftAction: res.draftAction,
+      nav: res.nav,
+      published: false,
+      notice: res.visionFallback ? "Agen ini belum bisa membaca foto — mencoba agen yang mendukung foto bila tersedia." : null,
+    };
     if (started) {
-      setAiChatMessages((prev) =>
-        prev.map((m) =>
-          m.id === streamId
-            ? {
-                ...m,
-                text: res.text || m.text,
-                streaming: false,
-                via: res.via,
-                error: res.error,
-                latencyMs: res.latencyMs,
-                usage: res.usage,
-                sources: res.sources,
-                draftAction: res.draftAction,
-                published: false,
-              }
-            : m
-        )
-      );
+      setAiChatMessages((prev) => prev.map((m) => (m.id === streamId ? { ...m, ...finished } : m)));
     } else {
-      pushAiMessage({
-        sender: "ai",
-        text: res.text,
-        via: res.via,
-        error: res.error,
-        latencyMs: res.latencyMs,
-        usage: res.usage,
-        sources: res.sources,
-        draftAction: res.draftAction,
-        published: false,
-      });
+      pushAiMessage({ sender: "ai", ...finished });
     }
     setLoading(false);
+    if (res.nav) {
+      toast(`Membuka ${routeLabel(res.nav)}…`, "ok");
+      navigate?.(res.nav);
+    }
   };
 
   const send = async (e) => {
@@ -145,7 +169,7 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
     setPhotoUrl("");
     const attached = pendingUrl;
     setPendingUrl(null);
-    await ask({ prompt: text, mode: "bubble", photoUrl, url: attached?.url });
+    await ask({ prompt: text, photoUrl, url: attached?.url });
   };
 
   const retryLast = async () => {
@@ -153,9 +177,12 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
     await ask(lastPrompt);
   };
 
-  const publishDraft = (_msgId, draft) => {
+  const publishDraft = (msgId, draft) => {
     createAnnouncement(draft);
-    pushAiMessage({ sender: "ai", text: `Draft "${draft.title}" diterbitkan dari ${pageTitle}.`, via: "Edura action log", published: true });
+    // mark as published AND toast so the user sees the result immediately
+    setAiChatMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, published: true } : m)));
+    pushAiMessage({ sender: "ai", text: `Pengumuman **${draft.title}** sudah diterbitkan.`, via: "Edura", published: true });
+    toast(`Pengumuman "${draft.title}" diterbitkan.`, "ok");
   };
 
   if (!open) {
@@ -163,14 +190,13 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label={`Buka chat Edura AI${activeAgent ? ` — agen ${activeAgent.name}` : ""}`}
+        aria-label={`Buka chat Edura AI${activeAgent ? ` — ${activeAgent.name}` : ""}`}
         className="fixed right-4 z-40 flex items-center justify-center gap-2 h-12 w-12 sm:w-auto sm:px-4 rounded-full glass-card-strong hover:scale-[1.02] transition cursor-pointer shadow-2xl"
         style={{ bottom: `calc(84px + env(safe-area-inset-bottom))` }}
       >
-        <span className={`absolute sm:static top-1.5 right-1.5 w-2 h-2 sm:w-2 sm:h-2 rounded-full ${ready ? "bg-[var(--ok)]" : "bg-[var(--warn)]"} live-dot`} aria-hidden="true" />
+        <span className={`absolute sm:static top-1.5 right-1.5 w-2 h-2 rounded-full ${ready ? "bg-[var(--ok)]" : "bg-[var(--warn)]"} live-dot`} aria-hidden="true" />
         <Icon name="sparkles" size={18} />
         <span className="t-300 font-extrabold tracking-tight hidden sm:inline">Edura</span>
-        {activeAgent && <span className="t-200 text-[var(--text-muted)] hidden sm:inline">· {activeAgent.name}</span>}
       </button>
     );
   }
@@ -193,13 +219,15 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
             Edura
           </div>
           <div className="t-200 text-[var(--text-muted)] truncate mt-0.5">
-            {activeAgent ? `${activeAgent.name} · ${activeAgent.status || "belum diuji"}` : "Tanpa agen aktif"} · {aiAccess.label}
+            {activeAgent ? activeAgent.name : "Asisten sekolah"} · {aiAccess.label}
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          <button type="button" onClick={() => setShowAgents((v) => !v)} aria-expanded={showAgents} className="glass-tile px-2.5 py-2 rounded-full t-200 font-bold cursor-pointer flex items-center gap-1">
-            <Icon name="bot" size={13} /> Agen
-          </button>
+          {isPrivileged && (
+            <button type="button" onClick={() => setShowAgents((v) => !v)} aria-expanded={showAgents} className="glass-tile px-2.5 py-2 rounded-full t-200 font-bold cursor-pointer flex items-center gap-1">
+              <Icon name="bot" size={13} /> Agen
+            </button>
+          )}
           <button type="button" onClick={clearAiChat} className="glass-tile px-2.5 py-2 rounded-full t-200 font-bold cursor-pointer">
             Bersihkan
           </button>
@@ -209,12 +237,12 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
         </div>
       </header>
 
-      {showAgents && (
+      {isPrivileged && showAgents && (
         <div className="px-4 py-3 border-b border-[var(--border-soft)] space-y-2 bg-[var(--surface-3)]">
           <label className="t-200 font-bold text-[var(--text-muted)] block" htmlFor="agent-select">
             Pilih agen
           </label>
-          <div id="agent-select">
+          <div id="agent-select" className="space-y-1.5">
             {agentOptions.map((opt) => {
               const agent = aiAgents.find((a) => a.id === opt.value);
               const chosen = agent.id === selectedAgentId;
@@ -230,32 +258,21 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
                 >
                   <span className="min-w-0">
                     <span className="font-extrabold block truncate">{agent.name}</span>
-                    <span className={`t-200 block truncate ${chosen ? "" : "text-[var(--text-muted)]"}`}>
-                      {agent.tag || agent.model} · {agent.status || "belum diuji"}
-                    </span>
+                    <span className={`t-200 block truncate ${chosen ? "" : "text-[var(--text-muted)]"}`}>{agent.tag || "Agen sekolah"}</span>
                   </span>
                   {chosen && <Icon name="check" size={14} />}
                 </button>
               );
             })}
           </div>
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <span className="t-200 text-[var(--text-faint)]">Token & model diatur di Pengaturan</span>
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                navigate?.("/pengaturan");
-              }}
-              className="t-200 font-bold text-[var(--accent)] cursor-pointer"
-            >
-              Buka Pengaturan
-            </button>
-          </div>
         </div>
       )}
 
       <div ref={scrollerRef} className="flex-1 overflow-y-auto p-3.5 space-y-3 scroll-thin">
+        <p className="t-200 text-[var(--text-faint)] px-1" role="status">
+          {pageNotice || `Halaman sekarang: ${routeLabel(liveRoute)}`}
+          {routeDesc(liveRoute) ? ` · ${routeDesc(liveRoute)}` : ""}
+        </p>
         {aiChatMessages.map((m) => (
           <div key={m.id} className={`flex flex-col ${m.sender === "user" ? "items-end" : "items-start"}`}>
             <div
@@ -269,7 +286,7 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
                   <Icon name="link" size={11} /> {m.url}
                 </span>
               )}
-              <div className="whitespace-pre-wrap break-words">
+              <div className="space-y-1">
                 <RichText text={m.text || ""} />
               </div>
 
@@ -278,10 +295,21 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
                   <Icon name="alert" size={12} /> {m.error}
                 </p>
               )}
+              {m.notice && <p className="mt-2 t-200 text-[var(--text-muted)]">{m.notice}</p>}
+
+              {m.nav && (
+                <button
+                  type="button"
+                  onClick={() => navigate?.(m.nav)}
+                  className="btn btn-ghost btn-sm mt-2"
+                >
+                  <Icon name="arrowUpRight" size={13} /> {routeLabel(m.nav)}
+                </button>
+              )}
 
               {m.draftAction && (
                 <div className="mt-2.5 p-3 rounded-xl inset space-y-1.5">
-                  <div className="t-200 font-extrabold uppercase tracking-wide fg-ok">Draft</div>
+                  <div className="t-200 font-extrabold uppercase tracking-wide fg-ok">Draft pengumuman</div>
                   <div className="t-300 font-extrabold">{m.draftAction.title}</div>
                   <div className="t-200 text-[var(--text-muted)]">
                     Target: {m.draftAction.target} · {m.draftAction.schedule}
@@ -293,18 +321,18 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
                     onClick={() => publishDraft(m.id, m.draftAction)}
                     className="btn btn-primary w-full mt-1 btn-sm"
                   >
-                    {m.published ? "Diterbitkan" : "Terbitkan"}
+                    {m.published ? "Sudah diterbitkan" : "Terbitkan"}
                   </button>
+                  {m.published && (
+                    <button type="button" onClick={() => navigate?.("/pengumuman")} className="t-200 font-bold text-[var(--accent)] cursor-pointer">
+                      Lihat di Acara &amp; Pengumuman →
+                    </button>
+                  )}
                 </div>
               )}
 
-              {m.sender === "ai" && (
-                <div className="t-100 text-[var(--text-faint)] mt-2 flex flex-wrap gap-2">
-                  {m.via && <span>{m.via}</span>}
-                  {m.latencyMs > 0 && <span>· {m.latencyMs} ms</span>}
-                  {m.usage?.total_tokens > 0 && <span>· {m.usage.total_tokens} token</span>}
-                  {!m.published && m.published === false && null}
-                </div>
+              {m.sender === "ai" && m.latencyMs > 0 && (
+                <div className="t-100 text-[var(--text-faint)] mt-2">Edura · {m.latencyMs} ms</div>
               )}
             </div>
           </div>
