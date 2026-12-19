@@ -463,6 +463,31 @@ pulangEnd 14.00), Pages `5cf7a33a` (bundle `index-DRaWk7Sk.js`).
   ai 10/10 termasuk "simpan ke server → browser baharu (localStorage kosong) nampak kunci aktif".
   Deploy: Coolify `finished`, Pages `4fb2e6bb` (bundle `index-C0Z3FFUO.js`).
 
+
+## 2l. Butang "wow" + auto-refresh lembut
+
+**Butang (semua `.btn` di seluruh app, satu listener)**
+- `web/src/index.css`: `.btn` kini `position: relative; overflow: hidden`, naik 1.5px bila hover,
+  mengecil 0.965 + turun 0.5px bila ditekan (transisi 60–80ms), sapuan cahaya melintang
+  (`::after` translateX), bayang glow pada `btn-primary`/`btn-danger`.
+- `web/src/lib/buttonRipple.js`: satu `pointerdown`/`mousedown` listener capture menjana
+  `<span class="btn-ripple">` di titik sentuhan; animasi `edura-ripple` 520ms; dibuang selepas
+  `animationend` (fallback 900ms). Semua dimatikan bawah `prefers-reduced-motion`.
+
+**Auto-refresh lembut (tidak stuck pada build lama)**
+- `vite.config.js`: plugin `edura-build-id` menulis `dist/version.json` + `__EDURA_BUILD__`.
+- `web/src/lib/autoUpdate.js`: daftar SW, dengar mesej `EDURA_UPDATE_READY` dari SW (activate),
+  semak `/version.json` setiap 5 minit + bila tab kembali `visibilitychange`; bila build berbeza
+  → tunggu 45s idle (dan tidak reload jika sedang menaip / dialog terbuka) → `location.reload()`.
+  Escape hatch `window.__eduraForceUpdate()`.
+- `public/sw.js` naik ke `edura-v6`, tidak cache `/version.json`, dan `postMessage` ke semua klien
+  selepas `clients.claim()`. `_headers`: `/version.json` `Cache-Control: no-store`.
+
+**Verifikasi manual** — `node --test` 32/32; Playwright suite UX 6/6 (gaya ripple, ripple dijana,
+press scale `matrix(0.965…)`, `/version.json` sepadan build, soft update reload, 0 console error);
+suite lain 0 gagal (pages 30, features 15, system 20, notif 6, ai 10, akun 6, axe 6, jadual 6,
+scanrole 5). Deploy: Pages `1edc6920` (bundle `index-CJjECH9M.js`, `/version.json` → `mxtojphd`).
+
 ## 3. Open items (need a decision or a secret)
 
 1. ~~**Backend redeploy.**~~ Done 2026-12-18: Coolify app `awa-edura-api`
