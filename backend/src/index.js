@@ -1005,23 +1005,17 @@ app.post("/api/system/settings", async (req, res) => {
 
 /** Env accounts. OWNER_* and EDURA_ADMIN_* are interchangeable: one account
  *  can log in as either role (the owner row is tried first). */
+/* Only the platform owner lives in env. Every other role (admin sekolah,
+   wali kelas, tutor, petugas gerbang, wali murid) is a database account
+   created in-app via Pengaturan → Akun login. */
 const ROLE_ENV = {
   owner: ["OWNER_EMAIL", "OWNER_PASSWORD"],
-  edura_admin: ["EDURA_ADMIN_EMAIL", "EDURA_ADMIN_PASSWORD"],
-  admin: ["SCHOOL_ADMIN_EMAIL", "SCHOOL_ADMIN_PASSWORD"],
-  wali: ["HOMEROOM_EMAIL", "HOMEROOM_PASSWORD"],
-  tutor: ["TUTOR_EMAIL", "TUTOR_PASSWORD"],
-  scan: ["SCANNER_EMAIL", "SCANNER_PASSWORD"],
-  wali_murid: ["PARENT_EMAIL", "PARENT_PASSWORD"],
+  edura_admin: ["OWNER_EMAIL", "OWNER_PASSWORD"],
 };
-/** Fallback env pairs per role so the merged EDURA/Owner account works. */
-const ROLE_ENV_FALLBACK = {
-  owner: [["EDURA_ADMIN_EMAIL", "EDURA_ADMIN_PASSWORD"]],
-  edura_admin: [["OWNER_EMAIL", "OWNER_PASSWORD"]],
-};
+const ROLE_ENV_FALLBACK = {};
 function envPairs(role) {
-  const base = ROLE_ENV[role] ? [ROLE_ENV[role]] : [];
-  return [...base, ...(ROLE_ENV_FALLBACK[role] || [])];
+  if (!["owner", "edura_admin"].includes(role)) return [];
+  return (ROLE_ENV[role] ? [ROLE_ENV[role]] : []).concat(ROLE_ENV_FALLBACK[role] || []);
 }
 function roleEnvConfigured(role) {
   return envPairs(role).some(([e, p]) => Boolean(process.env[e] && process.env[p]));
@@ -1098,8 +1092,7 @@ app.get("/api/auth/roles", async (_req, res) => {
 
 app.post("/api/auth/session", rateLimit, async (req, res) => {
   const role = String(req.body?.role || "");
-  const env = ROLE_ENV[role];
-  if (!env) return res.status(400).json({ error: "Peran tidak dikenal" });
+  if (!ROLES.includes(role)) return res.status(400).json({ error: "Peran tidak dikenal" });
   if (!["owner", "edura_admin"].includes(role) && (await metaGet("maintenance")) === "1") {
     return res.status(423).json({ error: "Sistem sedang dalam pemeliharaan. Akses ditutup sementara.", maintenance: true });
   }
