@@ -61,7 +61,7 @@ const db = createClient({
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS classes (id TEXT PRIMARY KEY, name TEXT, grade INTEGER, wali TEXT, rating REAL DEFAULT 0, pulang_mode INTEGER DEFAULT 0, pulang_time TEXT);
-CREATE TABLE IF NOT EXISTS students (id TEXT PRIMARY KEY, name TEXT, class_id TEXT, dob TEXT, status TEXT DEFAULT 'aktif', photo_url TEXT, input_by TEXT, qr_code TEXT UNIQUE, qr_active INTEGER DEFAULT 1, score_avg REAL DEFAULT 90);
+CREATE TABLE IF NOT EXISTS students (id TEXT PRIMARY KEY, name TEXT, class_id TEXT, dob TEXT, status TEXT DEFAULT 'aktif', photo_url TEXT, input_by TEXT, qr_code TEXT UNIQUE, qr_active INTEGER DEFAULT 1, qr_issued_at TEXT, score_avg REAL DEFAULT 90);
 CREATE TABLE IF NOT EXISTS guardians (id TEXT PRIMARY KEY, student_id TEXT, name TEXT, relation TEXT, phone TEXT, telegram_linked INTEGER DEFAULT 0, tg_handle TEXT, tg_chat_id TEXT);
 CREATE TABLE IF NOT EXISTS attendance (id TEXT PRIMARY KEY, student_id TEXT, date TEXT, time_in TEXT, time_out TEXT, status TEXT, late_minutes INTEGER DEFAULT 0, note TEXT);
 CREATE TABLE IF NOT EXISTS info_posts (id TEXT PRIMARY KEY, title TEXT, category TEXT, date TEXT, time TEXT, target TEXT, channel TEXT, body TEXT, created_at TEXT);
@@ -126,6 +126,7 @@ async function ensureSchema() {
     ["leave_letters", "evidence", "TEXT"],
     ["notifications", "read", "INTEGER DEFAULT 0"],
     ["teachers", "photo_url", "TEXT"],
+    ["students", "qr_issued_at", "TEXT"],
   ];
   for (const [table, col, type] of EXTRA) {
     try {
