@@ -514,11 +514,13 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
           }}
           aria-label="Buka Edura AI"
           aria-haspopup="dialog"
-          className="h-14 -mt-7 px-4 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] flex items-center justify-center gap-1.5 shadow-2xl cursor-pointer transition active:scale-95 shrink-0"
-          style={{ border: "4px solid var(--bg-page)" }}
+          title="Edura AI"
+          className="relative w-12 h-12 -mt-6 rounded-full grid place-items-center shadow-2xl cursor-pointer transition active:scale-95 shrink-0 overflow-hidden"
+          style={{ border: "4px solid var(--bg-page)", background: "conic-gradient(from 210deg at 50% 50%, var(--accent), color-mix(in srgb, var(--accent) 45%, #ffffff), var(--accent))" }}
         >
-          <Icon name="sparkles" size={18} />
-          <span className="t-200 font-extrabold whitespace-nowrap">Edura AI</span>
+          <span className="absolute inset-[3px] rounded-full grid place-items-center" style={{ background: "var(--bg-page)" }}>
+            <SparkMark size={20} />
+          </span>
         </button>
         {primaryNav.slice(2, 4).map((item) => (
           <DockBtn key={item.path} active={route === item.path} onClick={() => navigate(item.path)} label={item.short || t(item.key)} icon={item.icon} />
@@ -557,6 +559,19 @@ function roleLabel(role) {
       scan: "Petugas Gerbang",
       wali_murid: "Wali Murid",
     }[role] || String(role || "").replace("_", " ")
+  );
+}
+
+/* Gemini-style four-point spark, filled with the accent colour. */
+function SparkMark({ size = 20 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" fill="none">
+      <path
+        d="M12 1.8c.5 4.9 2.9 7.3 7.8 7.8v.8c-4.9.5-7.3 2.9-7.8 7.8h-.8c-.5-4.9-2.9-7.3-7.8-7.8v-.8c4.9-.5 7.3-2.9 7.8-7.8h.8Z"
+        fill="var(--accent-ink)"
+      />
+      <path d="M12 8.2c.3 2.4 1.6 3.7 4 4-2.4.3-3.7 1.6-4 4-.3-2.4-1.6-3.7-4-4 2.4-.3 3.7-1.6 4-4Z" fill="var(--accent-ink)" opacity="0.55" />
+    </svg>
   );
 }
 

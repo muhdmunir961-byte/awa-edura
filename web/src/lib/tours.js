@@ -146,7 +146,7 @@ export function buildTour(role, allowedRoutes = [], { mobile = false } = {}) {
     {
       title: "Edura AI",
       body: mobile
-        ? "Tombol tengah dock bertuliskan 'Edura AI' membuka asisten. Di halaman Canvas PR, gunakan Bimbingan Edura; di halaman lain, Edura AI bisa membuka halaman untuk Anda."
+        ? "Tombol bintang di tengah dock membuka Edura AI. Di halaman Canvas PR, gunakan Bimbingan Edura; di halaman lain, Edura AI bisa membuka halaman untuk Anda."
         : "Tombol 'Edura AI' di kanan atas membuka asisten. Ia tahu halaman yang sedang terbuka dan bisa membawa Anda ke menu lain.",
       target: T.ai,
     },
