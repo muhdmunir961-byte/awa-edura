@@ -1,11 +1,11 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "../components/AppShell";
 import { RichText } from "../components/RichText";
-import { Skeleton } from "../components/Skeleton";
 import Icon from "../components/Icon";
 import { compressImageFile } from "../lib/image";
 import { useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
+import { buildProcessSteps, extractFirstUrl, formatDuration, hostOf, qnaChoices, tasksForStudent } from "../lib/canvasProcess";
 
 const STUDY_MODES = [
   {
@@ -28,67 +28,56 @@ const STUDY_MODES = [
   },
 ];
 
-const SUBJECT_STARTERS = [
-  {
-    subject: "Matematika",
-    prompts: [
-      "Ibu membeli 2 1/2 kg gula lalu dipakai 3/4 kg. Bantu aku cara berpikirnya, jangan langsung jawabannya.",
-      "Jelaskan cara mengubah pecahan 3/4 jadi desimal dan persen.",
-    ],
-  },
-  {
-    subject: "IPA",
-    prompts: [
-      "Jelaskan proses siklus air (penguapan dan hujan) dengan perumpamaan sederhana untuk anak kelas 5 SD.",
-      "Apa bedanya perubahan wujud mencair dan menguap? Beri contoh di dapur.",
-    ],
-  },
-  {
-    subject: "Bahasa Indonesia",
-    prompts: [
-      "Bantu aku membuat kerangka paragraf tentang kerja bakti di sekolah.",
-      "Periksa kalimat ini: 'Saya pergi ke sekolah pagi sekali.' Apa yang bisa diperbaiki?",
-    ],
-  },
-];
-
 const PEN_COLORS = ["#E2F0D6", "#93C5FD", "#FDE68A", "#FBCFE8", "#C4B5FD"];
 
 const WELCOME = {
   id: "g-0",
   sender: "ai",
-  text: "Halo! Aku **Edura Tutor**. Tulis soalmu, foto PR-mu, atau coret langkahmu di kanvas. Aku bantu dengan pertanyaan pemandu — bukan langsung memberi jawaban, supaya kamu makin paham.",
+  text: "Halo! Aku **Edura Tutor**. Tulis soalanmu atau foto PR-mu. Aku bimbing langkah demi langkah — proses berfikir dan carianku muncul di panel **Proses AI** sebelah.",
 };
 
 export default function EduraCanvasPage({ navigate }) {
-  const { lang, askEduraAi, aiAgents, toast, user } = useEdura();
+  const { lang, askEduraAi, aiAgents, toast, user, tasks } = useEdura();
   const t = useT(lang);
   const canvasRef = useRef(null);
   const scrollerRef = useRef(null);
   const [studyMode, setStudyMode] = useState("socratic");
   const [drawing, setDrawing] = useState(false);
+  const [showSketch, setShowSketch] = useState(false);
   const [hasSketch, setHasSketch] = useState(false);
   const [penColor, setPenColor] = useState(PEN_COLORS[0]);
-  const [question, setQuestion] = useState(SUBJECT_STARTERS[0].prompts[0]);
-  const [lastRoute, setLastRoute] = useState(null);
-  const [attempt, setAttempt] = useState("");
+  const [question, setQuestion] = useState("");
   const [photoUrl, setPhotoUrl] = useState("");
-  const [url, setUrl] = useState("");
   const [loading, setLoading] = useState(false);
   const [tutorMessages, setTutorMessages] = useState([WELCOME]);
+  const [process, setProcess] = useState(null);
+  const [elapsed, setElapsed] = useState(0);
+  const [taskId, setTaskId] = useState("");
 
   const tutorAgent = aiAgents.find((a) => a.id === "edura-tutor") || aiAgents[0];
   const isStudent = user?.role === "wali_murid";
 
+  const classTasks = useMemo(() => tasksForStudent(tasks, user?.classId || ""), [tasks, user?.classId]);
+  const selectedTask = classTasks.find((tk) => tk.id === taskId) || null;
+
   useEffect(() => {
-    paintBackground();
+    if (showSketch) paintBackground();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [showSketch]);
 
   useEffect(() => {
     const node = scrollerRef.current;
     if (node) node.scrollTop = node.scrollHeight;
   }, [tutorMessages.length, loading]);
+
+  // Live ticking counter while the process runs.
+  useEffect(() => {
+    if (!loading) return undefined;
+    const startedAt = Date.now();
+    setElapsed(0);
+    const id = setInterval(() => setElapsed(Date.now() - startedAt), 100);
+    return () => clearInterval(id);
+  }, [loading]);
 
   function paintBackground() {
     const cvs = canvasRef.current;
@@ -160,7 +149,7 @@ export default function EduraCanvasPage({ navigate }) {
   };
 
   const sketchSnapshot = () => {
-    if (!hasSketch || !canvasRef.current) return "";
+    if (!hasSketch || !showSketch || !canvasRef.current) return "";
     try {
       return canvasRef.current.toDataURL("image/webp", 0.72);
     } catch {
@@ -170,21 +159,49 @@ export default function EduraCanvasPage({ navigate }) {
 
   const askTutor = async (customText) => {
     const text = (customText || question).trim();
+    if (loading) return;
     const sketchUrl = sketchSnapshot();
-    if (!text && !photoUrl && !url.trim() && !sketchUrl) return;
-    const attachedUrl = url.trim();
+    if (!text && !photoUrl && !sketchUrl) {
+      toast("Tulis soalan atau lampirkan foto PR dulu.", "warn");
+      return;
+    }
+    const modeDef = STUDY_MODES.find((m) => m.id === studyMode) || STUDY_MODES[0];
+    const taskCtx = selectedTask;
+    const linkUrl = extractFirstUrl(text);
     const historyForAi = tutorMessages;
-    setTutorMessages((prev) => [...prev, { id: `u-${Date.now()}`, sender: "user", text, photoUrl, sketchUrl, url: attachedUrl }]);
+    const startedAt = Date.now();
+
+    setTutorMessages((prev) => [
+      ...prev,
+      { id: `u-${Date.now()}`, sender: "user", text, photoUrl, sketchUrl, taskTitle: taskCtx?.title || "" },
+    ]);
     setLoading(true);
+    setProcess({
+      id: `p-${Date.now()}`,
+      question: text || "Soalan dari gambar",
+      mode: modeDef.label,
+      status: "thinking",
+      startedAt,
+      steps: buildProcessSteps({ hasPhoto: Boolean(photoUrl || sketchUrl), hasTask: Boolean(taskCtx), sources: linkUrl ? [{ url: linkUrl }] : [] }),
+      sources: linkUrl ? [{ url: linkUrl }] : [],
+      photoUrl,
+      sketchUrl,
+      taskTitle: taskCtx?.title || "",
+    });
+
     const streamId = `a-${Date.now()}`;
     let started = false;
-    const modeDef = STUDY_MODES.find((m) => m.id === studyMode) || STUDY_MODES[0];
     const res = await askEduraAi({
-      prompt: `[Mode: ${modeDef.label}] ${modeDef.instruction}\n\nPertanyaan siswa: ${text || "(lihat gambar)"}${attempt.trim() ? `\nUsaha siswa: ${attempt.trim()}` : ""}${sketchUrl ? "\nGambar kedua adalah coretan kanvas siswa." : ""}`,
+      prompt:
+        `[Mode: ${modeDef.label}] ${modeDef.instruction}\n\n` +
+        (taskCtx
+          ? `Tugas dari wali kelas — ${taskCtx.subject || "Tugas"}: "${taskCtx.title}"${taskCtx.dueDate ? ` (batas ${taskCtx.dueDate})` : ""}.\nBimbing siswa mengerjakan tugas ini.\n\n`
+          : "") +
+        `Pertanyaan siswa: ${text || "(lihat gambar)"}${sketchUrl ? "\nGambar kedua adalah coretan kanvas siswa." : ""}`,
       mode: "canvas",
       photoUrl,
       sketchUrl,
-      url: attachedUrl || undefined,
+      url: linkUrl || undefined,
       agentId: tutorAgent?.id,
       pageContext: "/edura-canvas",
       pastMessages: historyForAi,
@@ -201,151 +218,62 @@ export default function EduraCanvasPage({ navigate }) {
     if (started) {
       setTutorMessages((prev) =>
         prev.map((m) =>
-          m.id === streamId
-            ? { ...m, text: finalText || m.text, streaming: false, via: res.via, error: res.error, latencyMs: res.latencyMs }
-            : m
+          m.id === streamId ? { ...m, text: finalText || m.text, streaming: false, error: res.error, latencyMs: res.latencyMs } : m
         )
       );
     } else {
       setTutorMessages((prev) => [
         ...prev,
-        { id: streamId, sender: "ai", text: finalText, via: res.via, error: res.error, latencyMs: res.latencyMs },
+        { id: streamId, sender: "ai", text: finalText, error: res.error, latencyMs: res.latencyMs },
       ]);
     }
-    setLastRoute({ via: res.via, latencyMs: res.latencyMs, error: res.error, mode: modeDef.label });
+    const sources = (res.sources || []).map((s) => (typeof s === "string" ? { url: s } : s)).filter((s) => s && s.url);
+    const durationMs = res.latencyMs || Date.now() - startedAt;
+    setProcess({
+      id: `p-${startedAt}`,
+      question: text || "Soalan dari gambar",
+      mode: modeDef.label,
+      status: res.error ? "error" : "done",
+      durationMs,
+      steps: buildProcessSteps({ hasPhoto: Boolean(photoUrl || sketchUrl), hasTask: Boolean(taskCtx), sources }),
+      sources,
+      photoUrl,
+      sketchUrl,
+      taskTitle: taskCtx?.title || "",
+    });
     setLoading(false);
     setPhotoUrl("");
-    setUrl("");
-    setAttempt("");
+    setQuestion("");
+    setTaskId("");
+    if (showSketch) setShowSketch(false);
   };
 
   const activeMode = STUDY_MODES.find((m) => m.id === studyMode) || STUDY_MODES[0];
+  const lastAi = [...tutorMessages].reverse().find((m) => m.sender === "ai" && m.id !== "g-0");
+  const choices = qnaChoices(studyMode);
+  const elapsedMs = loading ? elapsed : process?.durationMs || 0;
 
   return (
-    <AppShell route="/edura-canvas" navigate={navigate} title="Edura Belajar" subtitle="Tempat belajar bersama AI: tulis soal, foto PR, coret langkahmu, lalu minta petunjuk.">
-      {/* Simple, student-friendly guide — no technical/provider details */}
-      <section className="luminous-hero p-4 sm:p-5 space-y-3">
+    <AppShell route="/edura-canvas" navigate={navigate} title="Edura Belajar" subtitle="Tanya soalan atau foto PR-mu — lihat proses carianku di Proses AI dan dapatkan bimbingan langkah demi langkah.">
+      <section className="luminous-hero p-4 sm:p-5 space-y-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="t-600 font-extrabold">Pahami soal, tunjukkan usahamu, lalu dapatkan petunjuk.</h2>
+            <h2 className="t-500 font-extrabold">Bimbingan Edura + Proses AI yang telus.</h2>
             <p className="t-300 fg-hero-muted mt-1 max-w-[64ch]">
               {isStudent
-                ? "Kamu bisa menulis soal, memfoto PR, atau mencoret di kanvas. Edura akan menuntun langkah demi langkah, bukan langsung memberi jawaban."
-                : "Halaman ini bisa dipakai siswa untuk belajar mandiri: tulis soal, foto PR, atau coret di kanvas lalu minta petunjuk."}
+                ? "Tulis soalan atau pilih tugasan dari wali kelasmu, lampirkan foto PR, lalu ikuti langkahnya. Proses berfikir dan sumber web muncul di panel Proses AI."
+                : "Tulis soalan, pilih tugasan kelas, atau lampirkan foto. Proses berfikir dan sumber web ditapis dan dipaparkan di panel Proses AI."}
             </p>
           </div>
           <span className="badge badge-accent shrink-0">{tutorAgent?.name || "Edura Tutor"}</span>
         </div>
-        <ol className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 list-none p-0 m-0">
-          {[
-            { n: "1", title: "Tulis atau foto soal", body: "Ketik soal, tempel tautan materi, atau tekan Foto PR." },
-            { n: "2", title: "Coret langkahmu", body: "Tulis yang sudah kamu coba di kanvas — ikut terkirim ke Edura." },
-            { n: "3", title: "Pilih cara belajar", body: "Ditanya balik, dijelaskan langsung, atau minta latihan soal." },
-          ].map((st) => (
-            <li key={st.n} className="glass-tile p-3 flex gap-2.5">
-              <span className="w-6 h-6 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] grid place-items-center t-200 font-extrabold shrink-0">{st.n}</span>
-              <div className="min-w-0">
-                <strong className="t-200 block">{st.title}</strong>
-                <span className="t-100 fg-hero-muted block">{st.body}</span>
-              </div>
-            </li>
-          ))}
-        </ol>
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <section className="lg:col-span-6 glass-card p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="t-400 font-extrabold">Kanvas &amp; foto soal</h2>
-            <div className="flex flex-wrap items-center gap-1">
-              {PEN_COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setPenColor(c)}
-                  aria-label={`Warna pena ${c}`}
-                  aria-pressed={penColor === c}
-                  className="w-10 h-10 rounded-full grid place-items-center cursor-pointer"
-                >
-                  <span
-                    className={`w-6 h-6 rounded-full border-2 transition ${penColor === c ? "scale-110" : "opacity-80"}`}
-                    style={{ background: c, borderColor: penColor === c ? "var(--accent)" : "var(--border-soft)" }}
-                  />
-                </button>
-              ))}
-              <button type="button" onClick={paintBackground} className="btn btn-ghost btn-sm">
-                <Icon name="trash" size={14} /> Bersihkan
-              </button>
-            </div>
-          </div>
-
-          <canvas
-            ref={canvasRef}
-            width={560}
-            height={320}
-            aria-label="Kanvas coretan soal"
-            onMouseDown={startDraw}
-            onMouseMove={moveDraw}
-            onMouseUp={endDraw}
-            onMouseLeave={endDraw}
-            onTouchStart={startDraw}
-            onTouchMove={moveDraw}
-            onTouchEnd={endDraw}
-            className="w-full rounded-[18px] border border-[var(--border-soft)] touch-none cursor-crosshair"
-            style={{ aspectRatio: "7 / 4", height: "auto" }}
-          />
-          {hasSketch && <p className="t-200 text-[var(--text-muted)]">Coretan kanvas akan ikut terkirim ke Edura saat kamu minta petunjuk.</p>}
-
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="t-200 font-bold text-[var(--text-muted)]">Contoh soal cepat</span>
-              <label className="btn btn-ghost btn-sm cursor-pointer">
-                <Icon name="image" size={14} /> Foto PR
-                <input type="file" accept="image/*" onChange={handlePhoto} className="sr-only" />
-              </label>
-            </div>
-            {photoUrl && (
-              <div className="glass-tile p-2 flex items-center gap-2">
-                <img src={photoUrl} alt="Foto PR" className="w-20 h-14 object-cover rounded-xl" />
-                <span className="t-200 flex-1 min-w-0">Foto siap dikirim ke Edura.</span>
-                <button type="button" onClick={() => setPhotoUrl("")} className="t-200 font-bold fg-danger cursor-pointer px-2 py-2">
-                  Hapus
-                </button>
-              </div>
-            )}
-            {SUBJECT_STARTERS.map((group) => (
-              <div key={group.subject} className="space-y-1">
-                <span className="t-100 font-bold uppercase tracking-wide text-[var(--text-muted)]">{group.subject}</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {group.prompts.map((sp, i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => setQuestion(sp)}
-                      aria-pressed={question === sp}
-                      className={`px-3 py-2 rounded-full t-200 font-semibold cursor-pointer text-left max-w-full truncate ${
-                        question === sp ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "glass-tile"
-                      }`}
-                      title={sp}
-                    >
-                      {sp.slice(0, 44)}{sp.length > 44 ? "…" : ""}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="lg:col-span-6 glass-card p-5 flex flex-col gap-3 min-h-[480px]">
+        {/* Bimbingan Edura — jawapan + pilihan QnA + hantar soalan/tugas */}
+        <section className="lg:col-span-7 glass-card p-5 flex flex-col gap-3 min-h-[520px] order-2 lg:order-1">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-soft)]">
             <h2 className="t-400 font-extrabold">Bimbingan Edura</h2>
-            <span className={`badge ${lastRoute?.via && /lokal/i.test(lastRoute.via) ? "badge-warn" : "badge-ok"}`}>
-              {lastRoute?.via ? "Edura siap" : "Siap membantu"}
-            </span>
-          </div>
-
-          <div className="space-y-1.5">
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Mode belajar">
               {STUDY_MODES.map((m) => (
                 <button
@@ -353,7 +281,7 @@ export default function EduraCanvasPage({ navigate }) {
                   type="button"
                   onClick={() => setStudyMode(m.id)}
                   aria-pressed={studyMode === m.id}
-                  className={`px-3 py-2 rounded-full t-200 font-bold cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-full t-200 font-bold cursor-pointer ${
                     studyMode === m.id ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "glass-tile text-[var(--text-muted)]"
                   }`}
                 >
@@ -361,20 +289,20 @@ export default function EduraCanvasPage({ navigate }) {
                 </button>
               ))}
             </div>
-            <p className="t-200 text-[var(--text-muted)]">{activeMode.short}</p>
           </div>
+          <p className="t-200 text-[var(--text-muted)] -mt-1">{activeMode.short}</p>
 
-          <div ref={scrollerRef} className="flex-1 space-y-2.5 max-h-[320px] overflow-y-auto pr-1 scroll-thin">
+          <div ref={scrollerRef} className="flex-1 space-y-2.5 max-h-[330px] overflow-y-auto pr-1 scroll-thin">
             {tutorMessages.map((m) => (
               <div key={m.id} className={`flex flex-col ${m.sender === "user" ? "items-end" : "items-start"}`}>
                 <div className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 t-300 leading-relaxed ${m.sender === "user" ? "bg-[var(--accent)] text-[var(--accent-ink)] font-semibold" : "glass-tile"}`}>
-                  {m.photoUrl && <img src={m.photoUrl} alt="Foto PR" className="w-full max-h-36 object-cover rounded-xl mb-2" />}
-                  {m.sketchUrl && <img src={m.sketchUrl} alt="Coretan kanvas" className="w-full max-h-28 object-cover rounded-xl mb-2" />}
-                  {m.url && (
-                    <span className="t-200 inline-flex items-center gap-1 mb-1.5 px-2 py-0.5 rounded-full inset">
-                      <Icon name="link" size={11} /> {m.url}
+                  {m.taskTitle && (
+                    <span className="t-100 inline-flex items-center gap-1 mb-1.5 px-2 py-0.5 rounded-full inset font-bold">
+                      <Icon name="clipboard" size={11} /> Tugas: {m.taskTitle}
                     </span>
                   )}
+                  {m.photoUrl && <img src={m.photoUrl} alt="Foto PR" className="w-full max-h-36 object-cover rounded-xl mb-2" />}
+                  {m.sketchUrl && <img src={m.sketchUrl} alt="Coretan kanvas" className="w-full max-h-28 object-cover rounded-xl mb-2" />}
                   <div className="space-y-1">
                     <RichText text={m.text} />
                   </div>
@@ -383,45 +311,267 @@ export default function EduraCanvasPage({ navigate }) {
               </div>
             ))}
             {loading && (
-              <div className="glass-tile rounded-2xl px-3.5 py-3 space-y-2" role="status" aria-label="Edura sedang menyiapkan petunjuk">
-                <Skeleton h={10} w="85%" />
-                <Skeleton h={10} w="70%" />
-                <Skeleton h={10} w="40%" />
+              <div className="glass-tile rounded-2xl px-3.5 py-3 flex items-center gap-2" role="status" aria-label="Edura sedang menyusun bimbingan">
+                <span className="thinking-dots" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                <span className="t-200 text-[var(--text-muted)]">Edura sedang berfikir…</span>
               </div>
             )}
           </div>
 
+          {/* Pilihan QnA — jawapan pantas selepas setiap bimbingan */}
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Pilihan soalan seterusnya">
+            {choices.map((c) => (
+              <button
+                key={c}
+                type="button"
+                disabled={loading}
+                onClick={() => askTutor(c)}
+                className="px-3 py-2 rounded-full glass-tile t-200 font-semibold cursor-pointer text-left disabled:opacity-50 hover:border-[var(--border-strong)]"
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+
+          {/* Composer */}
           <div className="space-y-2 pt-2 border-t border-[var(--border-soft)]">
+            {isStudent && classTasks.length > 0 && (
+              <div className="space-y-1.5">
+                <span className="t-100 font-bold uppercase tracking-wide text-[var(--text-muted)]">Tugasan dari wali kelas — tempel ke AI</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {classTasks.map((tk) => (
+                    <button
+                      key={tk.id}
+                      type="button"
+                      onClick={() => setTaskId(taskId === tk.id ? "" : tk.id)}
+                      aria-pressed={taskId === tk.id}
+                      className={`px-3 py-2 rounded-full t-200 font-semibold cursor-pointer text-left max-w-full ${
+                        taskId === tk.id ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "glass-tile"
+                      }`}
+                    >
+                      <span className="truncate block max-w-[280px]">
+                        {tk.subject ? `${tk.subject}: ` : ""}{tk.title}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <textarea
               rows={2}
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              placeholder="Tulis soal atau pertanyaan…"
-              aria-label="Soal atau pertanyaan"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) askTutor();
+              }}
+              placeholder="Tulis soalan atau tempel tugasan di sini…"
+              aria-label="Soalan atau pertanyaan"
               className="w-full glass-input rounded-2xl p-3 t-300"
             />
-            <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
-              <input
-                type="url"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder="Tempel tautan materi (opsional)"
-                aria-label="Tautan materi"
-                className="flex-1 glass-input rounded-full px-4 py-2 t-300 min-w-0"
-              />
-              <button type="button" onClick={() => askTutor()} disabled={loading} className="btn btn-primary btn-sm shrink-0">
-                {loading ? "Menyusun…" : "Minta petunjuk"}
+
+            {photoUrl && (
+              <div className="glass-tile p-2 flex items-center gap-2">
+                <img src={photoUrl} alt="Foto PR" className="w-20 h-14 object-cover rounded-xl" />
+                <span className="t-200 flex-1 min-w-0">Foto siap dihantar ke Edura.</span>
+                <button type="button" onClick={() => setPhotoUrl("")} className="t-200 font-bold fg-danger cursor-pointer px-2 py-2">
+                  Hapus
+                </button>
+              </div>
+            )}
+
+            {showSketch && (
+              <div className="space-y-2 glass-tile p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="t-200 font-bold">Coret langkahmu (opsional)</span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {PEN_COLORS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setPenColor(c)}
+                        aria-label={`Warna pena ${c}`}
+                        aria-pressed={penColor === c}
+                        className="w-8 h-8 rounded-full grid place-items-center cursor-pointer"
+                      >
+                        <span
+                          className={`w-5 h-5 rounded-full border-2 transition ${penColor === c ? "scale-110" : "opacity-80"}`}
+                          style={{ background: c, borderColor: penColor === c ? "var(--accent)" : "var(--border-soft)" }}
+                        />
+                      </button>
+                    ))}
+                    <button type="button" onClick={paintBackground} className="btn btn-ghost btn-sm">
+                      <Icon name="trash" size={13} /> Bersihkan
+                    </button>
+                  </div>
+                </div>
+                <canvas
+                  ref={canvasRef}
+                  width={560}
+                  height={300}
+                  aria-label="Kanvas coretan soal"
+                  onMouseDown={startDraw}
+                  onMouseMove={moveDraw}
+                  onMouseUp={endDraw}
+                  onMouseLeave={endDraw}
+                  onTouchStart={startDraw}
+                  onTouchMove={moveDraw}
+                  onTouchEnd={endDraw}
+                  className="w-full rounded-[16px] border border-[var(--border-soft)] touch-none cursor-crosshair"
+                  style={{ aspectRatio: "7 / 4", height: "auto" }}
+                />
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="btn btn-ghost btn-sm cursor-pointer">
+                <Icon name="image" size={14} /> Foto PR
+                <input type="file" accept="image/*" onChange={handlePhoto} className="sr-only" />
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowSketch((v) => !v)}
+                aria-pressed={showSketch}
+                className={`btn btn-ghost btn-sm ${showSketch ? "ring-1 ring-[var(--accent)]" : ""}`}
+              >
+                <Icon name="edit" size={14} /> {showSketch ? "Tutup coretan" : "Coret langkah"}
+              </button>
+              <button type="button" onClick={() => askTutor()} disabled={loading} className="btn btn-primary btn-sm ml-auto">
+                {loading ? "Menyusun…" : "Minta bimbingan"}
               </button>
             </div>
-            <input
-              type="text"
-              value={attempt}
-              onChange={(e) => setAttempt(e.target.value)}
-              placeholder="Tulis jawabanmu dulu (opsional)…"
-              aria-label="Usaha siswa"
-              className="w-full glass-input rounded-full px-4 py-2 t-200"
-            />
           </div>
+        </section>
+
+        {/* Proses AI — canvas proses berfikir, carian web, dan bukti */}
+        <section className="lg:col-span-5 glass-card p-5 flex flex-col gap-3 order-1 lg:order-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-soft)]">
+            <h2 className="t-400 font-extrabold flex items-center gap-2">
+              <Icon name="sparkles" size={16} /> Proses AI
+            </h2>
+            {loading ? (
+              <span className="badge badge-accent flex items-center gap-1.5">
+                <span className="thinking-dots" aria-hidden="true"><i /><i /><i /></span>
+                Berfikir… {(elapsed / 1000).toFixed(1)}s
+              </span>
+            ) : process?.status === "done" ? (
+              <span className="badge badge-ok flex items-center gap-1.5">
+                <Icon name="check" size={12} /> Selesai dalam {formatDuration(process.durationMs)}
+              </span>
+            ) : process?.status === "error" ? (
+              <span className="badge badge-warn flex items-center gap-1.5">
+                <Icon name="alert" size={12} /> Terhenti {formatDuration(process.durationMs || 0)}
+              </span>
+            ) : (
+              <span className="badge badge-muted">Sedia</span>
+            )}
+          </div>
+
+          {!process ? (
+            <div className="flex-1 grid place-items-center text-center py-10 px-4">
+              <div className="space-y-2 max-w-[36ch]">
+                <div className="mx-auto w-12 h-12 rounded-2xl glass-tile grid place-items-center">
+                  <Icon name="sparkles" size={20} />
+                </div>
+                <p className="t-300 font-bold">Proses berfikir muncul di sini.</p>
+                <p className="t-200 text-[var(--text-muted)]">
+                  Bila kamu bertanya, panel ini menunjukkan langkah yang dilalui Edura: memahami soalan, membaca gambar, mencari sumber web, dan menyusun bimbingan — ditapis supaya mudah diikuti.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="glass-tile p-3 space-y-1">
+                <span className="t-100 font-bold uppercase tracking-wide text-[var(--text-muted)]">Soalan · {process.mode}</span>
+                <p className="t-300 font-bold break-words">{process.question}</p>
+                {process.taskTitle && (
+                  <p className="t-100 text-[var(--text-muted)]">Tugas: {process.taskTitle}</p>
+                )}
+              </div>
+
+              {(process.photoUrl || process.sketchUrl) && (
+                <div className="space-y-1.5">
+                  <span className="t-100 font-bold uppercase tracking-wide text-[var(--text-muted)]">Bukti gambar</span>
+                  <div className="flex flex-wrap gap-2">
+                    {process.photoUrl && (
+                      <figure className="glass-tile p-1.5 rounded-xl">
+                        <img src={process.photoUrl} alt="Bukti foto PR" className="w-28 h-20 object-cover rounded-lg" />
+                        <figcaption className="t-100 text-[var(--text-muted)] pt-1">Foto PR</figcaption>
+                      </figure>
+                    )}
+                    {process.sketchUrl && (
+                      <figure className="glass-tile p-1.5 rounded-xl">
+                        <img src={process.sketchUrl} alt="Bukti coretan" className="w-28 h-20 object-cover rounded-lg" />
+                        <figcaption className="t-100 text-[var(--text-muted)] pt-1">Coretan</figcaption>
+                      </figure>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <ol className="space-y-1.5 list-none p-0 m-0" aria-label="Langkah proses AI">
+                {process.steps.map((st, i) => {
+                  const activeIdx = loading ? Math.min(process.steps.length - 1, Math.floor(elapsed / 900)) : process.steps.length;
+                  const done = !loading || i < activeIdx;
+                  const active = loading && i === activeIdx;
+                  return (
+                    <li
+                      key={st.id}
+                      className={`glass-tile p-3 flex items-start gap-2.5 transition ${active ? "ring-1 ring-[var(--accent)]" : ""}`}
+                    >
+                      <span
+                        className={`w-6 h-6 rounded-full grid place-items-center shrink-0 t-100 font-extrabold ${
+                          done ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "inset text-[var(--text-muted)]"
+                        }`}
+                      >
+                        {done ? (active ? <span className="thinking-dots dots-sm" aria-hidden="true"><i /><i /><i /></span> : <Icon name="check" size={12} />) : i + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <strong className="t-200 block">{st.label}</strong>
+                        <span className="t-100 text-[var(--text-muted)] block">{st.detail}</span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+
+              {process.sources && process.sources.length > 0 && (
+                <div className="space-y-1.5">
+                  <span className="t-100 font-bold uppercase tracking-wide text-[var(--text-muted)]">Carian web & bukti</span>
+                  {process.sources.map((s, i) => (
+                    <a
+                      key={i}
+                      href={s.url}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="glass-tile p-3 flex items-start gap-2.5 hover:border-[var(--border-strong)] block"
+                    >
+                      <span className="w-7 h-7 rounded-full inset grid place-items-center shrink-0">
+                        <Icon name="globe" size={13} />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <strong className="t-200 block truncate">{s.title || hostOf(s.url)}</strong>
+                        <span className="t-100 text-[var(--text-muted)] block truncate">{hostOf(s.url)}</span>
+                        {s.excerpt && <span className="t-100 text-[var(--text-muted)] block mt-1 line-clamp-2">{s.excerpt}</span>}
+                        {s.error && <span className="t-100 fg-danger block mt-1">{s.error}</span>}
+                      </span>
+                      <Icon name="arrowUpRight" size={13} className="shrink-0 opacity-60" />
+                    </a>
+                  ))}
+                </div>
+              )}
+
+              {process.steps.length > 0 && (
+                <p className="t-100 text-[var(--text-muted)]">
+                  {loading ? "Proses berjalan…" : `Selesai dalam ${formatDuration(elapsedMs)} · ${process.steps.length} langkah`}
+                </p>
+              )}
+            </div>
+          )}
         </section>
       </div>
     </AppShell>

@@ -1732,7 +1732,7 @@ app.post("/api/ai/chat/stream", requireRole(WRITE_ROLES.concat(["wali_murid"])),
           role: "system",
           content: `Sumber web yang diambil pengguna (${fetched.url}) — judul: "${fetched.title}". Gunakan HANYA isi berikut sebagai fakta tentang tautan ini:\n\n${fetched.text}`,
         });
-        send({ meta: { sources: [{ url: fetched.url, title: fetched.title, length: fetched.length }] } });
+        send({ meta: { sources: [{ url: fetched.url, title: fetched.title, length: fetched.length, excerpt: String(fetched.text || "").slice(0, 220) }] } });
       } catch (err) {
         send({ error: `Gagal mengambil tautan: ${String(err.message || err)}` });
         res.end();
@@ -1771,7 +1771,7 @@ app.post("/api/ai/chat", requireRole(WRITE_ROLES.concat(["wali_murid"])), async 
     if (url) {
       try {
         const fetched = await fetchUrlContent(url);
-        sources.push({ url: fetched.url, title: fetched.title, length: fetched.length });
+        sources.push({ url: fetched.url, title: fetched.title, length: fetched.length, excerpt: String(fetched.text || "").slice(0, 220) });
         messages.unshift({
           role: "system",
           content: `Sumber web yang diambil pengguna (${fetched.url}) — judul: "${fetched.title}". Gunakan HANYA isi berikut sebagai fakta tentang tautan ini:\n\n${fetched.text}`,
