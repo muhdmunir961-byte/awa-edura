@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import Icon from "./Icon";
 import { isoDate, minutesOfDay, useEdura } from "../store/eduraStore";
 import { scheduleState } from "../lib/schedule";
+import { attendanceAlerts } from "../lib/attendanceAlerts";
 
 /* Shared "informasi terkini" hub for every role's dashboard:
    today's summary, latest notifications, announcements/info, tasks,
@@ -81,6 +82,10 @@ export default function DashboardHub({ navigate, allowed = [] }) {
   const activeActs = activities.filter((a) => a.status === "aktif").slice(0, 4);
   const pendingLeave = leaveLetters.filter((l) => l.status === "menunggu").length;
   const guide = GUIDE_BY_ROLE[role] || GUIDE_BY_ROLE.wali_murid;
+  const alerts = useMemo(
+    () => attendanceAlerts(students.filter((st) => role === "wali_murid" ? (user?.studentId ? st.id === user.studentId : true) : role === "wali" && user?.classId ? st.classId === user.classId : true), history),
+    [students, history, role, user?.studentId, user?.classId]
+  );
 
   const quick = useMemo(() => {
     const all = [
@@ -88,6 +93,8 @@ export default function DashboardHub({ navigate, allowed = [] }) {
       { to: "/edura-canvas", icon: "sparkles", label: "Canvas PR", show: allowed.includes("/edura-canvas") },
       { to: "/pengumuman", icon: "send", label: "Acara & Tugas", show: allowed.includes("/pengumuman") },
       { to: "/notifikasi", icon: "bell", label: "Notifikasi", show: allowed.includes("/notifikasi") },
+      { to: "/tugas", icon: "clipboard", label: "Tugas Kelas", show: allowed.includes("/tugas") },
+      { to: "/rapor", icon: "book", label: "Rapor", show: allowed.includes("/rapor") },
       { to: "/rekap", icon: "clipboard", label: "Rekap", show: allowed.includes("/rekap") },
       { to: "/info", icon: "info", label: "Info Sekolah", show: allowed.includes("/info") },
       { to: "/informasi", icon: "globe", label: "Informasi", show: allowed.includes("/informasi") },
@@ -239,6 +246,25 @@ export default function DashboardHub({ navigate, allowed = [] }) {
             <p className="badge badge-warn"><Icon name="info" size={12} /> {pendingLeave} surat izin menunggu verifikasi</p>
           )}
         </section>
+
+        {alerts.length > 0 && (
+          <section className="glass-card p-5 space-y-3 lg:col-span-12">
+            <h2 className="t-400 font-extrabold flex items-center gap-2"><Icon name="alert" size={16} /> Perlu perhatian</h2>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {alerts.slice(0, 6).map((a, i) => (
+                <li key={`${a.studentId}-${a.kind}-${i}`} className="glass-tile p-3 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <strong className="t-300 block truncate">{a.name}</strong>
+                    <span className="t-200 text-[var(--text-muted)]">{a.classId} · {a.detail}</span>
+                  </div>
+                  <span className={`badge ${a.kind === "alpa" ? "badge-danger" : "badge-warn"} shrink-0`}>
+                    {a.kind === "alpa" ? "Alpa berulang" : "Sering terlambat"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {/* Panduan singkat per peran */}
         <section className="lg:col-span-6 glass-card p-5 space-y-3">

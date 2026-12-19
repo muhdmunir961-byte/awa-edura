@@ -37,6 +37,18 @@ export default function AdminDashboardPage({ navigate }) {
         </button>
       }
     >
+      {["owner", "edura_admin"].includes(user.role) && (classes.length === 0 || students.length === 0) && (
+        <section className="glass-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="t-400 font-extrabold">Siapkan sekolah dalam 5 langkah</h2>
+            <p className="t-200 text-[var(--text-muted)]">Identitas sekolah, kelas, siswa + akun wali, akun staf, dan galeri login — semuanya dalam satu wizard.</p>
+          </div>
+          <button type="button" onClick={() => navigate("/mulai")} className="btn btn-primary btn-sm">
+            <Icon name="sparkles" size={14} /> Buka wizard persediaan
+          </button>
+        </section>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Signature element: the gate count, live. */}
         <section className="lg:col-span-7 luminous-hero p-5 sm:p-6 flex flex-col justify-between gap-5">

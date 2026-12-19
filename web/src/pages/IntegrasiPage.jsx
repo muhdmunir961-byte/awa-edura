@@ -312,7 +312,7 @@ export default function IntegrasiPage({ navigate }) {
             <div className="text-center sm:text-left space-y-2 min-w-0">
               <span className="t-200 font-extrabold uppercase tracking-widest opacity-75">Contoh pairing (bukan QR asli)</span>
               <div className="mono t-700 font-extrabold tracking-[0.16em]">{baileys.pairingCode}</div>
-              <button type="button" onClick={regeneratePairingCode} className="btn btn-sm" style={{ background: "#0B0D11", color: "#fff" }}>
+              <button type="button" onClick={regeneratePairingCode} className="btn btn-primary btn-sm">
                 <Icon name="refresh" size={13} /> Refresh
               </button>
             </div>

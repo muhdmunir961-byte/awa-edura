@@ -139,7 +139,7 @@ export default function NotifikasiPage({ navigate }) {
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        <span className={`badge ${n.status === "terkirim" ? "badge-ok" : "badge-danger"}`}>{n.status}</span>
+                        <span className={`badge ${n.status === "terkirim" ? "badge-ok" : "badge-warn"}`}>{n.status}</span>
                         {n.status === "gagal" && canRetry && (
                           <button type="button" onClick={() => retryNotification(n.id)} disabled={offline} className="btn btn-primary btn-sm">
                             <Icon name="refresh" size={13} /> Kirim ulang

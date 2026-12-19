@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, to_label TEXT, ch
 CREATE TABLE IF NOT EXISTS audit_log (id TEXT PRIMARY KEY, time TEXT, actor TEXT, action TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS teachers (id TEXT PRIMARY KEY, name TEXT, nip TEXT, role TEXT, subject TEXT, class_id TEXT, phone TEXT, status TEXT DEFAULT 'aktif', photo_url TEXT);
 CREATE TABLE IF NOT EXISTS school_gallery (id TEXT PRIMARY KEY, title TEXT, caption TEXT, category TEXT, photo_url TEXT, sort INTEGER DEFAULT 0, active INTEGER DEFAULT 1, created_at TEXT);
+CREATE TABLE IF NOT EXISTS task_submissions (id TEXT PRIMARY KEY, task_id TEXT, student_id TEXT, class_id TEXT, note TEXT, photo_url TEXT, file_name TEXT, status TEXT DEFAULT 'dikumpul', score REAL, feedback TEXT, submitted_at TEXT, reviewed_by TEXT, reviewed_at TEXT);
 CREATE TABLE IF NOT EXISTS assessments (id TEXT PRIMARY KEY, type TEXT, student_id TEXT, teacher_id TEXT, subject TEXT, score REAL, note TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS leave_letters (id TEXT PRIMARY KEY, student_id TEXT, type TEXT, date TEXT, reason TEXT, attachment TEXT, status TEXT DEFAULT 'menunggu', start_date TEXT, end_date TEXT, time_from TEXT, time_to TEXT, class_id TEXT, template TEXT, note TEXT, reviewed_by TEXT, reviewed_at TEXT, evidence TEXT);
 CREATE TABLE IF NOT EXISTS tv_accounts (id TEXT PRIMARY KEY, label TEXT, username TEXT, token TEXT, created_via TEXT, active INTEGER DEFAULT 1);
@@ -101,6 +102,7 @@ const STATE_TABLES = [
   "activity_signups",
   "merits",
   "school_gallery",
+  "task_submissions",
 ];
 
 async function ensureSchema() {
@@ -342,6 +344,7 @@ const TABLE_WRITE = {
   notifications: ["owner", "edura_admin", "admin", "wali", "tutor", "scan"],
   audit_log: ["owner", "edura_admin", "admin", "wali", "tutor", "scan"],
   school_gallery: ADMIN_ROLES,
+  task_submissions: ["owner", "edura_admin", "admin", "wali", "tutor", "wali_murid"],
 };
 function canWriteTable(role, table) {
   if (role === "owner" || role === "edura_admin") return true;
@@ -795,6 +798,7 @@ function scopeRows(rows, who) {
     out.guardians = rows.guardians.filter((g) => ids.has(g.student_id));
     out.attendance = rows.attendance.filter((a) => ids.has(a.student_id));
     out.tasks = rows.tasks.filter((t) => t.class_id === who.classId);
+    out.task_submissions = (rows.task_submissions || []).filter((s) => ids.has(s.student_id));
     out.assessments = rows.assessments.filter((a) => ids.has(a.student_id) || a.type === "guru");
     out.leave_letters = rows.leave_letters.filter((l) => ids.has(l.student_id));
     out.tv_accounts = [];
@@ -812,6 +816,7 @@ function scopeRows(rows, who) {
     out.guardians = rows.guardians.filter((g) => ids.has(g.student_id));
     out.attendance = rows.attendance.filter((a) => ids.has(a.student_id));
     out.tasks = rows.tasks.filter((t) => t.class_id === classId);
+    out.task_submissions = (rows.task_submissions || []).filter((s) => ids.has(s.student_id));
     out.assessments = rows.assessments.filter((a) => ids.has(a.student_id));
     out.leave_letters = rows.leave_letters.filter((l) => ids.has(l.student_id));
     out.notifications = rows.notifications.filter((n) => first && String(n.to_label).includes(first));
@@ -829,6 +834,7 @@ function scopeRows(rows, who) {
     out.guardians = [];
     out.attendance = [];
     out.tasks = [];
+    out.task_submissions = [];
     out.assessments = [];
     out.leave_letters = [];
     out.notifications = [];
@@ -1393,7 +1399,7 @@ app.get("/api/state/:table", async (req, res) => {
   }
 });
 
-app.post("/api/state/:table", requireRole(WRITE_ROLES), async (req, res) => {
+app.post("/api/state/:table", requireRole(WRITE_ROLES.concat(["wali_murid"])), async (req, res) => {
   const t = req.params.table;
   if (!STATE_TABLES.includes(t)) return res.status(400).json({ error: "invalid table" });
   const who = req.caller || caller(req);
@@ -1402,6 +1408,13 @@ app.post("/api/state/:table", requireRole(WRITE_ROLES), async (req, res) => {
   }
   const body = req.body || {};
   if (!body.id) return res.status(400).json({ error: "id wajib diisi" });
+  if (who?.role === "wali_murid") {
+    // Parents may only submit for their own child.
+    if (t !== "task_submissions") return res.status(403).json({ error: "Peran wali murid hanya boleh mengumpulkan tugas" });
+    if (!who.studentId || String(body.student_id) !== String(who.studentId)) {
+      return res.status(403).json({ error: "Hanya untuk anak yang ditautkan" });
+    }
+  }
   // Wali kelas may only touch rows that belong to their own class.
   if (who?.role === "wali" && who.classId) {
     const classOfStudent = async (studentId) => {

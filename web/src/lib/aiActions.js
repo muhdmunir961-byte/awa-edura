@@ -17,8 +17,11 @@ export const ROUTE_CATALOG = [
   { path: "/edura-canvas", label: "Canvas PR / Edura Belajar", keywords: ["canvas", "canvas pr", "belajar", "pr", "bimbingan", "tutor"], desc: "kanvas coretan, foto soal, bimbingan belajar AI" },
   { path: "/tv", label: "TV Sekolah", keywords: ["tv", "tv sekolah", "display"], desc: "layar besar real-time di sekolah" },
   { path: "/integrasi", label: "Bot & WA", keywords: ["integrasi", "bot", "telegram", "whatsapp", "wa"], desc: "diintegrasikan bot Telegram dan WhatsApp" },
+  { path: "/tugas", label: "Tugas Kelas", keywords: ["tugas", "tugas kelas", "kumpul tugas", "pengumpulan", "pr"], desc: "tugas per kelas, pengumpulan jawaban siswa, dan penilaian" },
+  { path: "/rapor", label: "Rapor Siswa", keywords: ["rapor", "raport", "laporan siswa", "nilai rapor"], desc: "rapor per siswa: kehadiran, nilai mapel, apresiasi, siap cetak PDF" },
   { path: "/rekap", label: "Rekap", keywords: ["rekap", "laporan", "export", "excel", "csv"], desc: "rekap absensi dan export CSV/Excel/PDF" },
   { path: "/notifikasi", label: "Notifikasi", keywords: ["notifikasi", "notif", "pesan wali"], desc: "notifikasi ke wali murid lewat Telegram" },
+  { path: "/mulai", label: "Persediaan Sekolah", keywords: ["mulai", "persediaan", "onboarding", "wizard", "siapkan sekolah"], desc: "wizard 5 langkah menyiapkan sekolah" },
   { path: "/pengaturan", label: "Pengaturan", keywords: ["pengaturan", "setting", "setelan", "tema", "ai", "agen"], desc: "sekolah, akun, agen AI, galeri, audit" },
 ];
 

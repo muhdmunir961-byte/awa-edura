@@ -16,13 +16,13 @@ export const THEMES = [
 ];
 
 export const ROLE_ROUTES = {
-  owner: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/info", "/informasi", "/edura-canvas", "/tv", "/integrasi", "/rekap", "/notifikasi", "/pengaturan"],
-  edura_admin: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/info", "/informasi", "/edura-canvas", "/tv", "/integrasi", "/rekap", "/notifikasi", "/pengaturan"],
-  admin: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/info", "/informasi", "/tv", "/rekap", "/notifikasi", "/pengaturan"],
-  wali: ["/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/info", "/informasi", "/edura-canvas", "/rekap", "/notifikasi"],
-  tutor: ["/dashboard/wali-kelas", "/edura-canvas", "/siswa", "/kelas", "/penilaian", "/aktiviti", "/pengumuman", "/info", "/informasi", "/kartu-qr", "/rekap", "/notifikasi", "/scan"],
-  scan: ["/scan", "/aktiviti", "/info", "/informasi", "/notifikasi"],
-  wali_murid: ["/info", "/informasi", "/edura-canvas", "/notifikasi", "/kartu-qr"],
+  owner: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/tugas", "/rapor", "/info", "/informasi", "/edura-canvas", "/tv", "/integrasi", "/rekap", "/notifikasi", "/pengaturan", "/mulai"],
+  edura_admin: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/tugas", "/rapor", "/info", "/informasi", "/edura-canvas", "/tv", "/integrasi", "/rekap", "/notifikasi", "/pengaturan", "/mulai"],
+  admin: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/tugas", "/rapor", "/info", "/informasi", "/tv", "/rekap", "/notifikasi", "/pengaturan"],
+  wali: ["/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/tugas", "/rapor", "/info", "/informasi", "/edura-canvas", "/rekap", "/notifikasi"],
+  tutor: ["/dashboard/wali-kelas", "/edura-canvas", "/siswa", "/kelas", "/penilaian", "/aktiviti", "/pengumuman", "/tugas", "/info", "/informasi", "/kartu-qr", "/rekap", "/notifikasi", "/scan"],
+  scan: ["/scan", "/aktiviti", "/tugas", "/info", "/informasi", "/notifikasi"],
+  wali_murid: ["/info", "/informasi", "/tugas", "/edura-canvas", "/notifikasi", "/kartu-qr"],
 };
 
 export const AI_ROLE_ACCESS = {
@@ -338,6 +338,37 @@ const toAnnouncement = (r) => ({
   failedCount: Math.max(0, (Number(r.total_count) || 0) - (Number(r.sent_count) || 0)),
   status: r.status || "terkirim",
 });
+const toSubmission = (r) => ({
+  id: r.id,
+  taskId: r.task_id || "",
+  studentId: r.student_id || "",
+  classId: r.class_id || "",
+  note: r.note || "",
+  photoUrl: r.photo_url || "",
+  fileName: r.file_name || "",
+  status: r.status || "dikumpul",
+  score: r.score === null || r.score === undefined ? null : Number(r.score),
+  feedback: r.feedback || "",
+  submittedAt: r.submitted_at || "",
+  reviewedBy: r.reviewed_by || "",
+  reviewedAt: r.reviewed_at || "",
+});
+const submissionRow = (s) => ({
+  id: s.id,
+  task_id: s.taskId || "",
+  student_id: s.studentId || "",
+  class_id: s.classId || "",
+  note: s.note || "",
+  photo_url: s.photoUrl || "",
+  file_name: s.fileName || "",
+  status: s.status || "dikumpul",
+  score: s.score === null || s.score === undefined ? null : s.score,
+  feedback: s.feedback || "",
+  submitted_at: s.submittedAt || "",
+  reviewed_by: s.reviewedBy || "",
+  reviewed_at: s.reviewedAt || "",
+});
+
 const toTask = (r) => ({
   id: r.id,
   classId: r.class_id,
@@ -503,6 +534,7 @@ export function EduraProvider({ children }) {
   const [history, setHistory] = useState([]);
   const [announcements, setAnnouncements] = useState(INITIAL_ANNOUNCEMENTS);
   const [tasks, setTasks] = useState(INITIAL_TASKS);
+  const [taskSubmissions, setTaskSubmissions] = useState([]);
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
   const [auditLog, setAuditLog] = useState(INITIAL_AUDIT);
   const [tvAccounts, setTvAccounts] = useState(INITIAL_TV_ACCOUNTS);
@@ -749,6 +781,7 @@ export function EduraProvider({ children }) {
     if (rows.attendance?.length) setHistory(rows.attendance.map(toAttendance));
     if (rows.announcements?.length) setAnnouncements(rows.announcements.map(toAnnouncement));
     if (rows.tasks?.length) setTasks(rows.tasks.map(toTask));
+    if (rows.task_submissions) setTaskSubmissions(rows.task_submissions.map(toSubmission));
     if (rows.notifications?.length) setNotifications(rows.notifications.map(toNotification));
     if (rows.audit_log?.length) setAuditLog(rows.audit_log.map(toAudit));
     if (rows.teachers?.length) setTeachers(rows.teachers.map(toTeacher));
@@ -1347,6 +1380,70 @@ export function EduraProvider({ children }) {
     [addAudit, broadcast, toast, getUser]
   );
   const { ref: tasksRef } = useRefValue(tasks);
+
+  const { ref: taskSubmissionsRef } = useRefValue(taskSubmissions);
+  const submitTask = useCallback(
+    (payload) => {
+      const user = getUser();
+      const student = studentsRef.current.find((st) => st.id === payload.studentId);
+      const item = {
+        id: `sub-${payload.taskId}-${payload.studentId}`,
+        taskId: payload.taskId,
+        studentId: payload.studentId,
+        classId: student?.classId || payload.classId || "",
+        note: payload.note || "",
+        photoUrl: payload.photoUrl || "",
+        fileName: payload.fileName || "",
+        status: "dikumpul",
+        score: null,
+        feedback: "",
+        submittedAt: new Date().toISOString(),
+        reviewedBy: "",
+        reviewedAt: "",
+      };
+      setTaskSubmissions((prev) => {
+        const exists = prev.some((x) => x.id === item.id);
+        const next = exists ? prev.map((x) => (x.id === item.id ? item : x)) : [item, ...prev];
+        return next;
+      });
+      persist("task_submissions", submissionRow(item));
+      addAudit(user?.name || "Wali Murid", "Kumpul Tugas", `${student?.name || item.studentId} · ${item.taskId}`);
+      toast("Tugas berhasil dikumpulkan.", "ok");
+      return item;
+    },
+    [addAudit, persist, toast, getUser]
+  );
+
+  const reviewTaskSubmission = useCallback(
+    (id, { score, feedback, status } = {}) => {
+      const user = getUser();
+      const target = taskSubmissionsRef.current.find((x) => x.id === id);
+      if (!target) return;
+      const cleanScore = score === "" || score === null || score === undefined ? null : Number(score);
+      const item = {
+        ...target,
+        score: Number.isFinite(cleanScore) ? cleanScore : target.score,
+        feedback: feedback !== undefined ? String(feedback) : target.feedback,
+        status: status || (Number.isFinite(cleanScore) && cleanScore !== null ? "dinilai" : target.status),
+        reviewedBy: user?.name || user?.role || "",
+        reviewedAt: new Date().toISOString(),
+      };
+      setTaskSubmissions((prev) => prev.map((x) => (x.id === id ? item : x)));
+      persist("task_submissions", submissionRow(item));
+      addAudit(user?.name || "Guru", "Nilai Tugas", `${item.studentId} · ${item.taskId} → ${item.score ?? "-"}`);
+      toast("Penilaian tugas disimpan.", "ok");
+    },
+    [taskSubmissionsRef, addAudit, persist, toast]
+  );
+
+  const deleteTaskSubmission = useCallback(
+    (id) => {
+      setTaskSubmissions((prev) => prev.filter((x) => x.id !== id));
+      settle(api.remove("task_submissions", id));
+      toast("Pengumpulan dihapus.", "ok");
+    },
+    [toast]
+  );
 
   const toggleTaskReminder = useCallback(
     (taskId) => {
@@ -2797,6 +2894,7 @@ export function EduraProvider({ children }) {
     history,
     announcements,
     tasks,
+    taskSubmissions,
     notifications,
     auditLog,
     tvAccounts,
@@ -2861,6 +2959,9 @@ export function EduraProvider({ children }) {
     createTask,
     deleteTask,
     toggleTaskReminder,
+    submitTask,
+    reviewTaskSubmission,
+    deleteTaskSubmission,
     retryNotification,
     markNotificationRead,
     markAllNotificationsRead,

@@ -31,6 +31,16 @@ export default function LoginPage({ navigate }) {
   const [noticeSeen, setNoticeSeen] = useState("");
   const [ownerBypass, setOwnerBypass] = useState(false);
   const [galleryLoading, setGalleryLoading] = useState(true);
+  const [installEvt, setInstallEvt] = useState(null);
+
+  useEffect(() => {
+    const onPrompt = (e) => {
+      e.preventDefault();
+      setInstallEvt(e);
+    };
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    return () => window.removeEventListener("beforeinstallprompt", onPrompt);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -327,6 +337,22 @@ export default function LoginPage({ navigate }) {
               </p>
             )}
           </form>
+
+          {installEvt && (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  installEvt.prompt();
+                  await installEvt.userChoice;
+                } catch {}
+                setInstallEvt(null);
+              }}
+              className="btn btn-ghost btn-sm w-full"
+            >
+              <Icon name="download" size={14} /> Pasang aplikasi di perangkat
+            </button>
+          )}
 
           <div className="pt-3 border-t border-[var(--border-soft)] flex items-center justify-center gap-2">
             <img src="/assets/awa-mark.svg" alt="" aria-hidden="true" className="w-4 h-4 shrink-0 opacity-70" />
