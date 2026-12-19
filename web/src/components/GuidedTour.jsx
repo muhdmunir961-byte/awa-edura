@@ -38,8 +38,12 @@ export default function GuidedTour({ steps = [], step, onStep, onClose }) {
     measure();
     const el = rectOf(selectors)?.el;
     el?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: "smooth" });
-    const id = setTimeout(measure, 350);
-    return () => clearTimeout(id);
+    const id = setTimeout(measure, current?.path ? 650 : 350);
+    const id2 = current?.path ? setTimeout(measure, 1100) : null;
+    return () => {
+      clearTimeout(id);
+      if (id2) clearTimeout(id2);
+    };
   }, [active, step, measure, selectors]);
 
   useEffect(() => {
@@ -107,6 +111,7 @@ export default function GuidedTour({ steps = [], step, onStep, onClose }) {
         ref={tipRef}
         role="dialog"
         aria-modal="false"
+        data-tour-root="1"
         aria-label={`Tur aplikasi, langkah ${step + 1} dari ${total}`}
         className="glass-card-strong fixed z-[201] p-4 space-y-3 anim-pop-in"
         style={{ ...tipStyle, borderRadius: 22, boxShadow: "0 24px 70px rgba(0,0,0,0.45)" }}
@@ -125,19 +130,25 @@ export default function GuidedTour({ steps = [], step, onStep, onClose }) {
           <p className="t-300 text-[var(--text-muted)] leading-relaxed">{current.body}</p>
         </div>
 
-        {/* Progress dots */}
-        <div className="flex items-center gap-1.5" aria-hidden="true">
-          {steps.map((_, i) => (
-            <span
-              key={i}
-              className="h-1 rounded-full transition-all"
-              style={{
-                width: i === step ? 22 : 10,
-                background: i === step ? "var(--accent)" : i < step ? "var(--text-muted)" : "var(--border-soft)",
-              }}
-            />
-          ))}
-        </div>
+        {/* Progress: dots for short tours, a slim bar for long role tours */}
+        {total > 9 ? (
+          <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "var(--border-soft)" }} aria-hidden="true">
+            <div className="h-full rounded-full transition-all" style={{ width: `${Math.round(((step + 1) / total) * 100)}%`, background: "var(--accent)" }} />
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5" aria-hidden="true">
+            {steps.map((_, i) => (
+              <span
+                key={i}
+                className="h-1 rounded-full transition-all"
+                style={{
+                  width: i === step ? 22 : 10,
+                  background: i === step ? "var(--accent)" : i < step ? "var(--text-muted)" : "var(--border-soft)",
+                }}
+              />
+            ))}
+          </div>
+        )}
 
         <div className="flex items-center justify-between gap-2 pt-1">
           <button type="button" onClick={() => onClose?.()} className="t-200 font-semibold text-[var(--text-muted)] hover:text-[var(--text-main)] cursor-pointer px-1 py-2">

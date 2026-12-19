@@ -6,6 +6,7 @@ import EduraAiBubble from "./EduraAiBubble";
 import SystemBroadcastModal from "./SystemBroadcastModal";
 import ScanSheet from "./ScanSheet";
 import GuidedTour from "./GuidedTour";
+import { buildTour } from "../lib/tours";
 
 const NAV = [
   { path: "/dashboard/wali-kelas", key: "navWali", icon: "users", group: "utama", short: "Kelas" },
@@ -35,70 +36,6 @@ const GROUPS = [
   { id: "laporan", label: "Laporan & pengaturan" },
 ];
 
-const RAIL = 'aside[aria-label="Navigasi samping"]';
-const DOCK = 'nav[aria-label="Navigasi utama"]';
-const WORDMARK = 'header button[aria-label="Buka menu navigasi"]';
-const NOTIF = 'header button[aria-label^="Notifikasi"]';
-
-const TOUR_BY_ROLE = {
-  owner: [
-    { title: "Selamat datang di EDURA", body: "Tur singkat 8 langkah: kenali menu samping, notifikasi, pencarian, dan cara membuka menu lengkap. Bisa dilewati kapan saja.", target: WORDMARK },
-    { title: "Semua menu di sisi kiri", body: "Di layar lebar, semua halaman tersusun di rel kiri: Utama, Data sekolah, Kegiatan & info, dan Laporan & pengaturan. Satu klik untuk pindah.", target: RAIL },
-    { title: "Notifikasi", body: "Lonceng menampilkan pengumuman, tugas, dan aktivitas terbaru. Angka kecil berarti belum dibaca.", target: NOTIF },
-    { title: "Menu lengkap & preferensi", body: "Ketuk logo sekolah untuk membuka drawer: navigasi berkelompok, pilihan tema, bahasa, dan tombol keluar.", target: WORDMARK },
-    { title: "Edura AI", body: "Tombol Edura di kanan bawah membuka asisten. Di ponsel, tombol tengah dock juga membuka Edura AI. Ia bisa menjelaskan halaman dan membawa Anda ke menu lain.", target: ['button[aria-label^="Buka chat Edura AI"]', 'button[aria-label="Buka Edura AI"]'] },
-    { title: "Panduan per peran", body: "Setiap dashboard punya kartu Panduan singkat berisi tugas utama peran Anda dan tombol cepat ke halaman penting.", target: ['[data-tour="hub-guide"]', 'main'] },
-    { title: "Cari & aksi cepat", body: "Halaman data punya pencarian dan tombol utama (mis. Tambah siswa, Import CSV). Gunakan itu dulu sebelum membuka menu lain.", target: 'main' },
-    { title: "Selesai", body: "Tur bisa diulang kapan saja dari menu → Panduan singkat → Putar ulang tur. Selamat bekerja!", target: null },
-  ],
-  edura_admin: null,
-  admin: null,
-  wali: null,
-  tutor: null,
-  scan: null,
-  wali_murid: null,
-};
-TOUR_BY_ROLE.edura_admin = TOUR_BY_ROLE.owner;
-TOUR_BY_ROLE.admin = [
-  { title: "Selamat datang, Kepala Sekolah", body: "Tur singkat: dashboard, menu samping, notifikasi, dan Edura AI.", target: WORDMARK },
-  { title: "Menu di sisi kiri", body: "Semua halaman sekolah ada di rel kiri. Pilih Siswa, Kelas, Guru, Penilaian, atau Rekap.", target: RAIL },
-  { title: "Notifikasi", body: "Pantau pengumuman dan aktivitas terbaru lewat lonceng di kanan atas.", target: NOTIF },
-  { title: "Menu lengkap", body: "Ketuk logo sekolah untuk drawer: navigasi, tema, bahasa, dan keluar.", target: WORDMARK },
-  { title: "Edura AI", body: "Tanya Edura tentang data sekolah atau minta ia membuka halaman tertentu.", target: ['button[aria-label^="Buka chat Edura AI"]', 'button[aria-label="Buka Edura AI"]'] },
-  { title: "Selesai", body: "Panduan singkat tersedia di dashboard dan bisa memutar ulang tur ini.", target: null },
-];
-TOUR_BY_ROLE.wali = [
-  { title: "Selamat datang, Wali Kelas", body: "Tur singkat: dashboard kelas, menu samping, notifikasi, dan Edura AI.", target: WORDMARK },
-  { title: "Menu kelas di sisi kiri", body: "Dari rel kiri Anda bisa membuka Siswa, Penilaian, Aktiviti, Acara, dan Rekap kelas sendiri.", target: RAIL },
-  { title: "Notifikasi", body: "Lonceng menampilkan pengumuman, tugas, dan aktivitas terbaru.", target: NOTIF },
-  { title: "Scan kartu QR", body: "Dari ponsel, tombol tengah dock membuka scan cepat untuk absensi dan kegiatan.", target: ['button[aria-label="Scan kartu QR"]', 'button[aria-label="Buka Edura AI"]'] },
-  { title: "Edura AI", body: "Minta Edura merangkum absensi kelas atau menyiapkan tugas.", target: ['button[aria-label^="Buka chat Edura AI"]', 'button[aria-label="Buka Edura AI"]'] },
-  { title: "Selesai", body: "Panduan singkat kelas ada di dashboard dan tur bisa diputar ulang.", target: null },
-];
-TOUR_BY_ROLE.tutor = [
-  { title: "Selamat datang, Tutor", body: "Tur singkat: Canvas PR, menu pendampingan, dan scan kegiatan.", target: WORDMARK },
-  { title: "Menu pendampingan", body: "Rel kiri membuka Canvas PR, Siswa, Penilaian, Aktiviti, dan Acara untuk mendampingi belajar.", target: RAIL },
-  { title: "Notifikasi", body: "Pantau pengumuman dan tugas terbaru lewat lonceng.", target: NOTIF },
-  { title: "Canvas PR", body: "Buka Canvas PR untuk membuat soal, memandu siswa langkah demi langkah, dan menerbitkan tugas.", target: ['button[aria-label="Canvas"]', 'button[aria-label="Buka Edura AI"]'] },
-  { title: "Edura AI", body: "Edura siap membantu menjelaskan materi dan menyiapkan latihan.", target: ['button[aria-label^="Buka chat Edura AI"]', 'button[aria-label="Buka Edura AI"]'] },
-  { title: "Selesai", body: "Panduan singkat tutor ada di dashboard.", target: null },
-];
-TOUR_BY_ROLE.scan = [
-  { title: "Selamat datang, Petugas Gerbang", body: "Tur singkat: scan kartu, menu, dan notifikasi.", target: WORDMARK },
-  { title: "Menu petugas", body: "Rel kiri berisi Scan, Aktiviti, Info, Informasi, dan Notifikasi.", target: RAIL },
-  { title: "Scan cepat", body: "Di ponsel, tombol tengah dock membuka kamera scan kartu QR siswa.", target: ['button[aria-label="Scan kartu QR"]', 'button[aria-label="Buka Edura AI"]'] },
-  { title: "Notifikasi", body: "Lonceng menampilkan pemberitahuan penting di gerbang.", target: NOTIF },
-  { title: "Selesai", body: "Panduan singkat petugas ada di halaman Scan.", target: null },
-];
-TOUR_BY_ROLE.wali_murid = [
-  { title: "Selamat datang, Wali Murid", body: "Tur singkat: informasi sekolah, absensi anak, dan Canvas PR.", target: WORDMARK },
-  { title: "Menu di sisi kiri", body: "Rel kiri membuka Info, Informasi, Canvas PR, Notifikasi, dan Kartu QR.", target: RAIL },
-  { title: "Notifikasi", body: "Lonceng menampilkan kabar sekolah dan aktivitas anak.", target: NOTIF },
-  { title: "Menu lengkap", body: "Ketuk logo sekolah untuk drawer: navigasi, tema, bahasa, dan keluar.", target: WORDMARK },
-  { title: "Edura AI", body: "Di ponsel, tombol tengah dock membuka Edura AI untuk membantu belajar anak.", target: ['button[aria-label="Buka Edura AI"]', 'button[aria-label^="Buka chat Edura AI"]'] },
-  { title: "Selesai", body: "Panduan singkat wali murid ada di halaman Informasi.", target: null },
-];
-
 const AI_PAGES = ["/edura-canvas", "/dashboard/admin", "/dashboard/wali-kelas", "/informasi", "/rekap", "/pengaturan", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/aktiviti", "/pengumuman", "/info", "/kartu-qr", "/notifikasi"];
 
 export default function AppShell({ route, navigate, title, subtitle, actions, children }) {
@@ -115,18 +52,63 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
   });
   const [scanOpen, setScanOpen] = useState(false);
   const [aiOpenTick, setAiOpenTick] = useState(0);
-  const [tourStep, setTourStep] = useState(-1);
-  const [tourReady, setTourReady] = useState(false);
+  const allowed = ROLE_ROUTES[user.role] || ROLE_ROUTES.wali_murid;
+  const tourSteps = useMemo(() => buildTour(user.role, allowed), [user.role, allowed]);
+  const tourKey = `edura_tour_v2_${user.role || "guest"}`;
+  const tourSessionKey = `edura_tour_active_${user.role || "guest"}`;
 
-  const tourSteps = useMemo(() => TOUR_BY_ROLE[user.role] || TOUR_BY_ROLE.wali_murid, [user.role]);
-  const tourKey = `edura_tour_v1_${user.role || "guest"}`;
+  // Tour state survives page changes: each page mounts its own AppShell, so the
+  // active step is kept in sessionStorage and restored on mount.
+  const [tourStep, setTourStep] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem(`edura_tour_active_${user.role || "guest"}`);
+      return raw === null || raw === "" ? -1 : Number(raw);
+    } catch {
+      return -1;
+    }
+  });
+  const [tourReady, setTourReady] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem(`edura_tour_active_${user.role || "guest"}`);
+      return raw !== null && raw !== "";
+    } catch {
+      return false;
+    }
+  });
+  // While a tour is running, /tv and other non-shell screens are skipped: the
+  // tour list already omits them (buildTour filters), so nothing to do here.
+
+  useEffect(() => {
+    try {
+      if (tourStep >= 0) sessionStorage.setItem(tourSessionKey, String(tourStep));
+      else sessionStorage.removeItem(tourSessionKey);
+    } catch {}
+  }, [tourStep, tourSessionKey]);
+
   const startTour = useCallback(() => setTourStep(0), []);
   const closeTour = useCallback(() => {
     setTourStep(-1);
     try {
       localStorage.setItem(tourKey, "1");
+      sessionStorage.removeItem(tourSessionKey);
     } catch {}
-  }, [tourKey]);
+  }, [tourKey, tourSessionKey]);
+
+  // Each tour stop with a path opens that page for the user. The ref stops
+  // the effect from re-firing when the page re-renders with the new route.
+  const tourNavRef = useRef(tourStep >= 0 ? tourStep : -1);
+  useEffect(() => {
+    if (tourStep < 0) {
+      tourNavRef.current = -1;
+      return;
+    }
+    if (tourNavRef.current === tourStep) return;
+    const target = tourSteps[tourStep]?.path;
+    if (target) {
+      tourNavRef.current = tourStep;
+      if (target !== route) navigate(target);
+    }
+  }, [tourStep, tourSteps, route, navigate]);
 
   // Auto-start once per role, after the first render settles.
   useEffect(() => {
@@ -134,6 +116,8 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
     let seen = "1";
     try {
       seen = localStorage.getItem(tourKey) || "";
+      const active = sessionStorage.getItem(tourSessionKey);
+      if (active !== null && active !== "") seen = "1";
     } catch {}
     if (seen) {
       setTourReady(true);
@@ -144,7 +128,7 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
       setTourStep(0);
     }, 650);
     return () => clearTimeout(t);
-  }, [tourReady, tourKey, user?.role, route]);
+  }, [tourReady, tourKey, tourSessionKey, user?.role, route]);
 
   useEffect(() => {
     try {
@@ -157,7 +141,6 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
 
   const unreadCount = notifications.filter((n) => !n.read).length;
   const failedCount = notifications.filter((n) => n.status === "gagal").length;
-  const allowed = ROLE_ROUTES[user.role] || ROLE_ROUTES.wali_murid;
   const navItems = useMemo(() => NAV.filter((item) => allowed.includes(item.path)), [allowed]);
 
   // Drawer: Escape closes, body scroll locks, focus returns to opener.
