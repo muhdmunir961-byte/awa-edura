@@ -1655,6 +1655,29 @@ export function EduraProvider({ children }) {
 
   /* ------------------------------------------------------------- telegram */
 
+  const requestTelegramLink = useCallback(async () => {
+    const res = await settle(api.telegramLinkCode());
+    if (res.ok && res.data?.ok) return res.data;
+    toast(res.data?.error || "Gagal membuat kode tautan Telegram.", "warn");
+    return null;
+  }, [settle, toast]);
+
+  const fetchTelegramLinkStatus = useCallback(async () => {
+    const res = await settle(api.telegramLinkStatus());
+    if (res.ok && res.data?.ok) return res.data;
+    return null;
+  }, [settle]);
+
+  const unlinkTelegram = useCallback(async () => {
+    const res = await settle(api.telegramUnlink());
+    if (res.ok && res.data?.ok) {
+      toast("Akun Telegram dilepas.", "ok");
+      return true;
+    }
+    toast(res.data?.error || "Gagal melepas tautan Telegram.", "warn");
+    return false;
+  }, [settle, toast]);
+
   const connectTelegram = useCallback(
     async (token) => {
       const valid = /^\d{6,12}:[\w-]{20,}$/.test(String(token || "").trim());
@@ -2990,6 +3013,9 @@ export function EduraProvider({ children }) {
     studentMerits,
     saveAssessment,
     connectTelegram,
+    requestTelegramLink,
+    fetchTelegramLinkStatus,
+    unlinkTelegram,
     saveTelegramChatId,
     setupTelegramWebhook,
     pollTelegram,

@@ -62,7 +62,7 @@ const ROLE_PAGE_NOTES = {
     "/rekap": ["Rekap absensi dan ekspor laporan.", "Isi: filter rentang tanggal/kelas, tabel rekap, persentase kehadiran, tombol ekspor CSV/Excel/PDF."],
     "/notifikasi": ["Pantau notifikasi terkirim ke wali murid.", "Isi: daftar notifikasi dengan status terkirim/gagal, filter, dan tombol kirim ulang."],
     "/tv": ["Atur layar TV sekolah real-time di gerbang/kelas.", "Isi: akun TV, token, pratinjau tampilan, dan kontrol layar."],
-    "/integrasi": ["Hubungkan bot Telegram/WhatsApp untuk notifikasi otomatis.", "Isi: status bot, kode owner, uji chat, broadcast WA, dan panduan integrasi."],
+    "/integrasi": ["Hubungkan bot Telegram dan kaitkan akun web ke Telegram.", "Isi: kaitkan akun (tekan Start di bot), gabung channel sekolah, perintah bot per peran, tv sekolah, dan WhatsApp segera hadir."],
     "/tugas": ["Pantau tugas per kelas dan nilai pengumpulan siswa.", "Isi: daftar tugas, jumlah dikumpul/belum, jawaban + foto siswa, input nilai dan catatan, tombol minta perbaiki."],
     "/rapor": ["Lihat dan cetak rapor singkat per siswa.", "Isi: identitas siswa, ringkasan kehadiran, nilai per mapel, tugas, apresiasi/merit, catatan wali kelas, tombol Cetak/PDF."],
     "/mulai": ["Wizard persediaan sekolah 5 langkah.", "Isi: identitas & jam, kelas + wali, import siswa + akun wali, akun staf, galeri login."],

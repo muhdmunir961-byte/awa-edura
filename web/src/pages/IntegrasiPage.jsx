@@ -8,6 +8,7 @@ import Icon from "../components/Icon";
 import { useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
 import { chatKindLabel, normalizeChatId, validateChatId } from "../lib/telegramChat";
+import { BOT_COMMANDS_ROLE, botDeepLink, channelLink } from "../lib/tgLink";
 
 const BOT_MENU = [
   { label: "Cek Absen Anak", prompt: "Ringkas absensi hari ini" },
@@ -32,11 +33,16 @@ export default function IntegrasiPage({ navigate }) {
     toast,
     telegram,
     connectTelegram,
+    requestTelegramLink,
+    fetchTelegramLinkStatus,
+    unlinkTelegram,
     setupTelegramWebhook,
     pollTelegram,
     saveTelegramChatId,
     reportTelegramDisconnect,
     createAnnouncement,
+    role,
+    user,
   } = useEdura();
   const t = useT(lang);
 
@@ -74,6 +80,92 @@ export default function IntegrasiPage({ navigate }) {
   const [dataChat, setDataChat] = useState(telegram.dataChatId || "");
   const [hookBusy, setHookBusy] = useState(false);
   const [pollBusy, setPollBusy] = useState(false);
+  const [linkState, setLinkState] = useState({ loading: true, linked: false, link: null, botUsername: telegram.botUsername || "", channel: telegram.channel || "" });
+  const [linkTicket, setLinkTicket] = useState(null);
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [linkCopied, setLinkCopied] = useState("");
+  const [channelInput, setChannelInput] = useState(telegram.channel || "");
+  const [channelBusy, setChannelBusy] = useState(false);
+
+  const loadLinkStatus = async () => {
+    const data = await fetchTelegramLinkStatus();
+    if (data?.ok) {
+      setLinkState({
+        loading: false,
+        linked: Boolean(data.linked),
+        link: data.link || null,
+        botUsername: data.botUsername || telegram.botUsername || "",
+        channel: data.channel || telegram.channel || "",
+      });
+      if (data.channel && !channelInput) setChannelInput(data.channel);
+    } else {
+      setLinkState((s) => ({ ...s, loading: false }));
+    }
+  };
+
+  useEffect(() => {
+    loadLinkStatus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // While a link code is open, poll so the button flips to "terkait" as soon as
+  // the user presses Start in Telegram.
+  useEffect(() => {
+    if (!linkTicket) return undefined;
+    const timer = setInterval(async () => {
+      const data = await fetchTelegramLinkStatus();
+      if (data?.ok && data.linked) {
+        setLinkState({ loading: false, linked: true, link: data.link, botUsername: data.botUsername || "", channel: data.channel || "" });
+        setLinkTicket(null);
+        toast("Akun Telegram berhasil dikaitkan!", "ok");
+      }
+    }, 3000);
+    const expiry = setTimeout(() => setLinkTicket(null), Math.max(1000, linkTicket.expiresAt - Date.now()));
+    return () => {
+      clearInterval(timer);
+      clearTimeout(expiry);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkTicket?.code]);
+
+  const startLink = async () => {
+    setLinkBusy(true);
+    const data = await requestTelegramLink();
+    setLinkBusy(false);
+    if (data?.ok) {
+      setLinkTicket(data);
+      setLinkState((s) => ({ ...s, botUsername: data.botUsername || s.botUsername, channel: data.channel || s.channel }));
+    }
+  };
+
+  const copyText = async (value, label) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setLinkCopied(label);
+      setTimeout(() => setLinkCopied(""), 1800);
+    } catch {
+      toast("Gagal menyalin. Salin manual: " + value, "warn");
+    }
+  };
+
+  const saveChannel = async (e) => {
+    e.preventDefault();
+    setChannelBusy(true);
+    const res = await fetch("/api/telegram/channel", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ channel: channelInput }),
+    }).catch(() => null);
+    setChannelBusy(false);
+    const data = res ? await res.json().catch(() => ({})) : {};
+    if (data.ok) {
+      setLinkState((s) => ({ ...s, channel: data.channel }));
+      setChannelInput(data.channel);
+      toast(data.channel ? "Channel sekolah disimpan." : "Channel sekolah dikosongkan.", "ok");
+    } else {
+      toast(data.error || "Gagal menyimpan channel.", "warn");
+    }
+  };
 
   const tapBotMenu = async (item) => {
     setBotChat((c) => [...c, { from: "user", text: item.label }]);
@@ -323,6 +415,118 @@ export default function IntegrasiPage({ navigate }) {
             )}
           </div>
 
+          <div className="glass-tile p-3.5 space-y-3" data-tour="tg-link">
+            <div className="flex items-center justify-between gap-2">
+              <span className="t-300 font-extrabold block">Kaitkan akun Telegram</span>
+              <span className={`badge ${linkState.linked ? "badge-ok" : "badge-muted"}`}>
+                {linkState.linked ? "terkait" : linkState.loading ? "memuat…" : "belum terkait"}
+              </span>
+            </div>
+            <p className="t-200 text-[var(--text-muted)]">
+              Setiap akun punya tautan sendiri. Setelah dikaitkan, bot Telegram menampilkan data sesuai peranmu — absensi, tugas, nilai anak, sampai tanya Edura AI — dan kamu bisa memakai perintah yang sama lewat chat pribadi bot.
+            </p>
+
+            {linkState.linked ? (
+              <div className="space-y-2.5">
+                <div className="inset rounded-2xl p-3 space-y-1">
+                  <p className="t-200 font-bold">
+                    Terkait sebagai <span className="mono">{linkState.link?.username ? `@${linkState.link.username}` : linkState.link?.chatId}</span>
+                  </p>
+                  <p className="t-100 text-[var(--text-muted)]">
+                    {user?.name || user?.email} · {linkState.link?.linkedAt ? new Date(linkState.link.linkedAt).toLocaleString("id-ID") : "-"}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {linkState.botUsername && (
+                    <a href={botDeepLink(linkState.botUsername)} target="_blank" rel="noreferrer" className="btn btn-primary btn-sm">
+                      <Icon name="send" size={13} /> Buka chat bot
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (await unlinkTelegram()) {
+                        setLinkState((s) => ({ ...s, linked: false, link: null }));
+                        setLinkTicket(null);
+                      }
+                    }}
+                    className="btn btn-ghost btn-sm"
+                  >
+                    Lepas tautan
+                  </button>
+                </div>
+              </div>
+            ) : !linkState.botUsername ? (
+              <p className="t-200 badge badge-warn w-full justify-start py-2 px-3 whitespace-normal text-left">
+                <Icon name="alert" size={12} className="shrink-0" />
+                <span>Bot Telegram belum tersambung. Masukkan token BotFather di atas dulu, lalu tombol kaitkan muncul di sini.</span>
+              </p>
+            ) : linkTicket ? (
+              <div className="space-y-2.5">
+                <p className="t-200">
+                  Tekan tombol di bawah — Telegram terbuka, lalu tekan <strong>Start</strong>. Akunmu langsung terkait.
+                </p>
+                <a href={linkTicket.deepLink} target="_blank" rel="noreferrer" className="btn btn-primary w-full">
+                  <Icon name="send" size={14} /> Buka bot &amp; tekan Start
+                </a>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="t-200 text-[var(--text-muted)]">Atau kirim manual:</span>
+                  <code className="mono t-200 font-bold">/kaitkan {linkTicket.code}</code>
+                  <button type="button" onClick={() => copyText(`/kaitkan ${linkTicket.code}`, "kode")} className="btn btn-ghost btn-sm">
+                    {linkCopied === "kode" ? "Tersalin" : "Salin kode"}
+                  </button>
+                </div>
+                <p className="t-100 text-[var(--text-muted)]">
+                  Kode berlaku 15 menit · menunggu kamu menekan Start… (halaman ini otomatis berubah begitu terkait)
+                </p>
+              </div>
+            ) : (
+              <button type="button" onClick={startLink} disabled={linkBusy} className="btn btn-primary w-full">
+                <Icon name="send" size={14} /> {linkBusy ? "Menyiapkan…" : "Kaitkan akun Telegram"}
+              </button>
+            )}
+
+            <div className="pt-2 border-t border-[var(--border-inset)] space-y-2">
+              <p className="t-200 font-bold text-[var(--text-muted)]">Perintah bot untuk peranmu</p>
+              <div className="flex flex-wrap gap-1.5">
+                {(BOT_COMMANDS_ROLE[role] || BOT_COMMANDS_ROLE.wali_murid).map((c) => (
+                  <span key={c} className="badge badge-muted mono t-100">{c}</span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="glass-tile p-3.5 space-y-2.5">
+            <span className="t-300 font-extrabold block">Channel sekolah (pengumuman)</span>
+            {linkState.channel ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <a href={channelLink(linkState.channel)} target="_blank" rel="noreferrer" className="btn btn-primary btn-sm">
+                  <Icon name="send" size={13} /> Gabung channel @{linkState.channel}
+                </a>
+                <span className="t-200 text-[var(--text-muted)]">Pengumuman &amp; info sekolah disiarkan di sini.</span>
+              </div>
+            ) : (
+              <p className="t-200 text-[var(--text-muted)]">
+                Belum ada channel. Admin bisa mengisi username channel di bawah (atau isi chat ID <code className="mono">@username</code> di form atas).
+              </p>
+            )}
+            {["owner", "edura_admin", "admin"].includes(role) && (
+              <form onSubmit={saveChannel} className="flex gap-2">
+                <input
+                  type="text"
+                  value={channelInput}
+                  onChange={(e) => setChannelInput(e.target.value)}
+                  placeholder="username channel, contoh sdnceng09"
+                  aria-label="Username channel sekolah"
+                  className="flex-1 glass-input rounded-2xl px-4 py-2.5 t-300 mono min-w-0"
+                />
+                <button type="submit" disabled={channelBusy} className="btn btn-ghost btn-sm shrink-0">
+                  {channelBusy ? "Menyimpan…" : "Simpan"}
+                </button>
+              </form>
+            )}
+          </div>
+
           <div className="space-y-2">
             <span className="t-200 font-bold uppercase tracking-wide text-[var(--text-muted)]">Keyboard bot interaktif</span>
             <div className="grid grid-cols-2 gap-2">
@@ -360,45 +564,43 @@ export default function IntegrasiPage({ navigate }) {
 
         <section className="lg:col-span-6 glass-card p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="t-500 font-extrabold">WhatsApp Baileys</h2>
-            <span className="badge badge-warn" title="Belum ada gateway WhatsApp di server">
-              belum tersambung · {baileys.status.replace("_", " ")}
-            </span>
+            <h2 className="t-500 font-extrabold">WhatsApp</h2>
+            <span className="badge badge-muted">Segera hadir</span>
           </div>
 
           <div className="luminous-hero p-5 flex flex-col sm:flex-row items-center gap-5">
-            <div className="bg-white p-3 rounded-2xl shrink-0" aria-hidden="true">
-              <QrSvg code={`BAILEYS:${baileys.phone}:${baileys.pairingCode}`} className="w-28 h-28" />
+            <div className="bg-white p-3.5 rounded-3xl shrink-0 grid place-items-center" aria-hidden="true">
+              <svg width="84" height="84" viewBox="0 0 84 84" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="waGrad" x1="14" y1="10" x2="70" y2="74" gradientUnits="userSpaceOnUse">
+                    <stop stopColor="#25D366" />
+                    <stop offset="1" stopColor="#128C7E" />
+                  </linearGradient>
+                </defs>
+                <circle cx="42" cy="42" r="30" fill="url(#waGrad)" />
+                <path d="M42 22c-11.046 0-20 8.954-20 20 0 3.526.917 6.837 2.524 9.708L22 62l10.61-2.45A19.9 19.9 0 0 0 42 62c11.046 0 20-8.954 20-20s-8.954-20-20-20Z" fill="#fff" />
+                <path d="M35.5 31.8c-.5-1.1-1-1.1-1.5-1.1h-1.3c-.5 0-1.2.2-1.8.9-.6.7-2.4 2.3-2.4 5.6s2.4 6.5 2.8 7c.3.4 4.7 7.2 11.4 10.1 5.6 2.4 6.7 1.9 7.9 1.8 1.2-.1 3.9-1.6 4.5-3.1.6-1.6.6-2.9.4-3.2-.2-.3-.6-.4-1.3-.8-.7-.3-3.9-1.9-4.5-2.2-.6-.2-1-.3-1.5.3-.4.6-1.7 2.1-2.1 2.6-.4.4-.8.5-1.4.2-.7-.3-2.8-1-5.3-3.3-2-1.7-3.3-3.9-3.7-4.6-.4-.6 0-1 .3-1.3.3-.3.7-.8 1-1.2.3-.4.5-.7.7-1.2.2-.5.1-.9-.1-1.3-.1-.3-1.4-3.5-2-4.8Z" fill="#25D366" />
+                <circle cx="62" cy="22" r="10" fill="#fff" />
+                <path d="M58.5 22.4a3.5 3.5 0 1 1 6.9 1.2l-1.5 4-2.4-1.1a3.5 3.5 0 0 1-3-4.1Z" fill="#128C7E" opacity="0.85" />
+              </svg>
             </div>
             <div className="text-center sm:text-left space-y-2 min-w-0">
-              <span className="t-200 font-extrabold uppercase tracking-widest opacity-75">Contoh pairing (bukan QR asli)</span>
-              <div className="mono t-700 font-extrabold tracking-[0.16em]">{baileys.pairingCode}</div>
-              <button type="button" onClick={regeneratePairingCode} className="btn btn-primary btn-sm">
-                <Icon name="refresh" size={13} /> Refresh
-              </button>
+              <span className="badge badge-warn">Coming soon</span>
+              <p className="t-300 font-bold leading-snug">
+                Sambungan WhatsApp otomatis sedang disiapkan. Untuk sekarang, gunakan <strong>Bot Telegram</strong> — notifikasi, absensi, tugas, dan tanya Edura AI sudah berjalan per akun.
+              </p>
+              <p className="t-200 opacity-75">Form broadcast WA akan aktif otomatis setelah gateway tersedia. Tidak ada data yang terkirim sekarang.</p>
             </div>
           </div>
 
-          <form onSubmit={sendWaBroadcast} className="space-y-3">
-            <div>
-              <label htmlFor="wa-channel" className="t-300 font-bold text-[var(--text-muted)] block mb-1.5">
-                Target channel / grup WA
-              </label>
-              <GlassSelect value={waChannel} onChange={setWaChannel} options={baileys.channels} className="w-full" ariaLabel="Target channel WhatsApp" />
-            </div>
-            <div>
-              <label htmlFor="wa-msg" className="t-300 font-bold text-[var(--text-muted)] block mb-1.5">
-                Pesan update channel / grup
-              </label>
-              <textarea id="wa-msg" rows={3} value={waMsg} onChange={(e) => setWaMsg(e.target.value)} className="w-full glass-input rounded-2xl p-3 t-300" />
-            </div>
-            <button type="submit" className="btn btn-primary w-full">
-              <Icon name="send" size={14} /> Catat sebagai pengumuman
-            </button>
-            <p className="t-200 text-[var(--text-muted)]">
-              Baileys belum tersambung di server. Tombol ini mencatat pesan sebagai pengumuman dan memasukkannya ke riwayat, bukan mengirim WhatsApp sungguhan.
-            </p>
-          </form>
+          <div className="glass-tile p-3.5 space-y-2">
+            <span className="t-300 font-extrabold block">Sementara itu</span>
+            <ul className="t-200 text-[var(--text-muted)] space-y-1.5 list-disc pl-4">
+              <li>Kaitkan akun Telegram di kartu <strong>Kaitkan akun Telegram</strong> (kiri) untuk menerima info &amp; event sesuai peran.</li>
+              <li>Gabung channel sekolah agar pengumuman masuk ke Telegram.</li>
+              <li>Perintah bot: <code className="mono">/absen</code>, <code className="mono">/tugas</code>, <code className="mono">/nilai</code>, <code className="mono">/anak</code>, <code className="mono">/tanya</code>.</li>
+            </ul>
+          </div>
 
           <div className="glass-tile p-3.5 space-y-2">
             <span className="t-300 font-extrabold block">Akun TV terdaftar ({tvAccounts.length})</span>

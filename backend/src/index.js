@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS activity_slots (id TEXT PRIMARY KEY, activity_id TEXT
 CREATE TABLE IF NOT EXISTS activity_signups (id TEXT PRIMARY KEY, activity_id TEXT, student_id TEXT, status TEXT DEFAULT 'hadir', merit INTEGER DEFAULT 0, reason TEXT, badge TEXT, scanned_at TEXT, scanned_by TEXT, note TEXT);
 CREATE TABLE IF NOT EXISTS merits (id TEXT PRIMARY KEY, student_id TEXT, activity_id TEXT, points INTEGER DEFAULT 0, reason TEXT, badge TEXT, created_at TEXT, created_by TEXT);
 CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT, password_hash TEXT, role TEXT, name TEXT, class_id TEXT, student_id TEXT, active INTEGER DEFAULT 1, created_at TEXT, created_by TEXT, source TEXT DEFAULT 'app');
+CREATE TABLE IF NOT EXISTS telegram_links (chat_id TEXT PRIMARY KEY, email TEXT, role TEXT, name TEXT, class_id TEXT, student_id TEXT, username TEXT, linked_at TEXT);
 `;
 
 const STATE_TABLES = [
@@ -1967,7 +1968,214 @@ async function provisionStudent(entry, { actor = "Bot Telegram", source = "teleg
 }
 
 /** Handles one Telegram update (message). Returns the reply text sent to the chat. */
+async function linkTelegramAccount(chatId, code, fromUsername) {
+  const codes = await tgLinkCodes();
+  const entry = codes[String(code || "").toUpperCase()];
+  if (!entry) return null;
+  await db.execute({
+    sql: `INSERT INTO telegram_links (chat_id, email, role, name, class_id, student_id, username, linked_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(chat_id) DO UPDATE SET email = excluded.email, role = excluded.role, name = excluded.name,
+            class_id = excluded.class_id, student_id = excluded.student_id, username = excluded.username, linked_at = excluded.linked_at`,
+    args: [String(chatId), entry.email || "", entry.role || "", entry.name || "", entry.classId || "", entry.studentId || "", fromUsername || "", new Date().toISOString()],
+  });
+  delete codes[String(code).toUpperCase()];
+  await tgLinkSaveCodes(codes);
+  return entry;
+}
+
+async function tgBotProfileText(link) {
+  const roleLabel = { owner: "Owner", edura_admin: "EDURA Admin", admin: "Admin sekolah", wali: "Wali kelas", tutor: "Tutor", scan: "Petugas scan", wali_murid: "Wali murid" }[link.role] || link.role;
+  const lines = [
+    `✅ <b>Akun Telegram berhasil dikaitkan!</b>`,
+    `👤 ${escapeTg(link.name || link.email)}`,
+    `🏷 Peran: <b>${escapeTg(roleLabel)}</b>`,
+    `📧 ${escapeTg(link.email || "-")}`,
+  ];
+  if (link.student_id) {
+    try {
+      const r = await db.execute({ sql: "SELECT name, class_id FROM students WHERE id = ?", args: [link.student_id] });
+      const st = r.rows[0];
+      if (st) lines.push(`🎓 Anak: <b>${escapeTg(st.name)}</b> (${escapeTg(st.class_id)})`);
+    } catch { /* ignore */ }
+  }
+  lines.push("", "<b>Perintah bot</b>");
+  lines.push("/absen — absensi hari ini");
+  lines.push("/tugas — tugas aktif");
+  if (["wali_murid", "wali", "admin", "owner", "edura_admin"].includes(link.role)) lines.push("/nilai — nilai terbaru");
+  lines.push("/tanya … — tanya Edura AI");
+  lines.push("/lepas — lepas tautan akun");
+  lines.push("/id — lihat chat ID");
+  return lines.join("\n");
+}
+
+async function tgAskEdura(text, link) {
+  try {
+    const agent = await resolveAgent({ body: {} }, "");
+    if (!agent.token) return "Edura AI belum dikonfigurasi. Minta owner mengisi kunci AI di <b>Pengaturan → Agen AI</b>.";
+    const roleLabel = { owner: "Owner", edura_admin: "EDURA Admin", admin: "Admin sekolah", wali: "Wali kelas", tutor: "Tutor", scan: "Petugas scan", wali_murid: "Wali murid" }[link.role] || link.role;
+    const sys = `${agent.persona || "Kamu adalah Edura, asisten sekolah ramah."}\nKamu sedang membalas lewat bot Telegram untuk akun ${link.name || link.email} dengan peran ${roleLabel}. Jawab singkat, jelas, dalam Bahasa Indonesia, tanpa JSON/LaTeX, tanpa menyebut model/provider.`;
+    const result = await callProvider(agent, [
+      { role: "system", content: sys },
+      { role: "user", content: String(text || "").slice(0, 2000) },
+    ], { maxTokens: 600, timeoutMs: 25000 });
+    return result.text || "Edura tidak memberikan jawaban.";
+  } catch (err) {
+    return `Maaf, Edura AI sedang tidak bisa dihubungi: ${escapeTg(String(err.message || err))}`;
+  }
+}
+
+async function tgHandleLinkedMessage(link, chatId, cmd, rest, chatTitle) {
+  const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+  if (cmd === "lepas" || cmd === "unlink") {
+    await db.execute({ sql: "DELETE FROM telegram_links WHERE chat_id = ?", args: [String(chatId)] });
+    await tgSendMessage(chatId, "✅ Akun sudah dilepas dari bot ini. Untuk kaitkan lagi buka <b>Pengaturan → Integrasi → Kaitkan akun Telegram</b>.");
+    return { ok: true, reply: "unlinked" };
+  }
+  if (cmd === "absen") {
+    let students = [];
+    if (link.role === "wali_murid" && link.student_id) {
+      const r = await db.execute({ sql: "SELECT id, name, class_id FROM students WHERE id = ?", args: [link.student_id] });
+      students = r.rows;
+    } else if (link.role === "wali" && link.class_id) {
+      const r = await db.execute({ sql: "SELECT id, name, class_id FROM students WHERE class_id = ? AND status = 'aktif'", args: [link.class_id] });
+      students = r.rows;
+    } else {
+      const r = await db.execute("SELECT id, name, class_id FROM students WHERE status = 'aktif'");
+      students = r.rows;
+    }
+    if (!students.length) {
+      await tgSendMessage(chatId, "Belum ada data siswa untuk akun ini.");
+      return { ok: true, reply: "absen-empty" };
+    }
+    const ids = students.map((s) => s.id);
+    const placeholders = ids.map(() => "?").join(",");
+    const r = await db.execute({ sql: `SELECT student_id, status, time_in, time_out FROM attendance WHERE date = ? AND student_id IN (${placeholders})`, args: [today, ...ids] });
+    const map = new Map(r.rows.map((a) => [a.student_id, a]));
+    const lines = students.slice(0, 40).map((st) => {
+      const a = map.get(st.id);
+      const label = a ? (a.status === "hadir" ? `Hadir ${a.time_in || ""}` : `${a.status}`) : "Belum absen";
+      return `• ${escapeTg(st.name)} (${escapeTg(st.class_id)}): ${escapeTg(label)}`;
+    });
+    await tgSendMessage(chatId, `📋 <b>Absensi ${today}</b>\n${lines.join("\n")}`);
+    return { ok: true, reply: "absen" };
+  }
+  if (cmd === "anak") {
+    if (!link.student_id) {
+      await tgSendMessage(chatId, "Akun ini tidak tertaut ke data anak. Hubungi admin sekolah.");
+      return { ok: true, reply: "anak-empty" };
+    }
+    const st = (await db.execute({ sql: "SELECT * FROM students WHERE id = ?", args: [link.student_id] })).rows[0];
+    if (!st) {
+      await tgSendMessage(chatId, "Data anak tidak ditemukan.");
+      return { ok: true, reply: "anak-missing" };
+    }
+    const att = (await db.execute({ sql: "SELECT status, time_in, time_out FROM attendance WHERE student_id = ? AND date = ?", args: [st.id, today] })).rows[0];
+    const merits = (await db.execute({ sql: "SELECT COALESCE(SUM(points),0) AS p FROM merits WHERE student_id = ?", args: [st.id] })).rows[0];
+    const tasks = (await db.execute({ sql: "SELECT COALESCE(COUNT(*),0) AS n FROM tasks WHERE class_id = ?", args: [st.class_id] })).rows[0];
+    await tgSendMessage(chatId, `🎓 <b>${escapeTg(st.name)}</b> · ${escapeTg(st.class_id)}\n\n` +
+      `📋 Absensi hari ini: ${att ? escapeTg(att.status) + " " + escapeTg(att.time_in || "") : "belum absen"}\n` +
+      `⭐ Merit: ${Number(merits?.p || 0)} poin\n` +
+      `📚 Tugas: ${Number(tasks?.n || 0)} total`);
+    return { ok: true, reply: "anak" };
+  }
+  if (cmd === "tugas") {
+    let classId = link.class_id || "";
+    if (!classId && link.student_id) {
+      const st = (await db.execute({ sql: "SELECT class_id FROM students WHERE id = ?", args: [link.student_id] })).rows[0];
+      classId = st?.class_id || "";
+    }
+    let rows;
+    if (classId) rows = (await db.execute({ sql: "SELECT class_id, subject, title, due_date FROM tasks WHERE class_id = ? ORDER BY due_date DESC LIMIT 15", args: [classId] })).rows;
+    else rows = (await db.execute("SELECT class_id, subject, title, due_date FROM tasks ORDER BY due_date DESC LIMIT 15")).rows;
+    if (!rows.length) {
+      await tgSendMessage(chatId, "Belum ada tugas aktif.");
+      return { ok: true, reply: "tugas-empty" };
+    }
+    const lines = rows.map((t) => `• <b>${escapeTg(t.subject || "-")}</b> — ${escapeTg(t.title || "-")} (${escapeTg(t.class_id || "-")}, ${escapeTg(t.due_date || "-")})`);
+    await tgSendMessage(chatId, `📚 <b>Tugas aktif</b>\n${lines.join("\n")}`);
+    return { ok: true, reply: "tugas" };
+  }
+  if (cmd === "nilai") {
+    let rows;
+    if (link.student_id) {
+      rows = (await db.execute({ sql: "SELECT subject, score, type, created_at FROM assessments WHERE student_id = ? ORDER BY created_at DESC LIMIT 15", args: [link.student_id] })).rows;
+    } else if (link.class_id) {
+      rows = (await db.execute({ sql: `SELECT a.subject, a.score, a.type, a.created_at, s.name FROM assessments a JOIN students s ON s.id = a.student_id WHERE s.class_id = ? ORDER BY a.created_at DESC LIMIT 15`, args: [link.class_id] })).rows;
+    } else {
+      rows = (await db.execute("SELECT a.subject, a.score, a.type, a.created_at, s.name FROM assessments a LEFT JOIN students s ON s.id = a.student_id ORDER BY a.created_at DESC LIMIT 15")).rows;
+    }
+    if (!rows.length) {
+      await tgSendMessage(chatId, "Belum ada nilai tercatat.");
+      return { ok: true, reply: "nilai-empty" };
+    }
+    const lines = rows.map((r) => `• ${escapeTg(r.name || "")} <b>${escapeTg(r.subject || "-")}</b>: ${escapeTg(String(r.score ?? "-"))} (${escapeTg(r.type || "-")})`);
+    await tgSendMessage(chatId, `📊 <b>Nilai terbaru</b>\n${lines.join("\n")}`);
+    return { ok: true, reply: "nilai" };
+  }
+  if (cmd === "tanya" || cmd === "ai" || cmd === "ask") {
+    if (!rest) {
+      await tgSendMessage(chatId, "Tulis pertanyaan setelah perintah. Contoh: <code>/tanya ringkas absensi hari ini</code>");
+      return { ok: true, reply: "tanya-empty" };
+    }
+    const reply = await tgAskEdura(rest, link);
+    await tgSendMessage(chatId, reply);
+    return { ok: true, reply: "tanya" };
+  }
+  if (cmd === "start" || cmd === "menu" || cmd === "help" || cmd === "bantuan") {
+    const profile = await tgBotProfileText(link);
+    await tgSendMessage(chatId, profile, {
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: "📋 Absensi", callback_data: "cmd:absen" }, { text: "📚 Tugas", callback_data: "cmd:tugas" }],
+          [{ text: "📊 Nilai", callback_data: "cmd:nilai" }, { text: "🤖 Tanya Edura", callback_data: "cmd:tanya" }],
+        ],
+      },
+    });
+    return { ok: true, reply: "menu" };
+  }
+  if (cmd === "id") {
+    await tgSendMessage(chatId, `🆔 <b>Chat ID:</b> <code>${escapeTg(chatId)}</code>\n👤 <b>Akun:</b> ${escapeTg(link.name || link.email)} (${escapeTg(link.role)})`);
+    return { ok: true, reply: "id" };
+  }
+  if (!cmd) {
+    const reply = await tgAskEdura(text, link);
+    await tgSendMessage(chatId, reply);
+    return { ok: true, reply: "ai" };
+  }
+  return { ok: false, ignored: true };
+}
+
 async function handleTelegramUpdate(update) {
+  const cb = update?.callback_query;
+  if (cb) {
+    const chatId = String(cb.message?.chat?.id ?? cb.from?.id ?? "");
+    const data = String(cb.data || "");
+    try {
+      const token = await tgToken();
+      if (token && cb.id) {
+        await fetch(`${TG_API}/bot${token}/answerCallbackQuery`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ callback_query_id: cb.id }),
+        }).catch(() => {});
+      }
+    } catch { /* ignore */ }
+    if (data.startsWith("cmd:")) {
+      const link = await tgLinkByChat(chatId);
+      if (!link) {
+        await tgSendMessage(chatId, "Akun belum dikaitkan. Buka <b>Pengaturan → Integrasi → Kaitkan akun Telegram</b>.");
+        return { ok: true, reply: "cb-unlinked" };
+      }
+      const cmd = data.slice(4);
+      if (cmd === "tanya") {
+        await tgSendMessage(chatId, "Tulis pertanyaanmu langsung di chat ini, atau pakai <code>/tanya pertanyaan</code>.");
+        return { ok: true, reply: "cb-tanya" };
+      }
+      return await tgHandleLinkedMessage(link, chatId, cmd, "", cb.from?.username || "");
+    }
+    return { ok: true, ignored: true };
+  }
   const msg = update?.message || update?.edited_message || update?.channel_post;
   if (!msg) return { ok: true, ignored: true };
   const chatId = String(msg.chat?.id ?? "");
@@ -1976,21 +2184,50 @@ async function handleTelegramUpdate(update) {
   if (!chatId || !text) return { ok: true, ignored: true };
   const cmd = (text.match(/^\/(\w+)(?:@\w+)?/) || [])[1]?.toLowerCase() || "";
   const rest = text.replace(/^\/(\w+)(?:@\w+)?\s*/i, "").trim();
+  const fromUsername = msg.from?.username || "";
+
+  // Linking deep link: /start <CODE> or /kaitkan <CODE>
+  if ((cmd === "start" || cmd === "kaitkan") && rest && /^[A-Za-z0-9]{4,10}$/.test(rest)) {
+    const linked = await linkTelegramAccount(chatId, rest, fromUsername);
+    if (linked) {
+      const row = (await db.execute({ sql: "SELECT * FROM telegram_links WHERE chat_id = ?", args: [String(chatId)] })).rows[0] || {
+        role: linked.role, email: linked.email, name: linked.name, student_id: linked.studentId, class_id: linked.classId,
+      };
+      await tgSendMessage(chatId, await tgBotProfileText(row));
+      return { ok: true, reply: "linked" };
+    }
+    await tgSendMessage(chatId, "❌ Kode tautan tidak valid atau sudah kedaluwarsa. Ambil kode baru di <b>Pengaturan → Integrasi → Kaitkan akun Telegram</b>.");
+    return { ok: true, reply: "link-invalid" };
+  }
+
+  // If this chat is linked to a web account, serve role-aware commands.
+  const link = !(await isTgOwnerChat(chatId)) ? await tgLinkByChat(chatId) : null;
+  if (link && (cmd || text)) {
+    const out = await tgHandleLinkedMessage(link, chatId, cmd, rest, chatTitle);
+    if (out && !out.ignored) return out;
+  }
 
   if (!cmd) return { ok: true, ignored: true };
 
   if (cmd === "start" || cmd === "id" || cmd === "help" || cmd === "bantuan") {
     const isOwner = await isTgOwnerChat(chatId);
+    const bot = (await metaGet("telegram_bot")) || "bot";
     const reply =
       `🆔 <b>Chat ID:</b> <code>${escapeTg(chatId)}</code>\n` +
       `🏷 <b>Nama:</b> ${escapeTg(chatTitle)}\n` +
-      `🔑 <b>Status:</b> ${isOwner ? "grup data / owner" : "belum diizinkan"}\n\n` +
+      `🔑 <b>Status:</b> ${isOwner ? "grup data / owner" : "belum dikaitkan ke akun web"}\n\n` +
+      `<b>Kaitkan akun web</b>\n` +
+      `Buka <b>Pengaturan → Integrasi → Kaitkan akun Telegram</b> di web, lalu tekan Start pada bot @${escapeTg(bot)}.\n\n` +
       `<b>Perintah</b>\n` +
-      `/murid — tambah murid + akun wali (satu murid per baris)\n` +
-      `/akun — ringkasan jumlah akun\n` +
+      `/kaitkan KODE — kaitkan akun web ke chat ini\n` +
+      `/absen — absensi hari ini\n` +
+      `/tugas — tugas aktif\n` +
+      `/nilai — nilai terbaru\n` +
+      `/tanya pertanyaan — tanya Edura AI\n` +
+      `/lepas — lepas tautan akun\n` +
       `/id — tampilkan chat ID\n` +
-      `/owner KODE — daftarkan grup ini sebagai grup owner\n\n` +
-      `Format /murid: <code>Nama | Kelas | Nama Wali | Hubungan | No HP | TTL</code>`;
+      `/murid — tambah murid + akun wali (khusus grup owner)\n` +
+      `/owner KODE — daftarkan grup ini sebagai grup owner`;
     await tgSendMessage(chatId, reply);
     return { ok: true, reply: "info" };
   }
@@ -2010,7 +2247,8 @@ async function handleTelegramUpdate(update) {
     const counts = await accountRolesCount();
     const lines = Object.entries(counts).map(([r, n]) => `• ${r}: ${n}`).join("\n") || "Belum ada akun.";
     const students = (await db.execute("SELECT COUNT(*) AS n FROM students")).rows[0]?.n || 0;
-    await tgSendMessage(chatId, `<b>Ringkasan akun</b>\n${lines}\n• siswa: ${students}`);
+    const links = (await db.execute("SELECT COUNT(*) AS n FROM telegram_links")).rows[0]?.n || 0;
+    await tgSendMessage(chatId, `<b>Ringkasan akun</b>\n${lines}\n• siswa: ${students}\n• Telegram tertaut: ${links}`);
     return { ok: true, reply: "akun" };
   }
 
@@ -2121,6 +2359,27 @@ app.post("/api/telegram/poll", requireRole(ACCOUNT_ADMIN), async (_req, res) => 
 
 
 
+/** Registers the visible command list in the Telegram chat menu. */
+async function tgSetCommands(token) {
+  const commands = [
+    { command: "start", description: "Mulai & lihat menu" },
+    { command: "kaitkan", description: "Kaitkan akun web (kode dari Pengaturan)" },
+    { command: "absen", description: "Absensi hari ini" },
+    { command: "tugas", description: "Tugas aktif" },
+    { command: "nilai", description: "Nilai terbaru" },
+    { command: "anak", description: "Data anak (wali murid)" },
+    { command: "tanya", description: "Tanya Edura AI" },
+    { command: "lepas", description: "Lepas tautan akun" },
+    { command: "id", description: "Lihat chat ID" },
+  ];
+  const r = await fetch(`${TG_API}/bot${token}/setMyCommands`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ commands }),
+  });
+  return r.ok;
+}
+
 app.post("/api/telegram/connect", async (req, res) => {
   const token = String(req.body?.token || "").trim();
   if (!/^\d{6,12}:[\w-]{20,}$/.test(token)) return res.status(400).json({ ok: false, error: "Format token BotFather tidak valid" });
@@ -2130,16 +2389,152 @@ app.post("/api/telegram/connect", async (req, res) => {
     if (!r.ok || !data.ok) return res.status(400).json({ ok: false, error: data.description || "Token ditolak Telegram" });
     await metaSet("telegram_token", token);
     await metaSet("telegram_bot", data.result?.username || "");
+    await tgSetCommands(token).catch(() => {});
     res.json({ ok: true, botUsername: data.result?.username, botName: data.result?.first_name, id: data.result?.id });
   } catch (err) {
     res.status(502).json({ ok: false, error: String(err.message || err) });
   }
 });
 
+/* ---- Telegram per-account linking + role-aware bot ---- */
+
+async function tgLinkCodes() {
+  try {
+    const raw = await metaGet("telegram_link_codes");
+    const map = raw ? JSON.parse(raw) : {};
+    const now = Date.now();
+    const out = {};
+    for (const [k, v] of Object.entries(map)) if (v && v.exp > now) out[k] = v;
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+async function tgLinkSaveCodes(map) {
+  await metaSet("telegram_link_codes", JSON.stringify(map));
+}
+
+function tgLinkMakeCode() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let out = "";
+  for (let i = 0; i < 6; i++) out += alphabet[crypto.randomInt(alphabet.length)];
+  return out;
+}
+
+async function tgLinkByChat(chatId) {
+  try {
+    const r = await db.execute({ sql: "SELECT * FROM telegram_links WHERE chat_id = ? LIMIT 1", args: [String(chatId)] });
+    return r.rows[0] || null;
+  } catch {
+    return null;
+  }
+}
+
+async function tgLinksByEmail(email) {
+  try {
+    const r = await db.execute({ sql: "SELECT * FROM telegram_links WHERE lower(email) = lower(?) ORDER BY linked_at DESC", args: [String(email || "")] });
+    return r.rows || [];
+  } catch {
+    return [];
+  }
+}
+
+async function tgBotUsername() {
+  const token = await tgToken();
+  if (!token) return (await metaGet("telegram_bot")) || "";
+  try {
+    const r = await fetch(`${TG_API}/bot${token}/getMe`);
+    const data = await r.json().catch(() => ({}));
+    if (data?.ok && data.result?.username) {
+      await metaSet("telegram_bot", data.result.username);
+      return data.result.username;
+    }
+  } catch {
+    /* fall back to cached */
+  }
+  return (await metaGet("telegram_bot")) || "";
+}
+
+async function tgChannelUsername() {
+  const saved = (await metaGet("telegram_channel")) || "";
+  if (saved) return saved.replace(/^@/, "");
+  const chat = (await metaGet("telegram_chat_id")) || "";
+  return chat.startsWith("@") ? chat.replace(/^@/, "") : "";
+}
+
+app.post("/api/telegram/link-code", requireRole(ROLES), async (req, res) => {
+  try {
+    const who = req.caller || caller(req);
+    const bot = await tgBotUsername();
+    if (!bot) return res.status(400).json({ ok: false, error: "Bot Telegram belum tersambung. Minta admin menyambungkan token BotFather dulu." });
+    const codes = await tgLinkCodes();
+    const code = tgLinkMakeCode();
+    const exp = Date.now() + 15 * 60 * 1000;
+    codes[code] = {
+      email: who.email || "",
+      role: who.role || "",
+      name: who.name || who.email || "",
+      classId: who.classId || "",
+      studentId: who.studentId || "",
+      exp,
+    };
+    // keep the map small
+    const entries = Object.entries(codes).sort((a, b) => b[1].exp - a[1].exp).slice(0, 30);
+    await tgLinkSaveCodes(Object.fromEntries(entries));
+    res.json({
+      ok: true,
+      code,
+      expiresAt: exp,
+      botUsername: bot,
+      deepLink: `https://t.me/${bot}?start=${code}`,
+      channel: await tgChannelUsername(),
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
+app.get("/api/telegram/link-status", requireRole(ROLES), async (req, res) => {
+  try {
+    const who = req.caller || caller(req);
+    const links = await tgLinksByEmail(who.email || "");
+    const primary = links[0] || null;
+    res.json({
+      ok: true,
+      linked: Boolean(primary),
+      link: primary ? { chatId: String(primary.chat_id), username: primary.username || "", linkedAt: primary.linked_at || "" } : null,
+      botUsername: await tgBotUsername(),
+      channel: await tgChannelUsername(),
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
+app.post("/api/telegram/unlink", requireRole(ROLES), async (req, res) => {
+  try {
+    const who = req.caller || caller(req);
+    await db.execute({ sql: "DELETE FROM telegram_links WHERE lower(email) = lower(?)", args: [who.email || ""] });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
+app.post("/api/telegram/channel", requireRole(ADMIN_ROLES), async (req, res) => {
+  const raw = String(req.body?.channel || "").trim().replace(/^https?:\/\/t\.me\//i, "").replace(/^@/, "");
+  if (raw && !/^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(raw)) {
+    return res.status(400).json({ ok: false, error: "Username channel tidak valid (contoh: sdnceng09)" });
+  }
+  await metaSet("telegram_channel", raw);
+  res.json({ ok: true, channel: raw });
+});
+
 app.get("/api/telegram/status", async (_req, res) => {
   try {
     const token = await metaGet("telegram_token");
-    if (!token) return res.json({ ok: true, connected: false, chatId: (await metaGet("telegram_chat_id")) || "", ownerCode: await ensureOwnerCode(), ownerChats: await tgOwnerChatIds(), webhookUrl: "" });
+    if (!token) return res.json({ ok: true, connected: false, chatId: (await metaGet("telegram_chat_id")) || "", ownerCode: await ensureOwnerCode(), ownerChats: await tgOwnerChatIds(), webhookUrl: "", channel: await tgChannelUsername() });
     const r = await fetch(`${TG_API}/bot${token}/getMe`);
     const data = await r.json().catch(() => ({}));
     res.json({
@@ -2151,6 +2546,8 @@ app.get("/api/telegram/status", async (_req, res) => {
       ownerCode: await ensureOwnerCode(),
       ownerChats: await tgOwnerChatIds(),
       dataChatId: (await metaGet("telegram_data_chat_id")) || "",
+      botUsername: data.result?.username || (await metaGet("telegram_bot")) || "",
+      channel: await tgChannelUsername(),
     });
   } catch {
     res.json({ ok: true, connected: false });
