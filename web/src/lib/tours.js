@@ -170,6 +170,23 @@ export function buildTour(role, allowedRoutes = [], { mobile = false } = {}) {
     steps.push({ title: label, body, target: PAGE_HEADING, path, demo: DEMO_BY_PATH[path] || "list" });
   }
 
+  if (allowedRoutes.includes("/integrasi")) {
+    steps.push(
+      {
+        title: "Kaitkan akun Telegram",
+        body: "Tekan 'Kaitkan akun Telegram' lalu tekan Start di bot. Setelah terkait, bot mengirim absensi, pengumuman, nilai, tugas, kegiatan, dan surat izin ke chat pribadimu sesuai peran — dan kamu bisa bertanya lewat /tanya.",
+        target: '[data-tour="tg-link"]',
+        demo: "notif",
+      },
+      {
+        title: "Channel sekolah & riwayat kirim",
+        body: "Tombol 'Gabung channel' membuka channel pengumuman sekolah. Admin juga melihat riwayat Notifikasi Telegram terbaru beserta status terkirim, menunggu, atau gagal.",
+        target: '[data-tour="tg-outbox"]',
+        demo: "notif",
+      }
+    );
+  }
+
   steps.push(
     {
       title: "Edura AI",

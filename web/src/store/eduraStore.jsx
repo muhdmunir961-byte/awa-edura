@@ -958,6 +958,7 @@ export function EduraProvider({ children }) {
           ownerCode: tgRes.data.ownerCode || "",
           ownerChats: tgRes.data.ownerChats || [],
           dataChatId: tgRes.data.dataChatId || "",
+          channel: tgRes.data.channel || prev.channel || "",
         }));
       }
 
@@ -984,9 +985,15 @@ export function EduraProvider({ children }) {
     const onOffline = () => setOffline(true);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+    // While offline the queue keeps growing; retry every 20s so scans sync
+    // automatically once the school Wi-Fi or mobile data returns.
+    const retry = setInterval(() => {
+      if (queueRef.current.length && !flushingRef.current) flushQueue();
+    }, 20000);
     return () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
+      clearInterval(retry);
     };
   }, [flushQueue]);
 

@@ -5,6 +5,7 @@ import dns from "node:dns/promises";
 import net from "node:net";
 import { createClient } from "@libsql/client";
 import { ROLES, escapeTg, generatePassword, hashPassword, normalizeClassId, parentEmail, parseRoster, parseStudentLine, randomQr, verifyPassword } from "./accounts.js";
+import { buildEventText, nextAttempt, resolveRecipients } from "./notify.js";
 
 const app = express();
 
@@ -82,6 +83,7 @@ CREATE TABLE IF NOT EXISTS activity_signups (id TEXT PRIMARY KEY, activity_id TE
 CREATE TABLE IF NOT EXISTS merits (id TEXT PRIMARY KEY, student_id TEXT, activity_id TEXT, points INTEGER DEFAULT 0, reason TEXT, badge TEXT, created_at TEXT, created_by TEXT);
 CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT, password_hash TEXT, role TEXT, name TEXT, class_id TEXT, student_id TEXT, active INTEGER DEFAULT 1, created_at TEXT, created_by TEXT, source TEXT DEFAULT 'app');
 CREATE TABLE IF NOT EXISTS telegram_links (chat_id TEXT PRIMARY KEY, email TEXT, role TEXT, name TEXT, class_id TEXT, student_id TEXT, username TEXT, linked_at TEXT);
+CREATE TABLE IF NOT EXISTS telegram_outbox (id TEXT PRIMARY KEY, chat_id TEXT, kind TEXT, text TEXT, status TEXT DEFAULT 'pending', attempts INTEGER DEFAULT 0, error TEXT, created_at TEXT, sent_at TEXT, next_at INTEGER DEFAULT 0);
 `;
 
 const STATE_TABLES = [
@@ -1444,6 +1446,13 @@ app.post("/api/state/:table", requireRole(WRITE_ROLES.concat(["wali_murid"])), a
   }
   try {
     const keys = Object.keys(body).filter((k) => /^[a-z_][a-z0-9_]*$/i.test(k));
+    let oldRow = null;
+    if (["attendance", "task_submissions", "leave_letters", "announcements", "info_posts", "assessments", "tasks", "activities"].includes(t)) {
+      try {
+        const prev = await db.execute({ sql: `SELECT * FROM ${t} WHERE id = ?`, args: [body.id] });
+        oldRow = prev.rows[0] || null;
+      } catch { /* table/row may be new */ }
+    }
     const cols = keys.join(", ");
     const marks = keys.map(() => "?").join(", ");
     const updates = keys.filter((k) => k !== "id").map((k) => `${k} = excluded.${k}`).join(", ");
@@ -1452,10 +1461,138 @@ app.post("/api/state/:table", requireRole(WRITE_ROLES.concat(["wali_murid"])), a
       args: keys.map((k) => body[k]),
     });
     res.json({ ok: true, id: body.id });
+    // Push personal Telegram events for meaningful state changes (best effort).
+    queueStateTelegramEvent(t, body, oldRow).catch(() => {});
   } catch (err) {
     res.status(500).json({ ok: false, error: String(err) });
   }
 });
+
+/** Builds and queues a personal Telegram event from a state-table change. */
+async function queueStateTelegramEvent(t, body, oldRow) {
+  const kindOfStudent = async (studentId) => {
+    if (!studentId) return null;
+    const r = await db.execute({ sql: "SELECT id, name, class_id FROM students WHERE id = ?", args: [studentId] });
+    return r.rows[0] || null;
+  };
+  if (t === "attendance") {
+    const st = await kindOfStudent(body.student_id);
+    if (!st) return;
+    const statusLabel = { hadir: "Hadir", terlambat: "Terlambat", izin: "Izin", sakit: "Sakit", alpa: "Alpa" }[body.status] || body.status || "Tercatat";
+    if (!oldRow) {
+      const late = Number(body.late_minutes || 0);
+      await queueTelegramEvent({
+        kind: "attendance",
+        role: "student",
+        studentId: st.id,
+        classId: st.class_id,
+        title: `Kehadiran ${st.name}`,
+        message: `${st.name} ${statusLabel} pukul ${body.time_in || "-"}${late > 0 ? ` (terlambat ${late} menit)` : ""}.`,
+      });
+    } else if (body.time_out && !oldRow.time_out) {
+      await queueTelegramEvent({
+        kind: "attendance",
+        role: "student",
+        studentId: st.id,
+        classId: st.class_id,
+        title: `Pulang ${st.name}`,
+        message: `${st.name} pulang pukul ${body.time_out}.`,
+      });
+    } else if (oldRow.status && body.status && oldRow.status !== body.status) {
+      await queueTelegramEvent({
+        kind: "attendance",
+        role: "student",
+        studentId: st.id,
+        classId: st.class_id,
+        title: `Koreksi kehadiran ${st.name}`,
+        message: `Status berubah: ${oldRow.status} → ${statusLabel}.`,
+      });
+    }
+    return;
+  }
+  if (t === "announcements" && !oldRow) {
+    await queueTelegramEvent({
+      kind: "announcement",
+      role: "broadcast",
+      title: String(body.title || "Pengumuman"),
+      message: String(body.body || "").slice(0, 900),
+    });
+    return;
+  }
+  if (t === "info_posts" && !oldRow) {
+    await queueTelegramEvent({
+      kind: "info",
+      role: "broadcast",
+      title: String(body.title || "Info sekolah"),
+      message: String(body.body || "").slice(0, 900),
+    });
+    return;
+  }
+  if (t === "assessments" && !oldRow && body.type === "siswa") {
+    const st = await kindOfStudent(body.student_id);
+    if (!st) return;
+    await queueTelegramEvent({
+      kind: "assessment",
+      role: "student",
+      studentId: st.id,
+      classId: st.class_id,
+      title: `Nilai baru ${st.name}`,
+      message: `${body.subject || "Mata pelajaran"}: ${body.score ?? "-"}${body.note ? ` — ${body.note}` : ""}`,
+    });
+    return;
+  }
+  if (t === "task_submissions" && oldRow) {
+    const statusChanged = oldRow.status !== body.status;
+    const scoreChanged = String(oldRow.score ?? "") !== String(body.score ?? "");
+    if ((statusChanged || scoreChanged) && ["dinilai", "perlu_perbaikan"].includes(body.status)) {
+      const st = await kindOfStudent(body.student_id);
+      if (!st) return;
+      const msg = body.status === "perlu_perbaikan"
+        ? `Tugas perlu diperbaiki${body.feedback ? `: ${body.feedback}` : "."}`
+        : `Nilai tugas: ${body.score ?? "-"}${body.feedback ? ` — ${body.feedback}` : ""}`;
+      await queueTelegramEvent({
+        kind: "task_submission",
+        role: "student",
+        studentId: st.id,
+        classId: st.class_id,
+        title: `Tugas ${st.name}`,
+        message: msg,
+      });
+    }
+    return;
+  }
+  if (t === "leave_letters" && oldRow && oldRow.status !== body.status && ["disetujui", "ditolak"].includes(body.status)) {
+    const st = await kindOfStudent(body.student_id);
+    if (!st) return;
+    await queueTelegramEvent({
+      kind: "leave",
+      role: "student",
+      studentId: st.id,
+      classId: st.class_id,
+      title: `Surat izin ${st.name}`,
+      message: `Permohonan ${body.type || "izin"} ${body.status === "disetujui" ? "disetujui" : "ditolak"} untuk ${body.date || body.start_date || "-"}.`,
+    });
+    return;
+  }
+  if (t === "tasks" && !oldRow) {
+    await queueTelegramEvent({
+      kind: "task",
+      role: "class",
+      classId: body.class_id || "",
+      title: `Tugas baru kelas ${body.class_id || "-"}`,
+      message: `${body.subject || "-"}: ${body.title || "-"}${body.due_date ? ` · batas ${body.due_date}` : ""}`,
+    });
+    return;
+  }
+  if (t === "activities" && !oldRow) {
+    const scope = String(body.class_scope || "").trim();
+    if (scope && scope !== "Semua" && scope !== "semua") {
+      await queueTelegramEvent({ kind: "info", role: "class", classId: scope, title: `Kegiatan: ${body.title || "-"}`, message: `${body.date || "-"} ${body.start_time || ""} · ${body.place || "-"}` });
+    } else {
+      await queueTelegramEvent({ kind: "info", role: "broadcast", title: `Kegiatan: ${body.title || "-"}`, message: `${body.date || "-"} ${body.start_time || ""} · ${body.place || "-"}` });
+    }
+  }
+}
 
 app.delete("/api/state/:table/:id", requireRole(ADMIN_ROLES), async (req, res) => {
   const { table, id } = req.params;
@@ -2463,7 +2600,7 @@ async function tgChannelUsername() {
   return chat.startsWith("@") ? chat.replace(/^@/, "") : "";
 }
 
-app.post("/api/telegram/link-code", requireRole(ROLES), async (req, res) => {
+app.post("/api/telegram/link-code", rateLimit, requireRole(ROLES), async (req, res) => {
   try {
     const who = req.caller || caller(req);
     const bot = await tgBotUsername();
@@ -2554,7 +2691,127 @@ app.get("/api/telegram/status", async (_req, res) => {
   }
 });
 
-app.post("/api/telegram/send", async (req, res) => {
+const OUTBOX_MAX_ATTEMPTS = 3;
+
+/** Delivers one outbox row via Telegram and records the outcome. */
+async function tgDeliverOutboxRow(row) {
+  const token = await tgToken();
+  if (!token) {
+    await db.execute({ sql: "UPDATE telegram_outbox SET status = 'gagal', error = ? WHERE id = ?", args: ["Bot Telegram belum tersambung", row.id] });
+    return false;
+  }
+  try {
+    const r = await fetch(`${TG_API}/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chat_id: row.chat_id, text: row.text, parse_mode: "HTML", disable_web_page_preview: true }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !data.ok) {
+      const err = data.description || `Telegram ${r.status}`;
+      const plan = nextAttempt(row.attempts, err);
+      await db.execute({
+        sql: "UPDATE telegram_outbox SET status = ?, attempts = ?, error = ?, next_at = ?, sent_at = ? WHERE id = ?",
+        args: [plan.done ? "gagal" : "pending", plan.attempts, String(err).slice(0, 300), plan.done ? 0 : Date.now() + plan.delayMs, plan.done ? "" : row.sent_at || "", row.id],
+      });
+      return false;
+    }
+    await db.execute({
+      sql: "UPDATE telegram_outbox SET status = 'terkirim', attempts = ?, error = '', sent_at = ?, next_at = 0 WHERE id = ?",
+      args: [Number(row.attempts || 0) + 1, new Date().toISOString(), row.id],
+    });
+    return true;
+  } catch (err) {
+    const plan = nextAttempt(row.attempts, err.message || err);
+    await db.execute({
+      sql: "UPDATE telegram_outbox SET status = ?, attempts = ?, error = ?, next_at = ? WHERE id = ?",
+      args: [plan.done ? "gagal" : "pending", plan.attempts, String(err.message || err).slice(0, 300), plan.done ? 0 : Date.now() + plan.delayMs, row.id],
+    });
+    return false;
+  }
+}
+
+/** Processes due outbox rows (scheduler + immediately after queueing). */
+async function processTelegramOutbox(limit = 20) {
+  try {
+    const rs = await db.execute({
+      sql: "SELECT * FROM telegram_outbox WHERE status = 'pending' AND next_at <= ? ORDER BY created_at ASC LIMIT ?",
+      args: [Date.now(), limit],
+    });
+    let sent = 0;
+    for (const row of rs.rows) {
+      if (await tgDeliverOutboxRow(row)) sent += 1;
+    }
+    return sent;
+  } catch {
+    return 0;
+  }
+}
+
+/** Queues a role/student/class/broadcast event to linked personal chats. */
+async function queueTelegramEvent(event, schoolName = "") {
+  try {
+    const token = await tgToken();
+    if (!token) return { ok: false, queued: 0, sent: 0, error: "Bot Telegram belum tersambung" };
+    const links = (await db.execute("SELECT chat_id, email, role, class_id, student_id, name FROM telegram_links")).rows || [];
+    const recipients = resolveRecipients(links, event);
+    if (!recipients.length) return { ok: true, queued: 0, sent: 0 };
+    const school = schoolName || (await metaGet("school_name")) || "Sekolah";
+    const text = buildEventText(event, school);
+    const now = Date.now();
+    const ids = [];
+    for (const chatId of recipients) {
+      const id = `tgq-${now.toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
+      ids.push(id);
+      await db.execute({
+        sql: "INSERT INTO telegram_outbox (id, chat_id, kind, text, status, attempts, error, created_at, sent_at, next_at) VALUES (?, ?, ?, ?, 'pending', 0, '', ?, '', 0)",
+        args: [id, chatId, event.kind || "info", text, new Date(now).toISOString()],
+      });
+    }
+    const sent = await processTelegramOutbox(30);
+    return { ok: true, queued: recipients.length, sent };
+  } catch (err) {
+    return { ok: false, queued: 0, sent: 0, error: String(err.message || err) };
+  }
+}
+
+app.post("/api/telegram/notify", rateLimit, requireRole(WRITE_ROLES), async (req, res) => {
+  const body = req.body || {};
+  if (!body.title && !body.message) return res.status(400).json({ ok: false, error: "title atau message wajib" });
+  const result = await queueTelegramEvent({
+    kind: String(body.kind || "info"),
+    role: String(body.role || "student"),
+    studentId: body.studentId ? String(body.studentId) : "",
+    classId: body.classId ? String(body.classId) : "",
+    title: String(body.title || "").slice(0, 200),
+    message: String(body.message || "").slice(0, 1500),
+  });
+  res.json(result);
+});
+
+app.get("/api/telegram/outbox", requireRole(ADMIN_ROLES), async (req, res) => {
+  try {
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 30));
+    const rs = await db.execute({ sql: "SELECT * FROM telegram_outbox ORDER BY created_at DESC LIMIT ?", args: [limit] });
+    res.json({
+      ok: true,
+      items: (rs.rows || []).map((r) => ({
+        id: r.id,
+        chatId: r.chat_id,
+        kind: r.kind,
+        status: r.status,
+        attempts: Number(r.attempts || 0),
+        error: r.error || "",
+        createdAt: r.created_at || "",
+        sentAt: r.sent_at || "",
+      })),
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
+app.post("/api/telegram/send", requireRole(ADMIN_ROLES), async (req, res) => {
   try {
     const token = await metaGet("telegram_token");
     if (!token) return res.status(400).json({ ok: false, error: "Bot Telegram belum tersambung" });
@@ -2692,6 +2949,7 @@ async function runScheduler() {
   if (!SCHEDULER_ON || schedulerBusy) return;
   schedulerBusy = true;
   try {
+    await processTelegramOutbox(20);
     const { date, hh, mm } = wibParts();
     const nowMs = Date.now();
 

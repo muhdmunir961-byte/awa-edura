@@ -1,7 +1,5 @@
 import React, { useEffect, useState } from "react";
 import AppShell from "../components/AppShell";
-import GlassSelect from "../components/GlassSelect";
-import { QrSvg } from "../components/QrSvg";
 import { RichText } from "../components/RichText";
 import { Skeleton } from "../components/Skeleton";
 import Icon from "../components/Icon";
@@ -9,6 +7,7 @@ import { useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
 import { chatKindLabel, normalizeChatId, validateChatId } from "../lib/telegramChat";
 import { BOT_COMMANDS_ROLE, botDeepLink, channelLink } from "../lib/tgLink";
+import { api } from "../lib/api";
 
 const BOT_MENU = [
   { label: "Cek Absen Anak", prompt: "Ringkas absensi hari ini" },
@@ -27,8 +26,6 @@ export default function IntegrasiPage({ navigate }) {
     createTvAccount,
     updateTvAccount,
     removeTvAccount,
-    baileys,
-    regeneratePairingCode,
     askEduraAi,
     toast,
     telegram,
@@ -40,7 +37,6 @@ export default function IntegrasiPage({ navigate }) {
     pollTelegram,
     saveTelegramChatId,
     reportTelegramDisconnect,
-    createAnnouncement,
     role,
     user,
   } = useEdura();
@@ -52,8 +48,6 @@ export default function IntegrasiPage({ navigate }) {
   const [botBusy, setBotBusy] = useState(false);
   const [tvLabel, setTvLabel] = useState("TV Ruang Guru");
   const [tvUser, setTvUser] = useState("tv.guru09");
-  const [waChannel, setWaChannel] = useState(baileys.channels[0]);
-  const [waMsg, setWaMsg] = useState("Info resmi sekolah: seluruh wali murid mohon memantau notifikasi absensi pagi sebelum 06.30.");
   const [tgToken, setTgToken] = useState("");
   const [tgBusy, setTgBusy] = useState(false);
   const [tgError, setTgError] = useState("");
@@ -86,6 +80,17 @@ export default function IntegrasiPage({ navigate }) {
   const [linkCopied, setLinkCopied] = useState("");
   const [channelInput, setChannelInput] = useState(telegram.channel || "");
   const [channelBusy, setChannelBusy] = useState(false);
+  const [outbox, setOutbox] = useState([]);
+  const [outboxBusy, setOutboxBusy] = useState(false);
+
+  const loadOutbox = async () => {
+    setOutboxBusy(true);
+    try {
+      const res = await api.telegramOutbox(12);
+      if (res?.ok && Array.isArray(res.items)) setOutbox(res.items);
+    } catch { /* ignore */ }
+    setOutboxBusy(false);
+  };
 
   const loadLinkStatus = async () => {
     const data = await fetchTelegramLinkStatus();
@@ -105,6 +110,7 @@ export default function IntegrasiPage({ navigate }) {
 
   useEffect(() => {
     loadLinkStatus();
+    if (["owner", "edura_admin", "admin"].includes(role)) loadOutbox();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -193,22 +199,6 @@ export default function IntegrasiPage({ navigate }) {
       return;
     }
     createTvAccount(tvLabel.trim() || "TV Sekolah", tvUser.trim());
-  };
-
-  const sendWaBroadcast = (e) => {
-    e.preventDefault();
-    if (waMsg.trim().length < 8) {
-      toast("Pesan terlalu pendek.", "warn");
-      return;
-    }
-    createAnnouncement({
-      title: `WA · ${waChannel}`,
-      target: "Semua Wali Murid",
-      schedule: "Kirim Sekarang",
-      body: waMsg.trim(),
-      photoUrl: "",
-    });
-    toast(`Dicatat sebagai pengumuman (${waChannel}). WhatsApp belum tersambung — pesan tidak dikirim.`, "warn");
   };
 
   const submitTelegram = async (e) => {
@@ -563,6 +553,39 @@ export default function IntegrasiPage({ navigate }) {
         </section>
 
         <section className="lg:col-span-6 glass-card p-5 space-y-4">
+          {["owner", "edura_admin", "admin"].includes(role) && (
+            <div className="glass-tile p-3.5 space-y-2.5" data-tour="tg-outbox">
+              <div className="flex items-center justify-between gap-2">
+                <span className="t-300 font-extrabold block">Notifikasi Telegram terbaru</span>
+                <button type="button" onClick={loadOutbox} disabled={outboxBusy} className="btn btn-ghost btn-sm">
+                  {outboxBusy ? "Memuat…" : "Segarkan"}
+                </button>
+              </div>
+              <p className="t-200 text-[var(--text-muted)]">
+                Event absensi, pengumuman, nilai, tugas, kegiatan, dan surat izin dikirim otomatis ke chat pribadi akun yang tertaut (sesuai peran). Gagal kirim dicoba ulang otomatis.
+              </p>
+              {outbox.length === 0 ? (
+                <p className="t-200 text-[var(--text-muted)]">Belum ada riwayat pengiriman pribadi.</p>
+              ) : (
+                <div className="max-h-[200px] overflow-y-auto scroll-thin space-y-1.5">
+                  {outbox.map((o) => (
+                    <div key={o.id} className="flex items-center justify-between gap-2 inset rounded-xl px-3 py-2">
+                      <span className="min-w-0">
+                        <span className="t-200 font-bold block truncate">{o.kind} → {o.chatId}</span>
+                        <span className="t-100 text-[var(--text-muted)] block truncate">
+                          {o.error ? o.error : o.sentAt ? new Date(o.sentAt).toLocaleString("id-ID") : o.createdAt ? new Date(o.createdAt).toLocaleString("id-ID") : "-"}
+                        </span>
+                      </span>
+                      <span className={`badge ${o.status === "terkirim" ? "badge-ok" : o.status === "gagal" ? "badge-danger" : "badge-warn"}`}>
+                        {o.status === "terkirim" ? "terkirim" : o.status === "gagal" ? "gagal" : "menunggu"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="flex items-center justify-between gap-2">
             <h2 className="t-500 font-extrabold">WhatsApp</h2>
             <span className="badge badge-muted">Segera hadir</span>
