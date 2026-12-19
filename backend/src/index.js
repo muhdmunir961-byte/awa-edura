@@ -991,9 +991,21 @@ app.post("/api/system/settings", async (req, res) => {
     await metaSet("pulang_end", String(pulangEnd).trim());
   }
   if (telegramChatId !== undefined) {
-    const clean = String(telegramChatId).trim();
-    if (clean && !/^-?\d{5,20}$|^@[A-Za-z0-9_]{4,}$/.test(clean)) {
-      return res.status(400).json({ error: "Chat ID harus angka (mis. -100123456789) atau @channel" });
+    let clean = String(telegramChatId).trim();
+    // t.me/username → @username ; bare username → @username
+    const link = clean.match(/^(?:https?:\/\/)?(?:t\.me|telegram\.me)\/([A-Za-z0-9_]{4,})\/?$/i);
+    if (link) clean = `@${link[1]}`;
+    else if (/^[A-Za-z][A-Za-z0-9_]{3,}$/.test(clean)) clean = `@${clean}`;
+    if (clean) {
+      const isChannel = /^@[A-Za-z0-9_]{4,}$/.test(clean);
+      const isGroup = /^-100\d{6,}$/.test(clean);
+      const isPrivate = /^\d{5,15}$/.test(clean);
+      if (!isChannel && !isGroup && !isPrivate) {
+        const msg = /^-\d+$/.test(clean)
+          ? "Chatroom/grup perlu awalan -100 (contoh -1001234567890). Channel publik pakai @username."
+          : "Format salah: pakai @username untuk channel, atau -100… untuk grup/chatroom.";
+        return res.status(400).json({ error: msg });
+      }
     }
     await metaSet("telegram_chat_id", clean);
   }

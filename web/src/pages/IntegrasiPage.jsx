@@ -7,6 +7,7 @@ import { Skeleton } from "../components/Skeleton";
 import Icon from "../components/Icon";
 import { useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
+import { chatKindLabel, normalizeChatId, validateChatId } from "../lib/telegramChat";
 
 const BOT_MENU = [
   { label: "Cek Absen Anak", prompt: "Ringkas absensi hari ini" },
@@ -51,6 +52,8 @@ export default function IntegrasiPage({ navigate }) {
   const [tgBusy, setTgBusy] = useState(false);
   const [tgError, setTgError] = useState("");
   const [chatId, setChatId] = useState(telegram.chatId || "");
+  const [chatError, setChatError] = useState("");
+  const chatCheck = validateChatId(chatId);
   const [chatBusy, setChatBusy] = useState(false);
   const [dataChat, setDataChat] = useState(telegram.dataChatId || "");
   const [hookBusy, setHookBusy] = useState(false);
@@ -160,8 +163,15 @@ export default function IntegrasiPage({ navigate }) {
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              const check = validateChatId(chatId);
+              if (!check.ok) {
+                setChatError(check.error);
+                return;
+              }
+              setChatError("");
+              setChatId(check.value);
               setChatBusy(true);
-              await saveTelegramChatId(chatId);
+              await saveTelegramChatId(check.value);
               setChatBusy(false);
             }}
             className="glass-tile p-3.5 space-y-2.5"
@@ -174,16 +184,37 @@ export default function IntegrasiPage({ navigate }) {
                 id="tg-chat"
                 type="text"
                 value={chatId}
-                onChange={(e) => setChatId(e.target.value)}
-                placeholder="-1001234567890 atau @SDNCB09_Info"
+                onChange={(e) => {
+                  setChatId(e.target.value);
+                  setChatError("");
+                }}
+                onBlur={() => {
+                  const check = validateChatId(chatId);
+                  if (check.ok && check.value && check.value !== chatId) setChatId(check.value);
+                }}
+                placeholder="@sdnceng09 atau -1001234567890"
+                aria-invalid={chatError ? "true" : undefined}
+                aria-describedby="tg-chat-hint"
                 className="flex-1 glass-input rounded-2xl px-4 py-2.5 t-300 mono min-w-0"
               />
-              <button type="submit" disabled={chatBusy} className="btn btn-primary btn-sm shrink-0">
+              <button type="submit" disabled={chatBusy || (chatId.trim() !== "" && !chatCheck.ok)} className="btn btn-primary btn-sm shrink-0">
                 {chatBusy ? "Menyimpan…" : "Simpan"}
               </button>
             </div>
-            <p className="t-200 text-[var(--text-muted)]">
-              Penjadwal mengirim pengingat tugas (H-1 19.00 dan 06.00 WIB) ke channel ini. Tanpa chat ID, pengingat hanya masuk ke daftar notifikasi dengan status gagal.
+            {chatError || (chatId.trim() && !chatCheck.ok) ? (
+              <p role="alert" className="badge badge-danger w-full justify-start py-2 px-3 whitespace-normal text-left">
+                <Icon name="alert" size={12} className="shrink-0" />
+                <span>{chatError || chatCheck.error}</span>
+              </p>
+            ) : chatId.trim() && chatCheck.ok ? (
+              <p className="badge badge-ok">
+                {chatCheck.kind === "channel" ? "Channel" : chatCheck.kind === "group" ? "Grup / chatroom" : "Chat pribadi"}: <span className="mono">{chatCheck.value}</span>
+              </p>
+            ) : null}
+            <p id="tg-chat-hint" className="t-200 text-[var(--text-muted)]">
+              <strong className="text-[var(--text-main)]">Channel</strong> pakai <code className="mono">@username</code> (contoh <code className="mono">@sdnceng09</code>),{" "}
+              <strong className="text-[var(--text-main)]">grup / chatroom</strong> pakai <code className="mono">-100…</code> (contoh <code className="mono">-1001234567890</code>).
+              Penjadwal mengirim pengingat tugas (H-1 19.00 dan 06.00 WIB) ke channel ini; tanpa chat ID pengingat hanya masuk daftar notifikasi dengan status gagal.
             </p>
           </form>
 
@@ -210,7 +241,20 @@ export default function IntegrasiPage({ navigate }) {
             <div className="flex flex-wrap items-end gap-2">
               <div className="flex-1 min-w-[160px]">
                 <label htmlFor="tg-data-chat" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Chat ID grup data (opsional)</label>
-                <input id="tg-data-chat" value={dataChat} onChange={(e) => setDataChat(e.target.value)} placeholder="-1001234567890" className="w-full glass-input rounded-xl px-3.5 py-2.5 t-200 mono" />
+                <input
+                  id="tg-data-chat"
+                  value={dataChat}
+                  onChange={(e) => setDataChat(e.target.value)}
+                  onBlur={() => {
+                    const check = validateChatId(dataChat);
+                    if (check.ok && check.value && check.value !== dataChat) setDataChat(check.value);
+                  }}
+                  placeholder="-1001234567890 (grup/chatroom)"
+                  className="w-full glass-input rounded-xl px-3.5 py-2.5 t-200 mono"
+                />
+                {dataChat.trim() && !validateChatId(dataChat).ok && (
+                  <p role="alert" className="t-200 fg-danger mt-1.5">{validateChatId(dataChat).error}</p>
+                )}
               </div>
               <button
                 type="button"
@@ -219,7 +263,7 @@ export default function IntegrasiPage({ navigate }) {
                   await setupTelegramWebhook(dataChat.trim());
                   setHookBusy(false);
                 }}
-                disabled={hookBusy || !telegram.connected}
+                disabled={hookBusy || !telegram.connected || (dataChat.trim() !== "" && !validateChatId(dataChat).ok)}
                 className="btn btn-primary btn-sm"
               >
                 {hookBusy ? "Mendaftar…" : telegram.webhookUrl ? "Perbarui webhook" : "Aktifkan webhook"}
