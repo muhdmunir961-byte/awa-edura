@@ -4,6 +4,7 @@
   "description": "AWA EDURA \u2014 school attendance app (web + backend)",
   "scripts": {
     "test": "node --test web/tests/",
+    "test:api": "node --test web/tests/api.integration.test.mjs",
     "test:web": "npm --prefix web test",
     "build": "npm --prefix web run build"
   },

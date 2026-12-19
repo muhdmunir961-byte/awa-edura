@@ -282,17 +282,19 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              aria-label="Cari cepat (Ctrl K)"
+              aria-label={t("searchQuick") + " (Ctrl K)"}
+              data-tour="quick-search"
               className="glass-tile h-11 px-3.5 rounded-full hidden sm:flex items-center gap-2 cursor-pointer"
             >
               <Icon name="search" size={15} />
-              <span className="t-200 font-bold hidden md:inline">Cari cepat</span>
+              <span className="t-200 font-bold hidden md:inline">{t("searchQuick")}</span>
               <kbd className="t-100 mono hidden md:inline opacity-60">Ctrl K</kbd>
             </button>
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              aria-label="Cari cepat"
+              aria-label={t("searchQuick")}
+              data-tour="quick-search-mobile"
               className="glass-tile w-11 h-11 rounded-full grid place-items-center cursor-pointer sm:hidden"
             >
               <Icon name="search" size={16} />

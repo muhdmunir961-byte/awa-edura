@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import AppShell from "../components/AppShell";
 import GlassSelect from "../components/GlassSelect";
 import Dialog from "../components/Dialog";
@@ -33,6 +33,11 @@ export default function SiswaPage({ navigate }) {
   const [importAccounts, setImportAccounts] = useState(true);
   const [form, setForm] = useState({ ...emptyForm, classId: "" });
   const [formError, setFormError] = useState("");
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 24;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount);
+  const paged = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   const openProfile = (stu) => {
     try {
       window.dispatchEvent(new CustomEvent(OPEN_STUDENT_EVENT, { detail: stu }));
@@ -47,6 +52,9 @@ export default function SiswaPage({ navigate }) {
       return true;
     });
   }, [students, filterClass, filterStatus, query]);
+  useEffect(() => {
+    setPage(1);
+  }, [query, filterClass, filterStatus]);
 
   const handlePhotoUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -171,8 +179,9 @@ export default function SiswaPage({ navigate }) {
           )}
         </div>
       ) : (
+        <div className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filtered.map((stu) => {
+          {paged.map((stu) => {
             const origIdx = students.findIndex((s) => s.id === stu.id);
             return (
               <article key={stu.id} className="glass-card p-5 flex flex-col items-center text-center">
@@ -259,6 +268,23 @@ export default function SiswaPage({ navigate }) {
               </article>
             );
           })}
+        </div>
+        {pageCount > 1 && (
+          <nav className="glass-card p-3 flex flex-wrap items-center justify-between gap-2" aria-label="Halaman daftar siswa">
+            <span className="t-200 text-[var(--text-muted)]">
+              Menampilkan {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(filtered.length, safePage * PAGE_SIZE)} dari {filtered.length} siswa
+            </span>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={safePage <= 1} className="btn btn-ghost btn-sm">
+                Sebelumnya
+              </button>
+              <span className="t-200 font-bold num">{safePage} / {pageCount}</span>
+              <button type="button" onClick={() => setPage((p) => Math.min(pageCount, p + 1))} disabled={safePage >= pageCount} className="btn btn-ghost btn-sm">
+                Berikutnya
+              </button>
+            </div>
+          </nav>
+        )}
         </div>
       )}
 

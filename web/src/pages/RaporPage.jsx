@@ -64,8 +64,8 @@ export default function RaporPage({ navigate }) {
     <AppShell
       route="/rapor"
       navigate={navigate}
-      title="Rapor siswa"
-      subtitle="Ringkasan kehadiran, nilai mapel, tugas, dan apresiasi — siap dicetak menjadi PDF."
+      title={t("raporTitle")}
+      subtitle={t("raporSub")}
       actions={
         <button type="button" onClick={() => window.print()} disabled={!student} className="btn btn-primary btn-sm no-print">
           <Icon name="printer" size={14} /> Cetak / PDF

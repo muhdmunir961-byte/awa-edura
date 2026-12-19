@@ -75,6 +75,7 @@ const TABS = [
   { id: "pengumuman", label: "Pengumuman" },
   { id: "ai", label: "Agen AI" },
   { id: "audit", label: "Audit log" },
+  { id: "backup", label: "Backup" },
   { id: "reset", label: "Bersihkan data" },
 ];
 
@@ -147,10 +148,65 @@ export default function PengaturanPage({ navigate }) {
   const [openAgent, setOpenAgent] = useState(selectedAgentId || aiAgents[0]?.id);
   const [expandedAudit, setExpandedAudit] = useState(false);
   const [tab, setTab] = useState("sekolah");
+  useEffect(() => {
+    if (tab === "backup" && ["owner", "edura_admin"].includes(user.role)) loadBackups();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
   const [zoomOn, setZoomOn] = useState(() => isZoomAllowed());
   const [clearPick, setClearPick] = useState([]);
   const [clearConfirm, setClearConfirm] = useState("");
   const [clearBusy, setClearBusy] = useState(false);
+  const [backupState, setBackupState] = useState({ loading: true, lastAt: "", items: [] });
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [restoreId, setRestoreId] = useState("");
+  const [restoreConfirm, setRestoreConfirm] = useState("");
+  const [backupMsg, setBackupMsg] = useState("");
+
+  const loadBackups = async () => {
+    const res = await settle(api.backups());
+    if (res.ok && res.data?.ok) setBackupState({ loading: false, lastAt: res.data.lastAt || "", items: res.data.items || [] });
+    else setBackupState((s) => ({ ...s, loading: false }));
+  };
+  const makeBackup = async () => {
+    setBackupBusy(true);
+    const res = await settle(api.createBackup("manual"));
+    setBackupBusy(false);
+    if (res.ok && res.data?.ok) {
+      setBackupMsg(`Backup dibuat: ${Math.round((res.data.backup?.size || 0) / 1024)} KB.`);
+      toast("Backup database dibuat.", "ok");
+      loadBackups();
+    } else toast(res.error?.message || res.data?.error || "Gagal membuat backup.", "danger");
+  };
+  const downloadBackup = async (id) => {
+    const res = await settle(api.backupDetail(id));
+    if (!res.ok || !res.data?.ok) return toast("Gagal mengunduh backup.", "danger");
+    const blob = new Blob([JSON.stringify(res.data.data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `edura-backup-${id}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast("Backup diunduh.", "ok");
+  };
+  const runRestore = async (id) => {
+    if (restoreConfirm.trim().toUpperCase() !== "PULIHKAN") return;
+    setBackupBusy(true);
+    setBackupMsg("");
+    const res = await settle(api.restoreBackup(id, restoreConfirm));
+    setBackupBusy(false);
+    if (res.ok && res.data?.ok) {
+      setBackupMsg("Backup berhasil dipulihkan.");
+      toast("Data berhasil dipulihkan dari backup.", "ok");
+      setRestoreId("");
+      setRestoreConfirm("");
+      await refresh();
+    } else {
+      const msg = res.error?.message || res.data?.error || "Gagal memulihkan backup.";
+      setBackupMsg(msg);
+      toast(msg, "danger");
+    }
+  };
   const [clearMsg, setClearMsg] = useState("");
 
   const toggleClearPick = (id) => setClearPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
@@ -1134,6 +1190,68 @@ export default function PengaturanPage({ navigate }) {
 
           </div>
         </div>
+      )}
+
+      {activeTab === "backup" && (
+      <div className="glass-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="t-500 font-extrabold">Backup database</h2>
+            <p className="t-300 text-[var(--text-muted)]">
+              Snapshot otomatis setiap hari (disimpan 7 terakhir) dan manual kapan saja. Unduh berkas JSON untuk arsip di luar server, atau pulihkan dari snapshot.
+            </p>
+          </div>
+          <button type="button" onClick={makeBackup} disabled={backupBusy} className="btn btn-primary btn-sm shrink-0">
+            <Icon name="download" size={14} /> {backupBusy ? "Membuat…" : "Buat backup sekarang"}
+          </button>
+        </div>
+        <p className="t-200 text-[var(--text-muted)]">
+          Terakhir: {backupState.lastAt ? new Date(backupState.lastAt).toLocaleString("id-ID") : "belum pernah"}
+        </p>
+        {backupState.loading ? (
+          <p className="t-300 text-[var(--text-muted)]">Memuat daftar backup…</p>
+        ) : backupState.items.length === 0 ? (
+          <p className="glass-tile p-4 t-300 text-center text-[var(--text-muted)]">Belum ada backup. Tekan “Buat backup sekarang”.</p>
+        ) : (
+          <div className="space-y-2">
+            {backupState.items.map((b) => (
+              <div key={b.id} className="glass-tile p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="min-w-0">
+                    <span className="t-300 font-bold block truncate">{new Date(b.createdAt).toLocaleString("id-ID")}</span>
+                    <span className="t-100 mono text-[var(--text-muted)] block truncate">{b.id} · {Math.round(b.size / 1024)} KB</span>
+                  </span>
+                  <span className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button type="button" onClick={() => downloadBackup(b.id)} className="btn btn-ghost btn-sm">
+                      <Icon name="download" size={13} /> Unduh JSON
+                    </button>
+                    <button type="button" onClick={() => { setRestoreId(restoreId === b.id ? "" : b.id); setRestoreConfirm(""); }} className="btn btn-ghost btn-sm">
+                      Pulihkan
+                    </button>
+                  </span>
+                </div>
+                {restoreId === b.id && (
+                  <div className="inset rounded-xl p-3 space-y-2">
+                    <p className="t-200 fg-warn font-bold">Pemulihan akan mengganti tabel yang ada dengan isi backup. Ketik PULIHKAN untuk melanjutkan.</p>
+                    <input
+                      type="text"
+                      value={restoreConfirm}
+                      onChange={(e) => setRestoreConfirm(e.target.value)}
+                      placeholder="PULIHKAN"
+                      aria-label="Konfirmasi pemulihan backup"
+                      className="w-full glass-input rounded-2xl px-4 py-2.5 t-300 mono"
+                    />
+                    <button type="button" onClick={() => runRestore(b.id)} disabled={backupBusy || restoreConfirm.trim().toUpperCase() !== "PULIHKAN"} className="btn btn-danger btn-sm w-full">
+                      {backupBusy ? "Memulihkan…" : "Pulihkan dari backup ini"}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        {backupMsg && <p role="status" className="t-200 font-bold fg-ok">{backupMsg}</p>}
+      </div>
       )}
 
       {activeTab === "reset" && (

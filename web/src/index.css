@@ -2,7 +2,7 @@
 
 @font-face {
   font-family: "Inter";
-  src: url("/assets/InterVariable.ttf") format("truetype");
+  src: url("/assets/InterVariable.woff2") format("woff2");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;

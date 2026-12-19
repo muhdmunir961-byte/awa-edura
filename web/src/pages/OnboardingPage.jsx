@@ -5,6 +5,7 @@ import GlassSelect from "../components/GlassSelect";
 import { compressImageFile } from "../lib/image";
 import { api, settle } from "../lib/api";
 import { useEdura } from "../store/eduraStore";
+import { useT } from "../i18n/translations";
 
 const STEPS = [
   { id: "sekolah", label: "Identitas sekolah" },
@@ -22,6 +23,8 @@ const STAFF_ROLES = [
 ];
 
 export default function OnboardingPage({ navigate }) {
+  const { lang } = useEdura();
+  const t = useT(lang);
   const { school, saveSchool, classes, addClass, updateClassWali, addGalleryItem, gallery, user, toast, refresh } = useEdura();
   const [step, setStep] = useState(0);
   const [schoolForm, setSchoolForm] = useState({ name: school.name || "", entryCutoff: school.entryCutoff || "06.30", pulangStart: school.pulangStart || "12.30", pulangEnd: school.pulangEnd || "14.00" });
@@ -126,7 +129,7 @@ export default function OnboardingPage({ navigate }) {
   const back = () => setStep((s) => Math.max(0, s - 1));
 
   return (
-    <AppShell route="/mulai" navigate={navigate} title="Persediaan sekolah" subtitle="Siapkan sekolah dalam 5 langkah — boleh diulang kapan saja.">
+    <AppShell route="/mulai" navigate={navigate} title={t("mulaiTitle")} subtitle={t("mulaiSub")}>
       <section className="glass-card p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="t-200 font-extrabold uppercase tracking-wide text-[var(--text-muted)]">Langkah {step + 1} dari {STEPS.length} · {STEPS[step].label}</span>

@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS merits (id TEXT PRIMARY KEY, student_id TEXT, activit
 CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT, password_hash TEXT, role TEXT, name TEXT, class_id TEXT, student_id TEXT, active INTEGER DEFAULT 1, created_at TEXT, created_by TEXT, source TEXT DEFAULT 'app');
 CREATE TABLE IF NOT EXISTS telegram_links (chat_id TEXT PRIMARY KEY, email TEXT, role TEXT, name TEXT, class_id TEXT, student_id TEXT, username TEXT, linked_at TEXT);
 CREATE TABLE IF NOT EXISTS telegram_outbox (id TEXT PRIMARY KEY, chat_id TEXT, kind TEXT, text TEXT, status TEXT DEFAULT 'pending', attempts INTEGER DEFAULT 0, error TEXT, created_at TEXT, sent_at TEXT, next_at INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS backups (id TEXT PRIMARY KEY, created_at TEXT, size INTEGER DEFAULT 0, data TEXT);
 `;
 
 const STATE_TABLES = [
@@ -1464,6 +1465,123 @@ const CLEAR_GROUPS = {
   ai: { label: "Riwayat AI", tables: ["ai_chat", "ai_usage"] },
   accounts: { label: "Akun login staf & wali murid", tables: [] },
 };
+
+/* ---- database backups (owner only) ---- */
+
+const BACKUP_KEEP = 7;
+const BACKUP_SECRET_KEY = /token|secret|password|api_?key|owner_code|webhook/i;
+const BACKUP_TABLES = [...STATE_TABLES, "accounts"];
+
+async function createBackupRow(note = "") {
+  const tables = {};
+  for (const t of BACKUP_TABLES) {
+    try {
+      const rs = await db.execute(`SELECT * FROM ${t}`);
+      tables[t] = rs.rows || [];
+    } catch {
+      tables[t] = [];
+    }
+  }
+  const metaRs = await db.execute("SELECT key, value FROM meta");
+  const meta = {};
+  for (const row of metaRs.rows || []) {
+    if (BACKUP_SECRET_KEY.test(String(row.key))) continue;
+    meta[row.key] = row.value;
+  }
+  const payload = { app: "awa-edura", version: 1, createdAt: new Date().toISOString(), note, tables, meta };
+  const data = JSON.stringify(payload);
+  const id = `bkp-${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}-${crypto.randomBytes(2).toString("hex")}`;
+  await db.execute({
+    sql: "INSERT INTO backups (id, created_at, size, data) VALUES (?, ?, ?, ?)",
+    args: [id, payload.createdAt, data.length, data],
+  });
+  try {
+    const old = await db.execute({
+      sql: "SELECT id FROM backups ORDER BY created_at DESC LIMIT -1 OFFSET ?",
+      args: [BACKUP_KEEP],
+    });
+    for (const row of old.rows || []) {
+      await db.execute({ sql: "DELETE FROM backups WHERE id = ?", args: [row.id] });
+    }
+  } catch { /* retention best effort */ }
+  await metaSet("backup_last_at", payload.createdAt);
+  return { id, createdAt: payload.createdAt, size: data.length, tables: Object.fromEntries(Object.entries(tables).map(([k, v]) => [k, v.length])) };
+}
+
+app.get("/api/system/backups", requireRole(["owner", "edura_admin"]), async (_req, res) => {
+  try {
+    const rs = await db.execute("SELECT id, created_at, size FROM backups ORDER BY created_at DESC LIMIT 20");
+    const rows = rs.rows || [];
+    res.json({
+      ok: true,
+      lastAt: (await metaGet("backup_last_at")) || "",
+      schedule: "harian (otomatis)",
+      keep: BACKUP_KEEP,
+      items: (rows || []).map((r) => ({ id: r.id, createdAt: r.created_at, size: Number(r.size || 0) })),
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
+app.post("/api/system/backups", requireRole(["owner", "edura_admin"]), async (req, res) => {
+  try {
+    const backup = await createBackupRow(String(req.body?.note || "").slice(0, 120));
+    res.json({ ok: true, backup });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
+app.get("/api/system/backups/:id", requireRole(["owner", "edura_admin"]), async (req, res) => {
+  try {
+    const rs = await db.execute({ sql: "SELECT * FROM backups WHERE id = ?", args: [req.params.id] });
+    if (!rs.rows[0]) return res.status(404).json({ ok: false, error: "Backup tidak ditemukan" });
+    res.json({ ok: true, id: rs.rows[0].id, createdAt: rs.rows[0].created_at, data: JSON.parse(rs.rows[0].data) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
+app.post("/api/system/backups/:id/restore", requireRole(["owner", "edura_admin"]), async (req, res) => {
+  if (String(req.body?.confirm || "").trim().toUpperCase() !== "PULIHKAN") {
+    return res.status(400).json({ ok: false, error: 'Ketik "PULIHKAN" untuk memulihkan backup.' });
+  }
+  try {
+    const rs = await db.execute({ sql: "SELECT * FROM backups WHERE id = ?", args: [req.params.id] });
+    if (!rs.rows[0]) return res.status(404).json({ ok: false, error: "Backup tidak ditemukan" });
+    const payload = JSON.parse(rs.rows[0].data);
+    const restored = {};
+    for (const [t, rows] of Object.entries(payload.tables || {})) {
+      if (!BACKUP_TABLES.includes(t) || !Array.isArray(rows)) continue;
+      await db.execute(`DELETE FROM ${t}`);
+      const colsRs = await db.execute(`PRAGMA table_info(${t})`);
+      const cols = new Set((colsRs.rows || []).map((c) => String(c.name)));
+      for (const row of rows) {
+        const keys = Object.keys(row).filter((k) => cols.has(k));
+        if (!keys.length) continue;
+        try {
+          await db.execute({
+            sql: `INSERT INTO ${t} (${keys.join(", ")}) VALUES (${keys.map(() => "?").join(", ")})`,
+            args: keys.map((k) => row[k]),
+          });
+        } catch { /* skip conflicted row */ }
+      }
+      restored[t] = rows.length;
+    }
+    for (const [k, v] of Object.entries(payload.meta || {})) {
+      if (BACKUP_SECRET_KEY.test(k)) continue;
+      await metaSet(k, v);
+    }
+    await db.execute({
+      sql: "INSERT INTO audit_log (id, time, actor, action, detail) VALUES (?, ?, ?, ?, ?)",
+      args: [`aud-restore-${Date.now().toString(36)}`, wibParts().hhmm, req.caller?.email || "owner", "Pulihkan Backup", `Dari ${payload.createdAt || "-"}`],
+    });
+    res.json({ ok: true, restored });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err.message || err) });
+  }
+});
 
 app.post("/api/system/clear-data", requireRole(["owner", "edura_admin"]), async (req, res) => {
   const who = req.caller || caller(req);
@@ -3066,6 +3184,17 @@ async function runScheduler() {
   try {
     await processTelegramOutbox(20);
     const { date, hh, mm } = wibParts();
+    // Daily automatic snapshot (kept 7 days, owner can download/restore).
+    if ((await metaGet("backup_last_date")) !== date) {
+      try {
+        const info = await createBackupRow("otomatis harian");
+        await metaSet("backup_last_date", date);
+        await db.execute({
+          sql: "INSERT INTO audit_log (id, time, actor, action, detail) VALUES (?, ?, ?, ?, ?)",
+          args: [`aud-bkp-${Date.now().toString(36)}`, hh + ":" + mm, "Penjadwal EDURA", "Backup Harian", `${info.id} · ${Math.round(info.size / 1024)} KB`],
+        });
+      } catch { /* never block scheduler */ }
+    }
     const nowMs = Date.now();
 
     // daily reset of pulang mode shortly after midnight WIB

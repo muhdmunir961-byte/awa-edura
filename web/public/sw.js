@@ -1,6 +1,6 @@
 /* EDURA service worker — cache the app shell, serve static assets from cache,
    network-first for navigation so a new deploy is picked up on the next visit. */
-const VERSION = "edura-v7";
+const VERSION = "edura-v8";
 const SHELL = [
   "/",
   "/index.html",
@@ -8,7 +8,7 @@ const SHELL = [
   "/assets/sdn-cb-logo.svg",
   "/assets/awa-mark.svg",
   "/assets/awa-logo.svg",
-  "/assets/InterVariable.ttf",
+  "/assets/InterVariable.woff2",
 ];
 
 self.addEventListener("install", (event) => {

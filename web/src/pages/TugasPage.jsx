@@ -93,8 +93,8 @@ export default function TugasPage({ navigate }) {
     <AppShell
       route="/tugas"
       navigate={navigate}
-      title="Tugas kelas"
-      subtitle={isParent ? "Lihat tugas dari wali kelas, kirim jawaban, dan baca penilaian guru." : "Pantau tugas per kelas dan nilai pengumpulan siswa."}
+      title={t("tugasTitle")}
+      subtitle={isParent ? t("tugasSubParent") : t("tugasSub")}
     >
       {hydrating ? (
         <p className="glass-card p-6 text-center t-300 text-[var(--text-muted)]" role="status">Memuat tugas…</p>
