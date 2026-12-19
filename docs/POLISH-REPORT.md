@@ -488,6 +488,39 @@ press scale `matrix(0.965…)`, `/version.json` sepadan build, soft update reloa
 suite lain 0 gagal (pages 30, features 15, system 20, notif 6, ai 10, akun 6, axe 6, jadual 6,
 scanrole 5). Deploy: Pages `1edc6920` (bundle `index-CJjECH9M.js`, `/version.json` → `mxtojphd`).
 
+
+## 2m. Peran lain dikemaskan (kepsek, wali kelas, wali murid)
+
+**API scoping ketat (server)**
+- `GET /api/state/:table` dahulu terbuka tanpa sesi (`SELECT *` penuh) → kini wajib sesi (401 anon)
+  dan dipotong ikut peran sama seperti `/api/state/bundle`.
+- `DELETE /api/state/:table/:id` kini ikut `canWriteTable` (dahulu admin sahaja tetapi semua jadual).
+- `POST /api/attendance/scan` wajib peran (owner/edura_admin/admin/wali/scan) + CSRF; wali hanya
+  boleh scan murid kelasnya sendiri (403 jika kelas lain).
+- `GET /api/attendance/history` wajib sesi; `wali_murid` hanya nampak baris anaknya.
+- `POST /api/state/:table` untuk wali: hanya baris kelasnya (`students`, `guardians`, `attendance`,
+  `assessments` siswa, `leave_letters`); kelas lain → 403. `students`/`guardians` kini boleh
+  ditulis wali (sebelum ini admin sahaja).
+- **Sesi wali/wali_murid tanpa kelas/anak tidak lagi jatuh ke data penuh** (dahulu `scopeRows`
+  pulangkan semua baris) — kini senarai kosong.
+
+**UI per peran**
+- Kepsek (`admin`) mendapat `/pengaturan` tetapi hanya tab **Sekolah & sistem** + **Audit log**
+  (tiada Akun login, Pengumuman, Agen AI, tiada butang maintenance — tanda "Hanya owner").
+- Wali kelas: `/siswa` nampak & boleh edit hanya murid kelasnya (server-scoped); butang pulang
+  manual & aktiviti kekal.
+- Wali murid: nav terhad (`/info`, `/informasi`, `/edura-canvas`, `/notifikasi`, `/kartu-qr`),
+  tiada scan/siswa/kelas/pengaturan; label peran pada halaman Informasi & mesej "halaman tidak
+  tersedia" kini guna nama peran yang boleh dibaca, bukan id mentah (`wali_murid`).
+
+**Verifikasi manual** — curl: anon `state/students`, `attendance/history`, `attendance/scan` → 401;
+wali (HOMEROOM_CLASS=6A) nampak 1 murid, scan kelas sendiri 200 / kelas lain 403, tulis `students`
+→ 403 (sebelum ini 403 kerana table admin; kini boleh tetapi hanya kelasnya); `wali_murid` scan 403;
+`scan` tulis students 403; `admin` GET /api/accounts 403. Playwright suite peran baharu **6/6**
+(tab kepsek, tanda owner-only, wali kelas-scoped + edit, nav wali murid, label peran), suite lain
+0 gagal (pages 30, features 15, system 20, notif 6, ai 10, akun 6, axe 6, jadual 6, scanrole 5,
+ux 6), `node --test` 32/32. Deploy: Coolify `finished`, Pages `b7ebd31b` (bundle `index-DIQYdxLd.js`).
+
 ## 3. Open items (need a decision or a secret)
 
 1. ~~**Backend redeploy.**~~ Done 2026-12-18: Coolify app `awa-edura-api`
