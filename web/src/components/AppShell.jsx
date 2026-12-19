@@ -169,6 +169,7 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
   }, [menuOpen]);
 
   const canScan = allowed.includes("/scan");
+  const showAiFab = route !== "/edura-canvas";
   const centreAction = canScan ? "/scan" : allowed.includes("/edura-canvas") ? "/edura-canvas" : allowed[0];
   const primaryNav = useMemo(() => {
     const first = (allowed[0] || "/").replace("/dashboard/", "/dashboard/");
@@ -499,29 +500,19 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
         {primaryNav.slice(0, 2).map((item) => (
           <DockBtn key={item.path} active={route === item.path} onClick={() => navigate(item.path)} label={item.short || t(item.key)} icon={item.icon} />
         ))}
-        <button
-          type="button"
-          onClick={() => {
-            if (route === "/edura-canvas") {
-              setAiOpen(true);
-            } else if (allowed.includes("/edura-canvas")) {
-              setAiOpen(true);
-            } else if (canScan) {
-              setScanOpen(true);
-            } else {
-              navigate(centreAction);
-            }
-          }}
-          aria-label="Buka Edura AI"
-          aria-haspopup="dialog"
-          title="Edura AI"
-          className="relative w-12 h-12 -mt-6 rounded-full grid place-items-center shadow-2xl cursor-pointer transition active:scale-95 shrink-0 overflow-hidden"
-          style={{ border: "4px solid var(--bg-page)", background: "conic-gradient(from 210deg at 50% 50%, var(--accent), color-mix(in srgb, var(--accent) 45%, #ffffff), var(--accent))" }}
-        >
-          <span className="absolute inset-[3px] rounded-full grid place-items-center" style={{ background: "var(--bg-page)" }}>
-            <SparkMark size={20} />
-          </span>
-        </button>
+        {showAiFab && (
+          <button
+            type="button"
+            onClick={() => setAiOpen(true)}
+            aria-label="Buka Edura AI"
+            aria-haspopup="dialog"
+            title="Edura AI"
+            className="w-12 h-12 -mt-6 rounded-full grid place-items-center shadow-2xl cursor-pointer transition active:scale-95 shrink-0"
+            style={{ border: "4px solid var(--bg-page)", background: "var(--accent)", color: "var(--accent-ink)" }}
+          >
+            <SparkMark size={22} />
+          </button>
+        )}
         {primaryNav.slice(2, 4).map((item) => (
           <DockBtn key={item.path} active={route === item.path} onClick={() => navigate(item.path)} label={item.short || t(item.key)} icon={item.icon} />
         ))}
@@ -562,15 +553,15 @@ function roleLabel(role) {
   );
 }
 
-/* Gemini-style four-point spark, filled with the accent colour. */
+/* Gemini-style four-point spark; inherits currentColor so it stays crisp on
+   the solid accent button in every theme. */
 function SparkMark({ size = 20 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" fill="none">
       <path
         d="M12 1.8c.5 4.9 2.9 7.3 7.8 7.8v.8c-4.9.5-7.3 2.9-7.8 7.8h-.8c-.5-4.9-2.9-7.3-7.8-7.8v-.8c4.9-.5 7.3-2.9 7.8-7.8h.8Z"
-        fill="var(--accent-ink)"
+        fill="currentColor"
       />
-      <path d="M12 8.2c.3 2.4 1.6 3.7 4 4-2.4.3-3.7 1.6-4 4-.3-2.4-1.6-3.7-4-4 2.4-.3 3.7-1.6 4-4Z" fill="var(--accent-ink)" opacity="0.55" />
     </svg>
   );
 }
