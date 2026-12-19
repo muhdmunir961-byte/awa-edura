@@ -536,6 +536,32 @@ ux 6), `node --test` 32/32. Deploy: Coolify `finished`, Pages `b7ebd31b` (bundle
   (pages 30, features 15, system 20, notif 6, ai 10, akun 6, axe 6, jadual 6, scanrole 5, ux 6,
   roles 6). Deploy: Coolify `finished`, Pages `ec8a6754` (bundle `index-CYICqjtC.js`).
 
+
+## 2o. Redesign log masuk (buang gaya "templated AI") + nama sekolah
+
+**Kenapa** — kad hero pastel besar (gradient krim/biru) di atas kad login, nama sekolah
+"SDN..." jadi "Sekolah" (meta `school_name` kosong), dan teks bercampur ID/EN (EN dipilih tapi
+"Masuk sebagai", "Senin–Jumat", "SISTEM AKTIF" masih Indonesia).
+
+**Apa yang berubah**
+- `LoginPage` ditulis semula: dua panel — panel identiti (logo, `AWA EDURA`, nama sekolah, salam,
+  senarai 4 peran + tugas, `Masuk 06.30`, `Senin–Jumat`) dan panel auth (pemilih tema, `ID/EN`,
+  5 kad peran dengan ikon + keterangan + titik amaran jika belum dikonfigurasi, input email/sandi,
+  butang penuh dengan ripple). Kad pastel `.luminous-hero` dibuang dari skrin log masuk.
+- Semua teks dikunci ke kamus i18n (kunci baharu `loginAs`, `loginHeading`, `loginSub`,
+  `roleScanHint`…`roleParentHint`, `weekdays`) — tiada bercampur lagi.
+- `--hero-gradient` ditukar daripada pastel ke gradient gelap satu rona untuk 3 tema gelap
+  (obsidian/emerald/sapphire) — jejak "AI gradient" hilang juga di dashboard, canvas, TV, Integrasi.
+- `school_name` diisi semula di server produksi: **SDN Cengkareng Barat 09 Pagi**
+  (`POST /api/system/settings { schoolName }`).
+- Susun atur responsif: desktop 2 kolum sejajar atas, mobile panel auth dulu kemudian identiti
+  (overflow 0 pada 390/1280).
+
+**Verifikasi manual** — `node --test` 32/32; Playwright semua suite 0 gagal (pages 30, features 15,
+system 20, notif 6, ai 10, akun 6, axe 6, jadual 6, scanrole 5, ux 6, roles 6, import 4) +
+ujian alur login: klik Wali Murid → isi → masuk ke `/informasi` berjaya. Tangkapan live:
+`h1 = SDN Cengkareng Barat 09 Pagi`, Pages `4c5589a4` (bundle `index-DEodhJTt.js`). Commit `e4e952d`.
+
 ## 3. Open items (need a decision or a secret)
 
 1. ~~**Backend redeploy.**~~ Done 2026-12-18: Coolify app `awa-edura-api`
