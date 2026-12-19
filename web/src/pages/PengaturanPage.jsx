@@ -815,10 +815,15 @@ export default function PengaturanPage({ navigate }) {
         <div className="glass-tile p-3.5 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="t-300 font-extrabold">Konfigurasi AI bersama (server)</span>
-            <span className={`badge ${serverAiConfig?.hasKey ? "badge-ok" : "badge-muted"}`}>
-              {serverAiConfig?.hasKey ? `kunci aktif: ${(serverAiConfig.agentIdsWithKey || []).join(", ") || "fallback"}` : "belum ada kunci di server"}
+            <span className={`badge ${serverAiConfig?.hasKey ? "badge-ok" : "badge-muted"} shrink-0`} title={(serverAiConfig?.agentIdsWithKey || []).join(", ")}>
+              {serverAiConfig?.hasKey ? `kunci aktif · ${(serverAiConfig.agentIdsWithKey || []).length || 1} agen` : "belum ada kunci"}
             </span>
           </div>
+          {serverAiConfig?.hasKey && (serverAiConfig.agentIdsWithKey || []).length > 0 && (
+            <p className="t-100 text-[var(--text-muted)] break-words">
+              Agen berkunci: {(serverAiConfig.agentIdsWithKey || []).join(" · ")}
+            </p>
+          )}
           <p className="t-200 text-[var(--text-muted)]">
             Kunci provider tidak disimpan dalam env. Owner / EDURA admin simpan di sini sekali — semua pengguna dan perangkat memakai kunci yang sama, dan kunci tidak dihantar balik ke browser (hanya status ada/tidak).
           </p>

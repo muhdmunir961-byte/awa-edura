@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import Icon from "./Icon";
 import { compressImageFile } from "../lib/image";
+import GlassSelect from "./GlassSelect";
 import { useEdura } from "../store/eduraStore";
 
 const CATEGORIES = ["Pencapaian", "Walkthrough", "Kegiatan", "Fasilitas", "Pengumuman"];
@@ -90,11 +91,7 @@ export default function GalleryManager() {
         <div className="grid grid-cols-2 gap-2.5">
           <div>
             <label htmlFor="gal-category" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Kategori</label>
-            <select id="gal-category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="w-full glass-input rounded-xl px-3 py-2.5 t-300">
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
+            <GlassSelect id="gal-category" value={form.category} onChange={(v) => setForm({ ...form, category: v })} className="w-full" ariaLabel="Kategori foto" options={CATEGORIES.map((c) => ({ value: c, label: c }))} />
           </div>
           <div>
             <label htmlFor="gal-sort" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Urutan</label>
@@ -161,11 +158,7 @@ export default function GalleryManager() {
                     <div className="space-y-2.5 pt-2 border-t border-[var(--border-soft)]">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <input type="text" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} aria-label="Judul foto" className="glass-input rounded-xl px-3 py-2 t-200" />
-                        <select value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })} aria-label="Kategori foto" className="glass-input rounded-xl px-3 py-2 t-200">
-                          {CATEGORIES.map((c) => (
-                            <option key={c} value={c}>{c}</option>
-                          ))}
-                        </select>
+                        <GlassSelect value={draft.category} onChange={(v) => setDraft({ ...draft, category: v })} className="w-full" ariaLabel="Kategori foto" options={CATEGORIES.map((c) => ({ value: c, label: c }))} />
                       </div>
                       <input type="text" value={draft.caption} onChange={(e) => setDraft({ ...draft, caption: e.target.value })} aria-label="Caption foto" placeholder="Caption" className="w-full glass-input rounded-xl px-3 py-2 t-200" />
                       <div className="flex flex-wrap items-center gap-2">

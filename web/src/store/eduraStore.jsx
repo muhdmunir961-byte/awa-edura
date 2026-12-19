@@ -865,7 +865,42 @@ export function EduraProvider({ children }) {
         settle(api.telegramStatus()),
       ]);
       const cfgRes = bundleRes.ok ? await settle(api.aiConfig()) : { ok: false };
-      if (cfgRes.ok && cfgRes.data) setServerAiConfig(cfgRes.data);
+      if (cfgRes.ok && cfgRes.data) {
+        setServerAiConfig(cfgRes.data);
+        // Sync agent list from the server so every device sees the same agents.
+        const cfg = cfgRes.data;
+        if (Array.isArray(cfg.agents) && cfg.agents.length) {
+          const priv = ["owner", "edura_admin"].includes(getUser().role);
+          setAiAgents((prev) => {
+            const localById = new Map(prev.map((a) => [a.id, a]));
+            const merged = cfg.agents.map((sa) => {
+              const local = localById.get(sa.id);
+              if (priv && sa.baseUrl !== undefined) {
+                return {
+                  ...(local || {}),
+                  ...sa,
+                  token: sa.token || local?.token || "",
+                  hasServerKey: Boolean(sa.hasToken),
+                };
+              }
+              // non-owner only gets id/name/supportsVision/hasToken
+              return local ? { ...local, name: sa.name || local.name, supportsVision: Boolean(sa.supportsVision) } : null;
+            }).filter(Boolean);
+            // keep local-only agents when not privileged; for privileged the server is source of truth
+            const next = priv ? merged : [...merged, ...prev.filter((a) => !merged.some((m) => m.id === a.id))];
+            try {
+              localStorage.setItem("edura_ai_agents_v3", JSON.stringify(next));
+            } catch {}
+            return next;
+          });
+          if (cfg.defaultAgentId) {
+            try {
+              localStorage.setItem("edura_agent_selected", cfg.defaultAgentId);
+            } catch {}
+            setSelectedAgentId(cfg.defaultAgentId);
+          }
+        }
+      }
 
       if (bundleRes.ok && bundleRes.data?.rows) {
         applyBundle(bundleRes.data.rows);
@@ -2636,7 +2671,27 @@ export function EduraProvider({ children }) {
       const res = await settle(api.saveAiConfig(payload));
       if (res.ok && res.data?.ok) {
         setServerAiConfig(res.data);
-        toast("Konfigurasi AI disimpan di server — semua pengguna memakai kunci yang sama.", "ok");
+        if (Array.isArray(res.data.agents) && res.data.agents.length) {
+          setAiAgents((prev) => {
+            const serverById = new Map(res.data.agents.map((a) => [a.id, a]));
+            const next = prev.map((a) => {
+              const sa = serverById.get(a.id);
+              if (!sa) return a;
+              return { ...a, ...sa, token: sa.token || a.token || "", hasServerKey: Boolean(sa.hasToken) };
+            });
+            try {
+              localStorage.setItem("edura_ai_agents_v3", JSON.stringify(next));
+            } catch {}
+            return next;
+          });
+        }
+        if (res.data.defaultAgentId) {
+          setSelectedAgentId(res.data.defaultAgentId);
+          try {
+            localStorage.setItem("edura_agent_selected", res.data.defaultAgentId);
+          } catch {}
+        }
+        toast("Konfigurasi AI disimpan di server — semua perangkat memakai agen yang sama.", "ok");
         return true;
       }
       toast(res.error?.message || "Gagal menyimpan konfigurasi AI", "danger");

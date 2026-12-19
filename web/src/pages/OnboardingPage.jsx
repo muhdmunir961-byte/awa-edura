@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import AppShell from "../components/AppShell";
 import Icon from "../components/Icon";
+import GlassSelect from "../components/GlassSelect";
 import { compressImageFile } from "../lib/image";
 import { api, settle } from "../lib/api";
 import { useEdura } from "../store/eduraStore";
@@ -257,9 +258,7 @@ export default function OnboardingPage({ navigate }) {
           <form onSubmit={submitStaff} className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <input type="text" placeholder="Nama lengkap" aria-label="Nama staf" value={staffForm.name} onChange={(e) => setStaffForm({ ...staffForm, name: e.target.value })} className="glass-input rounded-2xl px-4 py-2.5 t-300" />
             <input type="text" placeholder="Email / username" aria-label="Email staf" value={staffForm.email} onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })} className="glass-input rounded-2xl px-4 py-2.5 t-300" />
-            <select aria-label="Peran staf" value={staffForm.role} onChange={(e) => setStaffForm({ ...staffForm, role: e.target.value })} className="glass-input rounded-2xl px-4 py-2.5 t-300">
-              {STAFF_ROLES.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
-            </select>
+            <GlassSelect ariaLabel="Peran staf" value={staffForm.role} onChange={(v) => setStaffForm({ ...staffForm, role: v })} className="w-full" options={STAFF_ROLES.map((r) => ({ value: r.id, label: r.label }))} />
             <input type="text" placeholder="Kata sandi (kosongkan = acak)" aria-label="Kata sandi staf" value={staffForm.password} onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })} className="glass-input rounded-2xl px-4 py-2.5 t-300" />
             <div className="sm:col-span-2 flex justify-end">
               <button type="submit" disabled={staffBusy} className="btn btn-primary btn-sm">{staffBusy ? "Membuat…" : "Buat akun staf"}</button>
