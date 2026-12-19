@@ -20,6 +20,19 @@ const MOBILE = {
 };
 const PAGE_HEADING = "#edura-main h1";
 
+/* Animated fake demo kind per page (see TourDemo.jsx). */
+const DEMO_BY_PATH = {
+  "/dashboard/admin": "stats",
+  "/dashboard/wali-kelas": "stats",
+  "/scan": "scan",
+  "/edura-canvas": "process",
+  "/rekap": "recap",
+  "/pengaturan": "settings",
+  "/notifikasi": "notif",
+  "/tv": "screen",
+  "/integrasi": "screen",
+};
+
 /* Page purpose AND what's inside, written per role. Two short sentences. */
 const ROLE_PAGE_NOTES = {
   owner: {
@@ -127,7 +140,7 @@ export function buildTour(role, allowedRoutes = [], { mobile = false } = {}) {
   const steps = [
     { title: welcomeTitle, body: welcomeBody, target: T.menu },
     { title: "Navigasi utama", body: navBody, target: T.rail },
-    { title: "Notifikasi", body: "Lonceng di kanan atas menampilkan pengumuman, tugas, dan aktivitas terbaru. Angka kecil berarti belum dibaca.", target: T.notif },
+    { title: "Notifikasi", body: "Lonceng di kanan atas menampilkan pengumuman, tugas, dan aktivitas terbaru. Angka kecil berarti belum dibaca.", target: T.notif, demo: "notif" },
   ];
 
   // /tv and /integrasi use full-screen/tab layouts without the app shell.
@@ -139,7 +152,7 @@ export function buildTour(role, allowedRoutes = [], { mobile = false } = {}) {
     const body = Array.isArray(note)
       ? note.join(" ")
       : `${note || meta?.desc || routeDesc(path)}${note || meta?.desc ? "." : ""}`;
-    steps.push({ title: label, body, target: PAGE_HEADING, path });
+    steps.push({ title: label, body, target: PAGE_HEADING, path, demo: DEMO_BY_PATH[path] || "list" });
   }
 
   steps.push(

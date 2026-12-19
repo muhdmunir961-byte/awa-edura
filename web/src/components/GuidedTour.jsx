@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import TourDemo from "./TourDemo";
 
 /* Guided tour: a lightweight spotlight + glass tooltip that walks a role through
    the main parts of the app on first login (and can be replayed from the menu). */
@@ -46,6 +47,34 @@ export default function GuidedTour({ steps = [], step, onStep, onClose }) {
     };
   }, [active, step, measure, selectors]);
 
+  // Lock the page while the tour is open: only the card's buttons are usable.
+  useEffect(() => {
+    if (!active) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    const prevTouch = document.body.style.touchAction;
+    document.body.style.overflow = "hidden";
+    document.body.style.touchAction = "none";
+    const block = (e) => {
+      if (e.cancelable) e.preventDefault();
+    };
+    const onKey = (e) => {
+      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) {
+        // let keyboard users operate buttons inside the card, block page scroll keys
+        if (!e.target?.closest?.('[role="dialog"]')) block(e);
+      }
+    };
+    window.addEventListener("wheel", block, { passive: false });
+    window.addEventListener("touchmove", block, { passive: false });
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.body.style.touchAction = prevTouch;
+      window.removeEventListener("wheel", block);
+      window.removeEventListener("touchmove", block);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [active]);
+
   useEffect(() => {
     if (!active) return undefined;
     const onResize = () => measure();
@@ -72,7 +101,7 @@ export default function GuidedTour({ steps = [], step, onStep, onClose }) {
   const total = steps.length;
   const isLast = step === total - 1;
   const pad = 8;
-  const cardW = 360;
+  const cardW = 380;
   // Measure the real card height so it never leaves the viewport (mobile too).
   const cardH = tipRef.current?.offsetHeight || 250;
   let tipStyle = { left: "50%", top: "50%", transform: "translate(-50%, -50%)" };
@@ -98,8 +127,8 @@ export default function GuidedTour({ steps = [], step, onStep, onClose }) {
 
   return (
     <div className="fixed inset-0 z-[200]" aria-live="polite">
-      {/* Dim layer: spotlight cutout follows the target; clicking the dim skips */}
-      <div className="absolute inset-0 bg-black/55" onClick={() => onClose?.()} aria-hidden="true" />
+      {/* Dim layer blocks every click outside the tour card; only the card's buttons are interactive. */}
+      <div className="absolute inset-0 bg-black/55" aria-hidden="true" />
       {target && (
         <div
           className="absolute rounded-2xl pointer-events-none transition-all duration-200"
@@ -121,7 +150,7 @@ export default function GuidedTour({ steps = [], step, onStep, onClose }) {
         aria-modal="false"
         data-tour-root="1"
         aria-label={`Tur aplikasi, langkah ${step + 1} dari ${total}`}
-        className="glass-card-strong fixed z-[201] p-4 space-y-3 anim-pop-in"
+        className="glass-card-strong fixed z-[201] p-4 space-y-3 anim-pop-in max-h-[calc(100dvh-24px)] overflow-y-auto scroll-thin"
         style={{ ...tipStyle, borderRadius: 22, boxShadow: "0 24px 70px rgba(0,0,0,0.45)" }}
       >
         <div className="flex items-start justify-between gap-2">
@@ -137,6 +166,8 @@ export default function GuidedTour({ steps = [], step, onStep, onClose }) {
           <h2 className="t-500 font-extrabold tracking-tight">{current.title}</h2>
           <p className="t-300 text-[var(--text-muted)] leading-relaxed">{current.body}</p>
         </div>
+
+        {current.demo && <TourDemo kind={current.demo} />}
 
         {/* Progress: dots for short tours, a slim bar for long role tours */}
         {total > 9 ? (

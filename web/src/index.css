@@ -1103,3 +1103,88 @@ a.glass-tile:active {
 @media (prefers-reduced-motion: reduce) {
   .ai-sheet-anim { animation: none; }
 }
+
+/* Tour demo panel — fake animated data inside the tour card */
+.tour-demo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 16px;
+  background: var(--surface-3);
+  border: 1px solid var(--border-soft);
+}
+.tour-tile {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+}
+.tour-caption {
+  font-size: var(--fs-100, 11px);
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+.tour-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+}
+.tour-chip-active {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+  font-weight: 800;
+}
+.tour-in {
+  animation: edura-tour-in 420ms var(--ease-out) both;
+}
+.tour-bar {
+  transform-origin: bottom;
+  animation: edura-tour-bar 700ms var(--ease-out) both;
+}
+.tour-progress {
+  width: 0;
+  animation: edura-tour-progress 1400ms var(--ease-out) 200ms both;
+}
+.tour-scan-ring {
+  animation: edura-tour-ring 1.8s var(--ease-in-out) infinite;
+}
+.tour-bell {
+  animation: edura-tour-bell 1.6s var(--ease-in-out) infinite;
+}
+.tour-count {
+  animation: edura-tour-count 900ms var(--ease-out) both;
+}
+@keyframes edura-tour-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes edura-tour-bar {
+  from { transform: scaleY(0.15); opacity: 0.3; }
+  to { transform: scaleY(1); opacity: 0.85; }
+}
+@keyframes edura-tour-progress {
+  from { width: 0; }
+  to { width: 92%; }
+}
+@keyframes edura-tour-ring {
+  0%, 100% { box-shadow: 0 0 0 0 var(--accent-line); }
+  50% { box-shadow: 0 0 0 6px transparent; }
+}
+@keyframes edura-tour-bell {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-12deg); }
+  40% { transform: rotate(10deg); }
+  60% { transform: rotate(-6deg); }
+  80% { transform: rotate(4deg); }
+}
+@keyframes edura-tour-count {
+  from { opacity: 0; transform: translateY(4px) scale(0.9); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour-in, .tour-bar, .tour-progress, .tour-scan-ring, .tour-bell, .tour-count { animation: none; }
+  .tour-progress { width: 92%; }
+}
