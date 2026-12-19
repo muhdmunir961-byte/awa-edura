@@ -48,3 +48,8 @@ test("retry policy stops on permanent errors or after 3 attempts", () => {
   assert.equal(nextAttempt(0, "Bad Request: chat not found").done, true);
   assert.equal(nextAttempt(0, "Forbidden: bot was blocked by the user").done, true);
 });
+
+test("roles array targets multiple roles (wali kelas & tutor)", () => {
+  assert.deepEqual(resolveRecipients(links, { roles: ["wali", "tutor"] }).sort(), ["3", "5"]);
+  assert.deepEqual(resolveRecipients(links, { role: "wali_murid" }).sort(), ["1", "2"]);
+});

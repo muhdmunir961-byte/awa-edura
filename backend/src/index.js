@@ -134,6 +134,40 @@ async function ensureSchema() {
       /* already exists */
     }
   }
+  // Generic safety net: any column declared in SCHEMA but missing in an older
+  // live database is added automatically (prevents "no column named ...").
+  try {
+    for (const stmt of SCHEMA.split(";").map((x) => x.trim()).filter(Boolean)) {
+      const m = stmt.match(/^CREATE TABLE IF NOT EXISTS\s+(\w+)\s*\(([\s\S]+)\)$/i);
+      if (!m) continue;
+      const table = m[1];
+      const defs = [];
+      for (const part of m[2].split(",")) {
+        const colMatch = part.trim().match(/^(\w+)\s+(.+)$/);
+        if (!colMatch) continue;
+        const col = colMatch[1];
+        const rest = colMatch[2].trim();
+        if (/PRIMARY\s+KEY/i.test(rest) && /^\w+\s+TEXT\s+PRIMARY/i.test(part.trim())) continue;
+        if (/UNIQUE/i.test(rest) && !/DEFAULT/i.test(rest)) continue;
+        defs.push([col, rest]);
+      }
+      if (!defs.length) continue;
+      const info = await db.execute(`PRAGMA table_info(${table})`).catch(() => null);
+      if (!info) continue;
+      const existing = new Set((info.rows || []).map((r) => String(r.name)));
+      if (!existing.size) continue;
+      for (const [col, rest] of defs) {
+        if (existing.has(col)) continue;
+        try {
+          await db.execute(`ALTER TABLE ${table} ADD COLUMN ${col} ${rest}`);
+        } catch {
+          /* best effort */
+        }
+      }
+    }
+  } catch {
+    /* never block boot on migration */
+  }
   // hot-path indexes (idempotent)
   const INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_attendance_student_date ON attendance (student_id, date)",
@@ -1560,11 +1594,25 @@ async function queueStateTelegramEvent(t, body, oldRow) {
     return;
   }
   if (t === "announcements" && !oldRow) {
+    const target = String(body.target || "");
+    let role = "broadcast";
+    let classId = "";
+    let roles = null;
+    const cls = target.match(/([1-6]\s*[ABC])\b/i);
+    if (/semua\s*wali\s*murid/i.test(target)) role = "wali_murid";
+    else if (/semua\s*guru|semua\s*staf/i.test(target)) role = "staff";
+    else if (/wali\s*kelas\s*&\s*tutor|wali\s*kelas\s*dan\s*tutor/i.test(target)) { role = ""; roles = ["wali", "tutor"]; }
+    else if (/admin\s*&\s*owner|admin\s*dan\s*owner/i.test(target)) { role = ""; roles = ["owner", "edura_admin", "admin"]; }
+    else if (/petugas\s*gerbang/i.test(target)) role = "scan";
+    else if (cls) { role = "class"; classId = cls[1].replace(/\s+/g, "").toUpperCase(); }
+    else role = "broadcast";
     await queueTelegramEvent({
       kind: "announcement",
-      role: "broadcast",
+      role,
+      roles,
+      classId,
       title: String(body.title || "Pengumuman"),
-      message: String(body.body || "").slice(0, 900),
+      message: `${target ? `Untuk: ${target}\n` : ""}${String(body.body || "").slice(0, 900)}`,
     });
     return;
   }
@@ -2626,6 +2674,22 @@ async function tgLinksByEmail(email) {
   }
 }
 
+async function tgLinkStats() {
+  try {
+    const r = await db.execute("SELECT role, COUNT(*) AS n FROM telegram_links GROUP BY role");
+    const byRole = {};
+    let total = 0;
+    for (const row of r.rows || []) {
+      const n = Number(row.n || 0);
+      byRole[String(row.role || "")] = n;
+      total += n;
+    }
+    return { total, byRole };
+  } catch {
+    return { total: 0, byRole: {} };
+  }
+}
+
 async function tgBotUsername() {
   const token = await tgToken();
   if (!token) return (await metaGet("telegram_bot")) || "";
@@ -2720,7 +2784,7 @@ app.post("/api/telegram/channel", requireRole(ADMIN_ROLES), async (req, res) => 
 app.get("/api/telegram/status", async (_req, res) => {
   try {
     const token = await metaGet("telegram_token");
-    if (!token) return res.json({ ok: true, connected: false, chatId: (await metaGet("telegram_chat_id")) || "", ownerCode: await ensureOwnerCode(), ownerChats: await tgOwnerChatIds(), webhookUrl: "", channel: await tgChannelUsername() });
+    if (!token) return res.json({ ok: true, connected: false, chatId: (await metaGet("telegram_chat_id")) || "", ownerCode: await ensureOwnerCode(), ownerChats: await tgOwnerChatIds(), webhookUrl: "", channel: await tgChannelUsername(), linkStats: await tgLinkStats() });
     const r = await fetch(`${TG_API}/bot${token}/getMe`);
     const data = await r.json().catch(() => ({}));
     res.json({
@@ -2734,6 +2798,7 @@ app.get("/api/telegram/status", async (_req, res) => {
       dataChatId: (await metaGet("telegram_data_chat_id")) || "",
       botUsername: data.result?.username || (await metaGet("telegram_bot")) || "",
       channel: await tgChannelUsername(),
+      linkStats: await tgLinkStats(),
     });
   } catch {
     res.json({ ok: true, connected: false });

@@ -12,7 +12,7 @@ const SCHEDULES = ["Kirim Sekarang", "Besok, 07.00 WIB", "Jumat, 19.00 WIB"];
 const SUBJECTS = ["Matematika", "Bahasa Indonesia", "IPA", "IPS", "Pendidikan Pancasila", "Seni Budaya", "PJOK"];
 
 export default function PengumumanPage({ navigate }) {
-  const { lang, classes, announcements, tasks, createAnnouncement, deleteAnnouncement, createTask, deleteTask, toggleTaskReminder, hydrating, students, merits, activities } = useEdura();
+  const { lang, classes, announcements, tasks, createAnnouncement, deleteAnnouncement, createTask, deleteTask, toggleTaskReminder, hydrating, students, merits, activities, telegram } = useEdura();
   const t = useT(lang);
   const [tab, setTab] = useState("acara");
 
@@ -56,19 +56,25 @@ export default function PengumumanPage({ navigate }) {
     setTaskForm({ ...taskForm, title: "", dueDate: "" });
   };
 
-  const linkedGuardians = students.filter((s) => s.guardian?.telegramLinked && s.status === "aktif").length;
+  const linkedStats = telegram.linkStats || { total: 0, byRole: {} };
+  const linkedTotal = Number(linkedStats.total || 0);
+  const linkedBreakdown = Object.entries(linkedStats.byRole || {})
+    .filter(([, n]) => Number(n) > 0)
+    .map(([r, n]) => `${n} ${({ wali_murid: "wali murid", wali: "wali kelas", tutor: "tutor", admin: "admin", owner: "owner", edura_admin: "EDURA", scan: "petugas" }[r] || r)}`)
+    .join(", ");
 
   return (
     <AppShell route="/pengumuman" navigate={navigate} title={t("eventsTitle")} subtitle={t("eventsSub")}>
       <p className="t-300 text-[var(--text-muted)] max-w-[70ch]">
-        Satu tempat untuk <strong className="text-[var(--text-main)]">mengumumkan acara ke wali murid</strong> dan{" "}
-        <strong className="text-[var(--text-main)]">memberi tugas per kelas</strong> (dengan pengingat otomatis H-1 19.00 dan
-        06.00 WIB).
+        Halaman ini untuk <strong className="text-[var(--text-main)]">mengirim pengumuman ke semua peran</strong> (wali murid, guru, staf, atau kelas tertentu)
+        dan <strong className="text-[var(--text-main)]">memberi tugas per kelas</strong> dengan pengingat otomatis H-1 19.00 dan 06.00 WIB.
+        Untuk <strong className="text-[var(--text-main)]">acara/kegiatan sekolah</strong> yang ada pendaftaran &amp; scan kehadiran, buka halaman{" "}
+        <button type="button" onClick={() => navigate("/aktiviti")} className="underline font-bold text-[var(--text-main)] cursor-pointer">Aktiviti</button>.
       </p>
 
       <div className="inline-flex glass-card p-1.5 rounded-full" role="tablist" aria-label="Jenis publikasi">
         {[
-          { id: "acara", label: "Acara & pengumuman" },
+          { id: "acara", label: "Pengumuman" },
           { id: "tugas", label: "Tugas per kelas" },
         ].map((item) => (
           <button
@@ -89,21 +95,23 @@ export default function PengumumanPage({ navigate }) {
       {tab === "acara" ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           <form onSubmit={submitAnn} className="lg:col-span-5 glass-card p-5 space-y-3">
-            <h2 className="t-400 font-extrabold">Buat acara / pengumuman</h2>
+            <h2 className="t-400 font-extrabold">Buat pengumuman</h2>
             <p className="t-200 text-[var(--text-muted)]">
-              {linkedGuardians} wali murid sudah tertaut Telegram dan siap menerima pesan.
+              {linkedTotal > 0
+                ? `${linkedTotal} akun sudah tertaut Telegram dan siap menerima pesan${linkedBreakdown ? ` (${linkedBreakdown})` : ""}.`
+                : "Belum ada akun yang tertaut Telegram. Kaitkan di Pengaturan → Integrasi agar pengumuman terkirim ke chat pribadi."}
             </p>
             <input
               type="text"
               required
               value={annForm.title}
               onChange={(e) => setAnnForm({ ...annForm, title: e.target.value })}
-              placeholder="Judul acara atau pengumuman…"
+              placeholder="Judul pengumuman…"
               aria-label="Judul pengumuman"
               className="w-full glass-input rounded-2xl px-4 py-2.5 t-300"
             />
             <div className="grid grid-cols-2 gap-2.5">
-              <GlassSelect value={annForm.target} onChange={(v) => setAnnForm({ ...annForm, target: v })} ariaLabel="Target penerima" options={["Semua Wali Murid", ...classes.map((c) => c.name)]} />
+              <GlassSelect value={annForm.target} onChange={(v) => setAnnForm({ ...annForm, target: v })} ariaLabel="Target penerima" options={["Semua Wali Murid", "Semua Guru & Staf", "Wali Kelas & Tutor", "Admin & Owner", "Petugas Gerbang", "Semua Akun (semua peran)", ...classes.map((c) => c.name)]} />
               <GlassSelect value={annForm.schedule} onChange={(v) => setAnnForm({ ...annForm, schedule: v })} ariaLabel="Jadwal kirim" options={SCHEDULES} />
             </div>
             <button type="button" onClick={() => navigate("/kelas")} className="btn btn-ghost btn-sm w-full justify-center">
@@ -114,7 +122,7 @@ export default function PengumumanPage({ navigate }) {
               required
               value={annForm.body}
               onChange={(e) => setAnnForm({ ...annForm, body: e.target.value })}
-              placeholder="Isi pesan Telegram & channel…"
+              placeholder="Isi pengumuman yang dikirim ke Telegram…"
               aria-label="Isi pengumuman"
               className="w-full glass-input rounded-2xl p-3 t-300"
             />
@@ -133,6 +141,9 @@ export default function PengumumanPage({ navigate }) {
             <button type="submit" className="btn btn-primary w-full">
               Kirim / jadwalkan pengumuman
             </button>
+            <p className="t-100 text-[var(--text-muted)]">
+              Pengumuman dikirim otomatis ke chat Telegram setiap akun yang tertaut sesuai target di atas, dan tercatat di Riwayat pengumuman.
+            </p>
           </form>
 
           <section className="lg:col-span-7 glass-card p-5 space-y-3">
@@ -178,7 +189,7 @@ export default function PengumumanPage({ navigate }) {
           {merits.length > 0 && (
             <section className="lg:col-span-12 glass-card p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="t-400 font-extrabold">Kad apresiasi murid</h2>
+                <h2 className="t-400 font-extrabold">Kartu apresiasi murid</h2>
                 <span className="badge badge-ok num">{merits.length} apresiasi</span>
               </div>
               <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 list-none p-0 m-0">

@@ -25,6 +25,7 @@ export function resolveRecipients(links, event = {}) {
     } else if (role) {
       if (String(l.role || "") === role) hit = true;
     }
+    if (!hit && Array.isArray(event.roles) && event.roles.includes(String(l.role || ""))) hit = true;
     const chat = String(l.chat_id);
     if (hit && !seen.has(chat)) {
       seen.add(chat);

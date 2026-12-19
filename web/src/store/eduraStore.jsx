@@ -548,7 +548,7 @@ export function EduraProvider({ children }) {
   const [gallery, setGallery] = useState([]);
   const [publicGallery, setPublicGallery] = useState([]);
   const [assessments, setAssessments] = useState(INITIAL_ASSESSMENTS);
-  const [telegram, setTelegram] = useState({ connected: false, token: "", botUsername: INITIAL_SCHOOL.botUsername, chatId: "", webhookUrl: "", ownerCode: "", ownerChats: [], dataChatId: "", lastCheck: null, alertSent: false });
+  const [telegram, setTelegram] = useState({ connected: false, token: "", botUsername: INITIAL_SCHOOL.botUsername, chatId: "", webhookUrl: "", ownerCode: "", ownerChats: [], dataChatId: "", channel: "", linkStats: { total: 0, byRole: {} }, lastCheck: null, alertSent: false });
 
   const [hydrating, setHydrating] = useState(true);
   const [offline, setOffline] = useState(false);
@@ -954,6 +954,7 @@ export function EduraProvider({ children }) {
           ownerChats: tgRes.data.ownerChats || [],
           dataChatId: tgRes.data.dataChatId || "",
           channel: tgRes.data.channel || prev.channel || "",
+          linkStats: tgRes.data.linkStats || prev.linkStats || { total: 0, byRole: {} },
         }));
       }
 
@@ -1243,8 +1244,8 @@ export function EduraProvider({ children }) {
   const guardianCountForTarget = (target) => {
     const active = studentsRef.current.filter((s) => s.status === "aktif");
     if (!target || target === "Semua Wali Murid") return active.length;
-    const clsMatch = target.match(/([1-6][AB])/i);
-    if (clsMatch) return active.filter((s) => s.classId.toUpperCase() === clsMatch[1].toUpperCase()).length;
+    const clsMatch = String(target).match(/([1-6]\s*[ABC])\b/i);
+    if (clsMatch) return active.filter((s) => s.classId.toUpperCase() === clsMatch[1].replace(/\s+/g, "").toUpperCase()).length;
     return active.length;
   };
 
