@@ -747,7 +747,7 @@ a.glass-tile:active {
 
 @keyframes edura-scanline {
   0% {
-    top: 6%;
+    top: 8%;
     opacity: 0;
   }
   12% {
@@ -764,12 +764,14 @@ a.glass-tile:active {
 
 .scanline {
   position: absolute;
-  left: 8%;
-  right: 8%;
+  left: 50%;
+  width: 72%;
   height: 2px;
+  margin-left: -36%;
   border-radius: 999px;
   background: var(--accent);
   box-shadow: 0 0 12px 2px color-mix(in srgb, var(--accent) 55%, transparent);
+  transform: translateY(0);
   animation: edura-scanline 2.1s var(--ease-in-out) infinite;
 }
 
@@ -1223,7 +1225,7 @@ a.glass-tile:active {
   border: 1px solid var(--border-soft);
 }
 .wt-spark { animation: edura-wt-spark 1.8s var(--ease-in-out) infinite; transform-origin: center; }
-.wt-scan { animation: edura-wt-scan 1.8s var(--ease-in-out) infinite; }
+.wt-scan { animation: edura-wt-scan 1.8s var(--ease-in-out) infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes edura-wt-in {
   from { opacity: 0; transform: translateY(14px) scale(0.97); }
   to { opacity: 1; transform: translateY(0) scale(1); }
@@ -1236,8 +1238,8 @@ a.glass-tile:active {
   50% { transform: scale(1.12) rotate(16deg); opacity: 1; }
 }
 @keyframes edura-wt-scan {
-  0%, 100% { transform: translateY(-8px); }
-  50% { transform: translateY(8px); }
+  0%, 100% { transform: translateY(-10px); }
+  50% { transform: translateY(10px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .wt-card, .wt-out, .wt-spark, .wt-scan { animation: none; }

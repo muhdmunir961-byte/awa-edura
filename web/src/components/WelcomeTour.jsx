@@ -20,7 +20,7 @@ function Illustration({ kind = "welcome" }) {
       <svg {...common}>
         <rect x="16" y="10" width="100" height="76" rx="16" fill="var(--surface-2)" stroke="var(--border-strong)" />
         <path d="M34 30V24h10M88 30V24H78M34 66v6h10M88 66v6H78" stroke="var(--accent)" strokeWidth="5" strokeLinecap="round" />
-        <path d="M46 48h40" stroke="var(--accent)" strokeWidth="5" strokeLinecap="round" className="wt-scan" />
+        <path d="M40 48h52" stroke="var(--accent)" strokeWidth="5" strokeLinecap="round" className="wt-scan" />
       </svg>
     );
   }

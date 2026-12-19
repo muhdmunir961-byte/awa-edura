@@ -108,34 +108,34 @@ export default function GuidedTour({ steps = [], step, onStep, onClose }) {
     };
   }, [active, onClose, measure]);
 
-  if (!active) return null;
-
+  // Compute the card position on every render (also while hidden) from live
+  // measurements, so it is clamped inside the viewport from the first frame.
   const total = steps.length;
   const isLast = step === total - 1;
   const pad = 8;
   const cardW = 380;
-  // Measure the real card height so it never leaves the viewport (mobile too).
-  const cardH = tipRef.current?.offsetHeight || 250;
-  let tipStyle = { left: "50%", top: "50%", transform: "translate(-50%, -50%)" };
+  const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+  const margin = 12;
+  const w = Math.min(cardW, vw - margin * 2);
+  const cardH = Math.min(tipRef.current?.offsetHeight || 260, vh - margin * 2);
+  let tipStyle = { left: Math.round((vw - w) / 2), top: Math.round((vh - cardH) / 2), width: w };
   if (target && current?.target) {
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const margin = 12;
-    const w = Math.min(cardW, vw - margin * 2);
     const below = target.bottom + pad + 8;
     const above = target.top - pad - 8 - cardH;
     let top;
     if (below + cardH <= vh - margin) top = below;
     else if (above >= margin) top = above;
-    else {
-      // Not enough room either side: pin to the screen edge away from the target.
-      top = target.top > vh / 2 ? margin : Math.max(margin, vh - cardH - margin);
-    }
+    else top = target.top > vh / 2 ? margin : Math.max(margin, vh - cardH - margin);
     let left = target.left + target.width / 2 - w / 2;
     left = Math.max(margin, Math.min(vw - w - margin, left));
-    top = Math.max(margin, Math.min(vh - Math.min(cardH, vh - margin * 2) - margin, top));
-    tipStyle = { left, top, width: w };
+    top = Math.max(margin, Math.min(vh - cardH - margin, top));
+    tipStyle = { left: Math.round(left), top: Math.round(top), width: w };
   }
+  // Card must always be fully on screen; use max-height instead of overflow.
+  const cardMaxH = vh - margin * 2;
+
+  if (!active) return null;
 
   return (
     <div className="fixed inset-0 z-[200]" aria-live="polite">
@@ -162,8 +162,8 @@ export default function GuidedTour({ steps = [], step, onStep, onClose }) {
         aria-modal="false"
         data-tour-root="1"
         aria-label={`Tur aplikasi, langkah ${step + 1} dari ${total}`}
-        className="glass-card-strong fixed z-[201] p-4 space-y-3 anim-pop-in max-h-[calc(100dvh-24px)] overflow-y-auto scroll-thin"
-        style={{ ...tipStyle, borderRadius: 22, boxShadow: "0 24px 70px rgba(0,0,0,0.45)" }}
+        className="glass-card-strong fixed z-[201] p-4 space-y-3 anim-pop-in overflow-y-auto scroll-thin"
+        style={{ ...tipStyle, maxHeight: cardMaxH, borderRadius: 22, boxShadow: "0 24px 70px rgba(0,0,0,0.45)" }}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="t-100 font-bold uppercase tracking-[0.12em] text-[var(--text-faint)]">
