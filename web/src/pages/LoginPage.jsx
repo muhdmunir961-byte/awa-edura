@@ -25,6 +25,7 @@ export default function LoginPage({ navigate }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [configured, setConfigured] = useState(null);
+  const [authCfg, setAuthCfg] = useState(null);
   const [showPassword, setShowPassword] = useState(false);
 
   const [noticeSeen, setNoticeSeen] = useState("");
@@ -34,7 +35,10 @@ export default function LoginPage({ navigate }) {
   useEffect(() => {
     let alive = true;
     settle(api.roles()).then((res) => {
-      if (alive && res.ok && res.data?.roles) setConfigured(res.data.roles);
+      if (alive && res.ok && res.data?.roles) {
+        setConfigured(res.data.roles);
+        setAuthCfg(res.data);
+      }
     });
     refreshSystemStatus();
     Promise.resolve(loadPublicGallery()).finally(() => { if (alive) setGalleryLoading(false); });
@@ -135,15 +139,15 @@ export default function LoginPage({ navigate }) {
         />
       )}
 
-      <main className="relative z-10 w-full max-w-[960px] grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_420px] gap-4 sm:gap-5 items-start anim-pop-in">
+      <main className="relative z-10 w-full max-w-[560px] lg:max-w-[1040px] grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_420px] gap-5 sm:gap-6 items-start anim-pop-in">
         {/* Brand / identity panel — dark glass, no pastel wash */}
         <section className="glass-card-strong p-6 sm:p-8 flex flex-col gap-5 order-2 lg:order-1">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+            <div className="flex items-center gap-3 min-w-0 flex-1 basis-[240px]">
               <img src="/assets/sdn-cb-logo.svg" alt="" className="w-11 h-11 shrink-0" />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="t-100 font-bold uppercase tracking-[0.16em] text-[var(--text-faint)]">AWA EDURA</p>
-                <h1 className="t-500 font-extrabold tracking-tight leading-tight break-words">{school.name}</h1>
+                <h1 className="t-500 font-extrabold tracking-tight leading-snug text-balance">{school.name}</h1>
               </div>
             </div>
             <span className="inline-flex items-center gap-1.5 glass-tile px-2.5 py-1.5 rounded-full t-100 font-bold uppercase tracking-wide text-[var(--text-muted)] shrink-0">
@@ -178,7 +182,7 @@ export default function LoginPage({ navigate }) {
         </section>
 
         {/* Auth panel */}
-        <section className="glass-card-strong p-5 sm:p-6 space-y-4 order-1 lg:order-2">
+        <section className="glass-card-strong p-5 sm:p-6 space-y-5 order-1 lg:order-2">
           <div className="flex items-center justify-end gap-1.5">
             <div className="flex items-center gap-0.5 glass-tile px-1 py-0.5 rounded-full">
               {THEMES.map((th) => (
@@ -212,7 +216,7 @@ export default function LoginPage({ navigate }) {
 
           <fieldset className="space-y-2">
             <legend className="t-200 font-bold text-[var(--text-muted)] mb-1">{t("loginAs")}</legend>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-2 auto-rows-fr gap-2 items-stretch">
               {roleMeta.map((r) => {
                 const active = role === r.id;
                 const blocked = maintenance && !["owner", "edura_admin", "edura"].includes(r.id);
@@ -225,11 +229,11 @@ export default function LoginPage({ navigate }) {
                     aria-pressed={active}
                     disabled={blocked}
                     title={blocked ? "Ditutup selama pemeliharaan" : r.hint}
-                    className={`relative p-3 rounded-2xl text-left cursor-pointer transition flex items-start gap-2.5 min-h-[60px] disabled:cursor-not-allowed ${
+                    className={`relative p-3 rounded-2xl text-left cursor-pointer transition flex items-start gap-2.5 h-full min-h-[66px] disabled:cursor-not-allowed ${
                       active
                         ? "bg-[var(--accent)] text-[var(--accent-ink)]"
                         : "glass-tile text-[var(--text-main)] hover:border-[var(--border-strong)]"
-                    } ${blocked ? "opacity-45" : ""} ${r.id === "edura" ? "col-span-2" : ""}`}
+                    } ${blocked ? "opacity-45" : ""}`}
                   >
                     <span className={`w-8 h-8 rounded-full grid place-items-center shrink-0 ${active ? "bg-black/10" : "inset"}`}>
                       <Icon name={r.icon} size={15} />
@@ -251,7 +255,7 @@ export default function LoginPage({ navigate }) {
             </div>
           </fieldset>
 
-          <form onSubmit={handleSubmit} className="space-y-3" noValidate>
+          <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
             <div>
               <label htmlFor="login-email" className="block t-200 font-bold text-[var(--text-muted)] mb-1.5">
                 {t("username")}
@@ -316,8 +320,10 @@ export default function LoginPage({ navigate }) {
               )}
             </button>
             {configured && !(configured[role] || (role === "edura" && (configured.edura_admin || configured.owner))) && !maintenance && (
-              <p className="t-200 text-[var(--text-muted)]">
-                Server belum punya akun untuk peran ini — masuk memakai data lokal sekolah.
+              <p className="t-200 text-[var(--text-muted)] leading-relaxed">
+                {authCfg?.localSessions && (role === "wali_murid" || role === "wali" || role === "scan")
+                  ? "Belum ada akun untuk peran ini — masuk memakai data lokal sekolah."
+                  : "Belum ada akun untuk peran ini. Minta admin EDURA membuat akun di Pengaturan → Akun login."}
               </p>
             )}
           </form>
@@ -331,7 +337,7 @@ export default function LoginPage({ navigate }) {
         </section>
       </main>
 
-      <section className="relative z-10 w-full max-w-[960px] mt-4 sm:mt-5 anim-fade-up">
+      <section className="relative z-10 w-full max-w-[560px] lg:max-w-[1040px] mt-4 sm:mt-6 anim-fade-up">
         <div className="glass-card-strong p-4 sm:p-5">
           <SchoolGallery
             items={publicGallery}

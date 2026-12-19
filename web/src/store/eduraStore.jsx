@@ -992,7 +992,16 @@ export function EduraProvider({ children }) {
         return { ok: false, error: "Sistem sedang dalam pemeliharaan. Akses ditutup sementara.", maintenance: true };
       }
       if (session.error && session.error.status === 403) {
-        return { ok: false, error: "Sesi lokal dimatikan di server. Hubungi admin untuk akun." };
+        const raw = String(session.error.message || "");
+        return {
+          ok: false,
+          error: /wajib memakai email/i.test(raw)
+            ? "Peran ini wajib masuk dengan email & kata sandi akun. Hubungi admin EDURA bila belum punya akun."
+            : raw || "Sesi lokal dimatikan di server. Hubungi admin untuk akun.",
+        };
+      }
+      if (session.error && session.error.status === 409) {
+        return { ok: false, error: "Peran ini memakai email & kata sandi. Periksa kembali email dan kata sandi akun Anda." };
       }
       if (session.error && session.error.isOffline) {
         tokenStore.set("");
@@ -1001,8 +1010,14 @@ export function EduraProvider({ children }) {
         return { ok: true, offline: true };
       }
       tokenStore.set("");
-      setUser({ name: name || identifier, role, email: identifier, classId: "" });
-      return { ok: true, unconfigured: true };
+      setUser(null);
+      return {
+        ok: false,
+        error:
+          res.error?.message ||
+          session.error?.message ||
+          "Belum bisa masuk. Periksa email dan kata sandi, atau hubungi admin EDURA.",
+      };
     },
     [refresh, toast, ensureSession]
   );
