@@ -521,6 +521,21 @@ wali (HOMEROOM_CLASS=6A) nampak 1 murid, scan kelas sendiri 200 / kelas lain 403
 0 gagal (pages 30, features 15, system 20, notif 6, ai 10, akun 6, axe 6, jadual 6, scanrole 5,
 ux 6), `node --test` 32/32. Deploy: Coolify `finished`, Pages `b7ebd31b` (bundle `index-DIQYdxLd.js`).
 
+
+## 2n. Nilai untuk pembeli (Rp 10 jt) — import CSV + dashboard per peran
+
+- **Import murid CSV/Excel** dari halaman Siswa (owner/EDURA/kepsek): butang "Import CSV" buka
+  dialog — muat fail `.csv` atau tampal baris `Nama | Kelas | Nama Wali | Hubungan | No HP | TTL`
+  (sama format perintah Telegram `/murid`). Server `POST /api/students/import` (admin sahaja)
+  mencipta murid + QR acak + wali + **akaun wali murid** (pilihan), melangkau baris pendua
+  (nama + kelas sama) dan melaporkan baris gagal. Diuji: 2 dicipta / 2 dilangkau, import kedua 0
+  dicipta, wali 403, anon 401.
+- **Dashboard**: petak "Owner · Pop-up live" kini hanya untuk owner/EDURA; peran lain dapat
+  pintasan "Lihat · Rekap harian" yang berguna.
+- Verifikasi: `node --test` 32/32; Playwright suite import baharu 4/4 + semua suite lain 0 gagal
+  (pages 30, features 15, system 20, notif 6, ai 10, akun 6, axe 6, jadual 6, scanrole 5, ux 6,
+  roles 6). Deploy: Coolify `finished`, Pages `ec8a6754` (bundle `index-CYICqjtC.js`).
+
 ## 3. Open items (need a decision or a secret)
 
 1. ~~**Backend redeploy.**~~ Done 2026-12-18: Coolify app `awa-edura-api`
