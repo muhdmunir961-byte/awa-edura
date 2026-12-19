@@ -87,18 +87,20 @@ export default function AdminDashboardPage({ navigate }) {
             {[
               { to: "/pengumuman", icon: "send", top: "Buat", bottom: "Acara / PR" },
               { to: "/edura-canvas", icon: "sparkles", top: "Bantu soal", bottom: "Canvas AI" },
-              {
-                to: null,
-                icon: "alert",
-                top: "Owner",
-                bottom: "Pop-up live",
-                run: () =>
-                  triggerSystemAlert({
-                    severity: "warning",
-                    title: "Pemberitahuan Sistem Live",
-                    message: "Pemantauan gerbang pagi aktif. Status dikirim ke wali murid melalui Telegram.",
-                  }),
-              },
+              ["owner", "edura_admin"].includes(user.role)
+                ? {
+                    to: null,
+                    icon: "alert",
+                    top: "Owner",
+                    bottom: "Pop-up live",
+                    run: () =>
+                      triggerSystemAlert({
+                        severity: "warning",
+                        title: "Pemberitahuan Sistem Live",
+                        message: "Pemantauan gerbang pagi aktif. Status dikirim ke wali murid melalui Telegram.",
+                      }),
+                  }
+                : { to: "/rekap", icon: "clipboard", top: "Lihat", bottom: "Rekap harian" },
             ].map((tile) => (
               <button
                 key={tile.bottom}

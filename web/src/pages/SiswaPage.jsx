@@ -7,6 +7,7 @@ import { SkeletonGrid } from "../components/Skeleton";
 import Icon from "../components/Icon";
 import { compressImageFile } from "../lib/image";
 import { useEdura } from "../store/eduraStore";
+import { api, settle } from "../lib/api";
 import { useT } from "../i18n/translations";
 
 const RELATIONS = ["Ibu", "Ayah", "Wali", "Kakak", "Nenek", "Kakek"];
@@ -14,7 +15,7 @@ const STATUSES = ["aktif", "lulus", "pindah", "keluar"];
 const emptyForm = { name: "", classId: "", dob: "", guardianName: "", relation: "Ibu", phone: "", tgHandle: "", photoUrl: "" };
 
 export default function SiswaPage({ navigate }) {
-  const { lang, students, classes, addStudent, updateStudent, deleteStudent, updateStudentStatus, hydrating, user } = useEdura();
+  const { lang, students, classes, addStudent, updateStudent, deleteStudent, updateStudentStatus, hydrating, user, toast, refresh } = useEdura();
   const t = useT(lang);
   const canEdit = ["owner", "edura_admin", "admin", "wali"].includes(user.role);
   const [filterClass, setFilterClass] = useState("ALL");
@@ -23,6 +24,11 @@ export default function SiswaPage({ navigate }) {
   const [showAdd, setShowAdd] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState("");
+  const [importBusy, setImportBusy] = useState(false);
+  const [importResult, setImportResult] = useState(null);
+  const [importAccounts, setImportAccounts] = useState(true);
   const [form, setForm] = useState({ ...emptyForm, classId: "" });
   const [formError, setFormError] = useState("");
 
@@ -133,9 +139,16 @@ export default function SiswaPage({ navigate }) {
         </div>
 
         {canEdit && (
-          <button type="button" onClick={() => setShowAdd(true)} className="btn btn-primary shrink-0">
-            <Icon name="plus" size={15} /> Tambah siswa
-          </button>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            {["owner", "edura_admin", "admin"].includes(user.role) && (
+              <button type="button" onClick={() => { setImportResult(null); setImportOpen(true); }} className="btn btn-ghost btn-sm">
+                <Icon name="download" size={14} /> Import CSV
+              </button>
+            )}
+            <button type="button" onClick={() => setShowAdd(true)} className="btn btn-primary shrink-0">
+              <Icon name="plus" size={15} /> Tambah siswa
+            </button>
+          </div>
         )}
       </section>
 
@@ -289,6 +302,87 @@ export default function SiswaPage({ navigate }) {
             </button>
           </div>
         </form>
+      </Dialog>
+
+      <Dialog open={importOpen} onClose={() => setImportOpen(false)} title="Import murid dari CSV / Excel" description="Satu murid satu baris — sama seperti perintah /murid Telegram." width={560}>
+        <div className="space-y-3">
+          <div className="glass-tile p-3.5 space-y-1.5">
+            <p className="t-200 font-bold">Format baris (hanya Nama + Kelas wajib)</p>
+            <p className="t-200 mono text-[var(--text-muted)] break-words">Nama | Kelas | Nama Wali | Hubungan | No HP | TTL</p>
+            <p className="t-200 mono text-[var(--text-muted)] break-words">Aisyah Rahma | 6A | Bu Ratna | Ibu | 081234567890</p>
+            <p className="t-100 text-[var(--text-muted)]">Boleh juga pisah dengan koma atau tab. Baris yang sudah ada (nama + kelas sama) dilewati.</p>
+          </div>
+          <label htmlFor="csv-file" className="t-200 font-bold text-[var(--text-muted)] block">Muat dari fail .csv</label>
+          <input
+            id="csv-file"
+            type="file"
+            accept=".csv,text/csv,text/plain"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              const text = await file.text();
+              setImportText(text.replace(/^\uFEFF/, ""));
+              setImportResult(null);
+            }}
+            className="t-200 w-full"
+          />
+          <textarea
+            id="import-text"
+            rows={6}
+            value={importText}
+            onChange={(e) => { setImportText(e.target.value); setImportResult(null); }}
+            placeholder={"Aisyah Rahma | 6A | Bu Ratna | Ibu | 081234567890\nBima Putra, 6A, Pak Ahmad"}
+            aria-label="Senarai murid"
+            className="w-full glass-input rounded-2xl p-3 t-200 mono"
+          />
+          <label className="glass-tile px-3 py-3 rounded-xl t-200 font-bold flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" checked={importAccounts} onChange={(e) => setImportAccounts(e.target.checked)} className="w-4 h-4 accent-[var(--accent)]" />
+            Terbitkan akun wali murid untuk setiap murid
+          </label>
+          {importResult && (
+            <div className="glass-tile p-3.5 space-y-2" role="status">
+              <p className="t-300 font-extrabold">{importResult.created.length} murid ditambahkan · {importResult.skipped.length} dilewati</p>
+              {importResult.created.length > 0 && (
+                <ul className="space-y-1 max-h-40 overflow-y-auto scroll-thin">
+                  {importResult.created.map((c) => (
+                    <li key={c.qrCode} className="t-200 mono break-all">
+                      {c.name} ({c.classId}) · {c.qrCode}{c.email ? ` · ${c.email} · ${c.password}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {importResult.skipped.length > 0 && (
+                <ul className="space-y-1 max-h-32 overflow-y-auto scroll-thin">
+                  {importResult.skipped.map((x, i) => (
+                    <li key={i} className="t-200 fg-warn">{x.line}: {x.reason}</li>
+                  ))}
+                </ul>
+              )}
+              <p className="t-100 text-[var(--text-muted)]">Salin kredensial sekarang — sandi disimpan sebagai hash.</p>
+            </div>
+          )}
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setImportOpen(false)} className="btn btn-ghost flex-1">Tutup</button>
+            <button
+              type="button"
+              disabled={importBusy || !importText.trim()}
+              onClick={async () => {
+                setImportBusy(true);
+                const res = await settle(api.importStudents(importText, importAccounts));
+                setImportBusy(false);
+                if (res.ok && res.data?.ok) {
+                  setImportResult(res.data);
+                  toast(`${res.data.created.length} murid diimport.`, res.data.created.length ? "ok" : "warn");
+                  refresh({ silent: true });
+                } else toast(res.error?.message || "Import gagal", "danger");
+              }}
+              className="btn btn-primary flex-1"
+            >
+              {importBusy ? "Mengimport…" : `Import ${importText.trim() ? importText.trim().split(/\n/).filter(Boolean).length : 0} baris`}
+            </button>
+          </div>
+        </div>
       </Dialog>
     </AppShell>
   );

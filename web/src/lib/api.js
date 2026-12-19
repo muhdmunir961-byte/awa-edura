@@ -135,6 +135,7 @@ export const api = {
   telegramWebhook: (dataChatId) => req("/api/telegram/webhook", { method: "POST", body: { dataChatId }, auth: true, timeout: 15000 }),
   telegramPoll: () => req("/api/telegram/poll", { method: "POST", body: {}, auth: true, timeout: 15000 }),
   accounts: () => req("/api/accounts", { auth: true }),
+  importStudents: (text, createAccounts = true) => req("/api/students/import", { method: "POST", body: { text, createAccounts }, auth: true, timeout: 30000 }),
   createAccount: (body) => req("/api/accounts", { method: "POST", body, auth: true }),
   resetAccount: (id) => req(`/api/accounts/${encodeURIComponent(id)}/reset`, { method: "POST", body: {}, auth: true }),
   deleteAccount: (id) => req(`/api/accounts/${encodeURIComponent(id)}`, { method: "DELETE", auth: true }),

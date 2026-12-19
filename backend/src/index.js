@@ -1150,6 +1150,37 @@ app.post("/api/auth/login", rateLimit, loginGuard, async (req, res) => {
   res.json({ token, csrf, role, email: hit[0], scope });
 });
 
+/** Bulk import: one line per student ("Nama | Kelas | Nama Wali | Hubungan | No HP | TTL",
+ *  same format as the Telegram /murid command). Creates student + guardian + QR and
+ *  optionally a wali murid login. Skips rows that already exist (same name + class). */
+app.post("/api/students/import", requireRole(["owner", "edura_admin", "admin"]), async (req, res) => {
+  const who = req.caller || caller(req);
+  const text = String(req.body?.text || "");
+  const createAccounts = req.body?.createAccounts !== false;
+  if (!text.trim()) return res.status(400).json({ error: "Teks senarai murid kosong" });
+  const entries = parseRoster(text);
+  if (!entries.length) return res.status(400).json({ error: "Tiada baris murid sah" });
+  const existing = (await db.execute("SELECT id, name, class_id FROM students")).rows;
+  const taken = new Set(existing.map((r) => `${String(r.name || "").toLowerCase()}|${r.class_id}`));
+  const created = [];
+  const skipped = [];
+  for (const e of entries) {
+    if (e.error) { skipped.push({ line: e.name || "(kosong)", reason: e.error }); continue; }
+    const key = `${e.name.toLowerCase()}|${e.classId}`;
+    if (taken.has(key)) { skipped.push({ line: e.name, reason: "Sudah terdaftar di kelas ini" }); continue; }
+    try {
+      const out = await provisionStudent(e, { actor: `Import CSV · ${who?.email || who?.role || "admin"}`, source: "import", createAccounts });
+      if (out.ok) {
+        taken.add(key);
+        created.push({ name: out.name, classId: out.classId, qrCode: out.qrCode, email: out.email || "", password: out.password || "" });
+      } else skipped.push({ line: e.name, reason: out.error || "gagal" });
+    } catch (err) {
+      skipped.push({ line: e.name, reason: String(err.message || err) });
+    }
+  }
+  res.json({ ok: true, created, skipped, total: entries.length });
+});
+
 /* ---- account management (owner / EDURA admin) ---- */
 
 const ACCOUNT_ADMIN = ["owner", "edura_admin"];
@@ -1812,7 +1843,7 @@ async function isTgOwnerChat(chatId) {
 }
 
 /** Creates one student + guardian + parent login. Used by the bot and the app. */
-async function provisionStudent(entry, { actor = "Bot Telegram", source = "telegram" } = {}) {
+async function provisionStudent(entry, { actor = "Bot Telegram", source = "telegram", createAccounts = true } = {}) {
   const classId = normalizeClassId(entry.classId);
   if (!classId) return { ok: false, error: `Kelas tidak valid: ${entry.classId || "-"}` };
   // make sure the class exists
@@ -1836,24 +1867,28 @@ async function provisionStudent(entry, { actor = "Bot Telegram", source = "teleg
     args: [`gd-${studentId}`, studentId, entry.guardianName || "-", entry.relation || "Wali", entry.phone || ""],
   });
   // parent login, like SISTER
-  const existing = (await db.execute("SELECT email FROM accounts")).rows.map((r) => String(r.email || "").split("@")[0].toLowerCase());
-  const email = parentEmail(entry.name, new Set(existing));
-  const password = generatePassword();
-  const acct = await createAccountRow({
-    email,
-    name: entry.guardianName || `Wali ${entry.name.split(/\s+/)[0]}`,
-    role: "wali_murid",
-    password,
-    classId,
-    studentId,
-    createdBy: actor,
-    source,
-  });
+  let acct = null;
+  let password = "";
+  if (createAccounts) {
+    const existing = (await db.execute("SELECT email FROM accounts")).rows.map((r) => String(r.email || "").split("@")[0].toLowerCase());
+    const email = parentEmail(entry.name, new Set(existing));
+    password = generatePassword();
+    acct = await createAccountRow({
+      email,
+      name: entry.guardianName || `Wali ${entry.name.split(/\s+/)[0]}`,
+      role: "wali_murid",
+      password,
+      classId,
+      studentId,
+      createdBy: actor,
+      source,
+    });
+  }
   await db.execute({
     sql: "INSERT INTO audit_log (id, time, actor, action, detail) VALUES (?, ?, ?, ?, ?)",
-    args: [`aud-${Date.now().toString(36)}-${crypto.randomBytes(2).toString("hex")}`, wibParts().hhmm, actor, "Tambah Siswa", `${entry.name} (${classId}) + QR ${qr} · akun wali ${email}`],
+    args: [`aud-${Date.now().toString(36)}-${crypto.randomBytes(2).toString("hex")}`, wibParts().hhmm, actor, "Tambah Siswa", `${entry.name} (${classId}) + QR ${qr}${acct ? ` · akun wali ${acct.email}` : ""}`],
   });
-  return { ok: true, studentId, name: entry.name, classId, qrCode: qr, email: acct.email, password, guardian: entry.guardianName || "-" };
+  return { ok: true, studentId, name: entry.name, classId, qrCode: qr, email: acct?.email || "", password: acct ? password : "", guardian: entry.guardianName || "-" };
 }
 
 /** Handles one Telegram update (message). Returns the reply text sent to the chat. */
