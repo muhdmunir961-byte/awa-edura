@@ -1278,3 +1278,21 @@ a.glass-tile:active {
 @media (prefers-reduced-motion: reduce) {
   .edura-watermark > span { animation: none; background-position: 0 50%; }
 }
+
+
+/* Skip link: completely out of flow until focused */
+.skip-link {
+  position: fixed;
+  left: -9999px;
+  top: 12px;
+  z-index: 80;
+}
+.skip-link:focus {
+  left: 12px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  font-weight: 700;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+}

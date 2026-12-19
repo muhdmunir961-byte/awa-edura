@@ -16,6 +16,8 @@ const FOCUSABLE = [
 export default function Dialog({ open, onClose, title, description, children, width = 460, footer, className = "" }) {
   const panelRef = useRef(null);
   const previouslyFocused = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const titleId = useId();
   const descId = useId();
 
@@ -35,7 +37,7 @@ export default function Dialog({ open, onClose, title, description, children, wi
     const onKey = (e) => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        onClose?.();
+        onCloseRef.current?.();
         return;
       }
       if (e.key !== "Tab") return;
@@ -61,7 +63,9 @@ export default function Dialog({ open, onClose, title, description, children, wi
       body.style.overflow = prevOverflow;
       previouslyFocused.current?.focus?.();
     };
-  }, [open, onClose]);
+    // Only depends on `open` — re-running on every keystroke would refocus the
+    // trigger outside the dialog and close the mobile keyboard after 1 letter.
+  }, [open]);
 
   if (!open) return null;
 
