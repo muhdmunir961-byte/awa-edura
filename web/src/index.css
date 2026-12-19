@@ -548,6 +548,19 @@ a.glass-tile:active {
   transform: translateY(var(--btn-lift)) scale(0.965);
   transition-duration: 80ms, 80ms, 80ms, 60ms, 60ms, 60ms;
 }
+/* press feedback: the icon inside a button gives a small pop + wiggle */
+.btn:active:not(:disabled) svg {
+  animation: edura-btn-icon-pop 320ms var(--ease-out) both;
+}
+@keyframes edura-btn-icon-pop {
+  0% { transform: scale(1) rotate(0deg); }
+  35% { transform: scale(0.82) rotate(-10deg); }
+  70% { transform: scale(1.14) rotate(7deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn:active:not(:disabled) svg { animation: none; }
+}
 .btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -1027,4 +1040,40 @@ a.glass-tile:active {
 }
 @media (prefers-reduced-motion: reduce) {
   .thinking-dots i { animation: none; opacity: 0.8; }
+}
+
+/* Boot loader SVG animation */
+.boot-arc {
+  transform-origin: 32px 32px;
+  animation: edura-boot-spin 1.5s linear infinite;
+}
+.boot-book {
+  animation: edura-boot-breathe 1.9s var(--ease-in-out) infinite;
+}
+.boot-spark {
+  transform-origin: 45.5px 20px;
+  animation: edura-boot-spark 1.6s var(--ease-in-out) infinite;
+}
+.boot-bar {
+  width: 40%;
+  animation: edura-boot-bar 1.35s var(--ease-in-out) infinite;
+}
+@keyframes edura-boot-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes edura-boot-breathe {
+  0%, 100% { transform: translateY(0); opacity: 0.9; }
+  50% { transform: translateY(-1.5px); opacity: 1; }
+}
+@keyframes edura-boot-spark {
+  0%, 100% { transform: scale(0.85) rotate(0deg); opacity: 0.7; }
+  50% { transform: scale(1.12) rotate(18deg); opacity: 1; }
+}
+@keyframes edura-boot-bar {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(260%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .boot-arc, .boot-book, .boot-spark, .boot-bar { animation: none; }
+  .boot-bar { width: 100%; }
 }

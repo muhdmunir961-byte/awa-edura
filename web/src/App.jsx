@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useEffect, useState } from "react";
 import { EduraProvider } from "./store/eduraStore";
 import { NAVIGATE_EVENT } from "./lib/router";
 import LoginPage from "./pages/LoginPage";
-import { SkeletonPage } from "./components/Skeleton";
+import BootLoader from "./components/BootLoader";
 
 /* Route-level code splitting: the login page ships in the main chunk, every
    other page is loaded on first visit with a skeleton fallback. */
@@ -118,7 +118,7 @@ function RouterView() {
   }
 
   if (route === "/") return element;
-  return <Suspense fallback={<div className="min-h-dvh ambient-canvas p-4 sm:p-6"><div className="max-w-[1140px] mx-auto"><SkeletonPage variant="dashboard" /></div></div>}>{element}</Suspense>;
+  return <Suspense fallback={<BootLoader label="Memuatkan halaman…" hint="Menyiapkan tampilan dan data." />}>{element}</Suspense>;
 }
 
 export default function App() {

@@ -16,7 +16,7 @@ test("every role has a tour that visits every allowed page in order", () => {
   for (const [role, routes] of Object.entries(ROUTES)) {
     const steps = buildTour(role, routes);
     const pathSteps = steps.filter((s) => s.path).map((s) => s.path);
-    const expected = routes.filter((p) => !["/tv", "/integrasi"].includes(p));
+    const expected = routes.filter((p) => p !== "/tv");
     assert.deepEqual(pathSteps, expected, `${role} tour must cover every allowed shell page`);
     assert.ok(steps.length >= expected.length + 6, `${role} has intro + nav + notif + pages + AI + menu + done`);
   }
@@ -26,7 +26,7 @@ test("tutor tour includes Canvas PR and Scan with role-specific copy", () => {
   const steps = buildTour("tutor", ROUTES.tutor);
   const canvas = steps.find((s) => s.path === "/edura-canvas");
   assert.ok(canvas && /Canvas PR/.test(canvas.title));
-  assert.match(canvas.body, /bimbing|terbitkan/i);
+  assert.match(canvas.body, /bimbing|terbit|QnA/i);
   const scan = steps.find((s) => s.path === "/scan");
   assert.match(scan.body, /apresiasi|merit/i);
 });
@@ -34,10 +34,27 @@ test("tutor tour includes Canvas PR and Scan with role-specific copy", () => {
 test("tour steps always have title, body, and a target or path", () => {
   for (const role of Object.keys(ROUTES)) {
     for (const step of buildTour(role, ROUTES[role])) {
-      assert.ok(step.title && step.body, `${role}: ${step.title}`);
+      assert.ok(step.title, `${role}: title`);
+      assert.ok(typeof step.body === "string" && step.body.length > 10, `${role}: ${step.title} body`);
       assert.ok(step.target !== undefined || step.path, `${role}: ${step.title} needs target or path`);
     }
   }
+});
+
+test("tour adapts targets for mobile vs desktop", () => {
+  const desktop = buildTour("wali_murid", ROUTES.wali_murid, { mobile: false });
+  const mobile = buildTour("wali_murid", ROUTES.wali_murid, { mobile: true });
+  assert.match(desktop[1].target, /aside/);
+  assert.match(mobile[1].target, /nav/);
+  assert.match(desktop[0].body + desktop[1].body, /rel ikon/i);
+  assert.match(mobile[0].body + mobile[1].body, /dock/i);
+});
+
+test("page steps explain the page contents, not only the title", () => {
+  const steps = buildTour("wali_murid", ROUTES.wali_murid);
+  const canvas = steps.find((s) => s.path === "/edura-canvas");
+  assert.match(canvas.body, /Bimbingan Edura|Proses AI|QnA|tugasan/i);
+  assert.ok(canvas.body.length > 60, canvas.body);
 });
 
 test("all login roles are covered by a tour", () => {

@@ -7,6 +7,7 @@ import SystemBroadcastModal from "./SystemBroadcastModal";
 import ScanSheet from "./ScanSheet";
 import GuidedTour from "./GuidedTour";
 import { buildTour } from "../lib/tours";
+import BootLoader from "./BootLoader";
 
 const NAV = [
   { path: "/dashboard/wali-kelas", key: "navWali", icon: "users", group: "utama", short: "Kelas" },
@@ -39,7 +40,7 @@ const GROUPS = [
 const AI_PAGES = ["/edura-canvas", "/dashboard/admin", "/dashboard/wali-kelas", "/informasi", "/rekap", "/pengaturan", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/aktiviti", "/pengumuman", "/info", "/kartu-qr", "/notifikasi"];
 
 export default function AppShell({ route, navigate, title, subtitle, actions, children }) {
-  const { school, user, theme, setTheme, lang, setLang, toastMsg, toastKind, notifications, maintenance, offline, authRequired, ensureSession, refreshSystemStatus, lastSync, logout } =
+  const { school, user, theme, setTheme, lang, setLang, toastMsg, toastKind, notifications, maintenance, offline, authRequired, ensureSession, refreshSystemStatus, lastSync, logout, hydrating } =
     useEdura();
   const t = useT(lang);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -53,7 +54,14 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
   const [scanOpen, setScanOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const allowed = ROLE_ROUTES[user.role] || ROLE_ROUTES.wali_murid;
-  const tourSteps = useMemo(() => buildTour(user.role, allowed), [user.role, allowed]);
+  const [isMobile, setIsMobile] = useState(() => (typeof window !== "undefined" ? window.matchMedia("(max-width: 1023px)").matches : false));
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const onChange = () => setIsMobile(mq.matches);
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, []);
+  const tourSteps = useMemo(() => buildTour(user.role, allowed, { mobile: isMobile }), [user.role, allowed, isMobile]);
   const tourKey = `edura_tour_v2_${user.role || "guest"}`;
   const tourSessionKey = `edura_tour_active_${user.role || "guest"}`;
 
@@ -181,6 +189,10 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
     };
   }, [refreshSystemStatus]);
   const pageAllowed = allowed.includes(route) || route === "/dashboard";
+
+  // One boot loader for the whole app: while the first data sync runs, show the
+  // middle-screen card instead of per-page skeletons (which dropped the sidebar).
+  if (hydrating && !blocked) return <BootLoader />;
 
   return (
     <div className="min-h-dvh ambient-canvas text-[var(--text-main)] relative">

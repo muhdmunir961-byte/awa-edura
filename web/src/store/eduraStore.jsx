@@ -967,7 +967,10 @@ export function EduraProvider({ children }) {
         setAuthRequired(false);
         const nextUser = { name: name || res.data.email, role: res.data.role || role, email: res.data.email, classId: res.data.scope?.classId || "" };
         setUser(nextUser);
-        await refresh({ silent: true });
+        setHydrating(true);
+        hydratingRef.current = true;
+        // Load in the background so the boot loader can show on the next screen.
+        refresh({ silent: true });
         return { ok: true };
       }
       if (res.error && res.error.status === 401) return { ok: false, error: "Email atau password salah" };
@@ -988,7 +991,9 @@ export function EduraProvider({ children }) {
         authWarnedRef.current = false;
         setAuthRequired(false);
         setUser({ name: name || identifier, role, email: identifier, classId: session.data.scope?.classId || "" });
-        await refresh({ silent: true });
+        setHydrating(true);
+        hydratingRef.current = true;
+        refresh({ silent: true });
         return { ok: true, localSession: true };
       }
       if (session.error && session.error.status === 423) {

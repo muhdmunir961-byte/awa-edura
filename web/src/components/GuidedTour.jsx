@@ -73,18 +73,26 @@ export default function GuidedTour({ steps = [], step, onStep, onClose }) {
   const isLast = step === total - 1;
   const pad = 8;
   const cardW = 360;
+  // Measure the real card height so it never leaves the viewport (mobile too).
+  const cardH = tipRef.current?.offsetHeight || 250;
   let tipStyle = { left: "50%", top: "50%", transform: "translate(-50%, -50%)" };
   if (target && current?.target) {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const w = Math.min(cardW, vw - 24);
-    let top = target.bottom + pad + 8;
-    if (top + 240 > vh - 12) {
-      top = target.top - pad - 8 - 230;
-      if (top < 12) top = Math.max(12, Math.min(vh - 250, target.bottom + pad + 8));
+    const margin = 12;
+    const w = Math.min(cardW, vw - margin * 2);
+    const below = target.bottom + pad + 8;
+    const above = target.top - pad - 8 - cardH;
+    let top;
+    if (below + cardH <= vh - margin) top = below;
+    else if (above >= margin) top = above;
+    else {
+      // Not enough room either side: pin to the screen edge away from the target.
+      top = target.top > vh / 2 ? margin : Math.max(margin, vh - cardH - margin);
     }
     let left = target.left + target.width / 2 - w / 2;
-    left = Math.max(12, Math.min(vw - w - 12, left));
+    left = Math.max(margin, Math.min(vw - w - margin, left));
+    top = Math.max(margin, Math.min(vh - cardH - margin, top));
     tipStyle = { left, top, width: w };
   }
 
