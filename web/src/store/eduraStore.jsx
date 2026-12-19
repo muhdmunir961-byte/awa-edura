@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { api, settle, tokenStore, directChat, directModels, chatStream } from "../lib/api";
+import { api, settle, tokenStore, csrfStore, directChat, directModels, chatStream } from "../lib/api";
 import { aiRoutesForRole, detectNavIntent, extractAiActions, readPageSnapshot, routeDesc, routeLabel } from "../lib/aiActions";
 
 const EduraContext = createContext(null);
@@ -813,6 +813,7 @@ export function EduraProvider({ children }) {
     const res = await settle(api.session(role));
     if (res.ok && res.data?.token) {
       tokenStore.set(res.data.token);
+      if (res.data.csrf) csrfStore.set(res.data.csrf);
       authWarnedRef.current = false;
       return true;
     }
@@ -961,6 +962,7 @@ export function EduraProvider({ children }) {
       const res = await settle(api.login({ role, email: identifier, password }));
       if (res.ok && res.data?.token) {
         tokenStore.set(res.data.token);
+        if (res.data.csrf) csrfStore.set(res.data.csrf);
         authWarnedRef.current = false;
         setAuthRequired(false);
         const nextUser = { name: name || res.data.email, role: res.data.role || role, email: res.data.email, classId: res.data.scope?.classId || "" };
@@ -982,6 +984,7 @@ export function EduraProvider({ children }) {
       const session = await settle(api.session(role));
       if (session.ok && session.data?.token) {
         tokenStore.set(session.data.token);
+        if (session.data.csrf) csrfStore.set(session.data.csrf);
         authWarnedRef.current = false;
         setAuthRequired(false);
         setUser({ name: name || identifier, role, email: identifier, classId: session.data.scope?.classId || "" });
@@ -1024,6 +1027,7 @@ export function EduraProvider({ children }) {
 
   const logout = useCallback(() => {
     tokenStore.set("");
+    csrfStore.set("");
     authWarnedRef.current = false;
     setAuthRequired(false);
     // clear the HttpOnly session cookie + CSRF cookie on the server too

@@ -360,10 +360,19 @@ function caller(req) {
  *  session cookie must also carry the matching x-edura-csrf header. Bearer
  *  tokens (API clients) are exempt because the browser never attaches them. */
 function requireCsrf(req, res, next) {
+  // Auth endpoints establish fresh cookies (and login is unauthenticated by design),
+  // so a stale session cookie from an older deploy must never block signing in.
+  if (/^\/api\/auth\/(login|session|logout|refresh)(\/|$)/.test(req.path)) return next();
   const bearer = (req.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (bearer && verifyTokenString(bearer)) return next();
   const cookies = req.cookies || parseCookies(req);
   if (!cookies[COOKIE_NAME]) return next(); // no cookie session → nothing to protect
+  // An expired/invalid session cookie carries no authority: clear it and move on.
+  if (!verifyTokenString(cookies[COOKIE_NAME])) {
+    clearSessionCookie(res);
+    res.append("Set-Cookie", `${CSRF_COOKIE}=; Path=/; SameSite=Lax; Max-Age=0${isProd ? "; Secure" : ""}`);
+    return next();
+  }
   if (!csrfMatches(req)) return res.status(403).json({ error: "CSRF token tidak valid. Muat ulang halaman." });
   next();
 }

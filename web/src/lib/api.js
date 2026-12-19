@@ -20,6 +20,23 @@ export class ApiError extends Error {
   }
 }
 
+const CSRF_KEY = "edura_csrf";
+export const csrfStore = {
+  get: () => {
+    try {
+      return localStorage.getItem(CSRF_KEY) || "";
+    } catch {
+      return "";
+    }
+  },
+  set: (value) => {
+    try {
+      if (value) localStorage.setItem(CSRF_KEY, value);
+      else localStorage.removeItem(CSRF_KEY);
+    } catch {}
+  },
+};
+
 export const tokenStore = {
   get: () => {
     try {
@@ -53,7 +70,7 @@ async function req(path, { timeout = 12000, auth = false, body, headers, ...rest
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   const token = auth ? tokenStore.get() : "";
-  const csrf = readCookie("edura_csrf");
+  const csrf = readCookie("edura_csrf") || csrfStore.get();
   const method = (rest.method || "GET").toUpperCase();
   try {
     const res = await fetch(`${API_BASE}${path}`, {
@@ -200,7 +217,7 @@ export async function chatStream({ payload, onDelta, onMeta, timeout = 40000 }) 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    const csrf = readCookie("edura_csrf");
+    const csrf = readCookie("edura_csrf") || csrfStore.get();
     const res = await fetch(`${API_BASE}/api/ai/chat/stream`, {
       method: "POST",
       signal: controller.signal,
