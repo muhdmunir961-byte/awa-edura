@@ -65,7 +65,7 @@ export default function StudentDetailSheet({ student, open, onClose, canScore = 
   ];
 
   return (
-    <Dialog open={open} onClose={onClose} title={live.name} description={`Kelas ${live.classId}${live.qrCode ? ` · QR ${live.qrCode}` : ""}`} width={580}>
+    <Dialog open={open} onClose={onClose} title={live.name} description={`Kelas ${live.classId}${live.qrCode ? ` · QR ${live.qrCode}` : ""}`} width={580} sheet>
       <div className="space-y-3">
         <div className="flex items-center gap-3 glass-tile p-3">
           <StudentPortrait index={idx} name={live.name} photoUrl={live.photoUrl} className="w-14 h-14 shrink-0" />

@@ -13,7 +13,7 @@ const FOCUSABLE = [
   "[tabindex]:not([tabindex='-1'])",
 ].join(",");
 
-export default function Dialog({ open, onClose, title, description, children, width = 460, footer, className = "" }) {
+export default function Dialog({ open, onClose, title, description, children, width = 460, footer, className = "", sheet = false }) {
   const panelRef = useRef(null);
   const previouslyFocused = useRef(null);
   const onCloseRef = useRef(onClose);
@@ -57,9 +57,23 @@ export default function Dialog({ open, onClose, title, description, children, wi
     };
 
     document.addEventListener("keydown", onKey);
+    // Keep the focused field visible when the mobile keyboard opens.
+    const onFocusIn = (e) => {
+      const panel = panelRef.current;
+      if (!panel || !panel.contains(e.target)) return;
+      const tag = e.target.tagName;
+      if (!["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
+      setTimeout(() => {
+        try {
+          e.target.scrollIntoView({ block: "center", behavior: "smooth" });
+        } catch {}
+      }, 320);
+    };
+    document.addEventListener("focusin", onFocusIn);
     return () => {
       cancelAnimationFrame(raf);
       document.removeEventListener("keydown", onKey);
+      document.removeEventListener("focusin", onFocusIn);
       body.style.overflow = prevOverflow;
       previouslyFocused.current?.focus?.();
     };
@@ -70,7 +84,7 @@ export default function Dialog({ open, onClose, title, description, children, wi
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" style={{ background: "var(--scrim)" }}>
+    <div className={`fixed inset-0 z-[100] flex justify-center ${sheet ? "items-end p-0 sm:items-center sm:p-4" : "items-center p-4"}`} style={{ background: "var(--scrim)" }}>
       <button
         type="button"
         tabIndex={-1}
@@ -85,7 +99,15 @@ export default function Dialog({ open, onClose, title, description, children, wi
         aria-labelledby={titleId}
         aria-describedby={description ? descId : undefined}
         className={`glass-card-strong relative w-full p-5 sm:p-6 space-y-4 ${className}`}
-        style={{ maxWidth: width, maxHeight: "min(90dvh, 760px)", overflowY: "auto" }}
+        style={{
+          maxWidth: width,
+          maxHeight: sheet ? "min(92dvh, 860px)" : "min(90dvh, 760px)",
+          overflowY: "auto",
+          WebkitOverflowScrolling: "touch",
+          overscrollBehavior: "contain",
+          touchAction: "pan-y",
+          ...(sheet ? { alignSelf: "flex-end", borderRadius: "24px 24px 0 0", paddingBottom: "calc(20px + env(safe-area-inset-bottom))" } : {}),
+        }}
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">

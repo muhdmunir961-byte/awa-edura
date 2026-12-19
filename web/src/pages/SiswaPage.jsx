@@ -4,8 +4,8 @@ import GlassSelect from "../components/GlassSelect";
 import Dialog from "../components/Dialog";
 import { StudentPortrait } from "../components/StudentPortrait";
 import { SkeletonGrid } from "../components/Skeleton";
-import StudentDetailSheet from "../components/StudentDetailSheet";
 import { filterStudents } from "../lib/studentProfile";
+import { OPEN_STUDENT_EVENT } from "../lib/studentEvents";
 import Icon from "../components/Icon";
 import { compressImageFile } from "../lib/image";
 import { useEdura } from "../store/eduraStore";
@@ -33,7 +33,11 @@ export default function SiswaPage({ navigate }) {
   const [importAccounts, setImportAccounts] = useState(true);
   const [form, setForm] = useState({ ...emptyForm, classId: "" });
   const [formError, setFormError] = useState("");
-  const [detailStudent, setDetailStudent] = useState(null);
+  const openProfile = (stu) => {
+    try {
+      window.dispatchEvent(new CustomEvent(OPEN_STUDENT_EVENT, { detail: stu }));
+    } catch {}
+  };
 
   const filtered = useMemo(() => {
     const byQuery = filterStudents(students, query);
@@ -179,7 +183,7 @@ export default function SiswaPage({ navigate }) {
 
                 <button
                   type="button"
-                  onClick={() => setDetailStudent(stu)}
+                  onClick={() => openProfile(stu)}
                   className="flex flex-col items-center cursor-pointer"
                   aria-label={`Lihat profil dan statistik ${stu.name}`}
                 >
@@ -398,14 +402,6 @@ export default function SiswaPage({ navigate }) {
         </div>
       </Dialog>
 
-      <StudentDetailSheet
-        student={detailStudent}
-        open={Boolean(detailStudent)}
-        onClose={() => setDetailStudent(null)}
-        canScore={canEdit}
-        canAttendance={["owner", "edura_admin", "admin", "wali", "tutor", "scan"].includes(user.role)}
-        canMerit={["owner", "edura_admin", "admin", "wali", "tutor"].includes(user.role)}
-      />
     </AppShell>
   );
 }

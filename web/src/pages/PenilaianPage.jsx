@@ -6,8 +6,8 @@ import { TeacherPortrait } from "../components/TeacherPortrait";
 import { SkeletonList } from "../components/Skeleton";
 import Icon from "../components/Icon";
 import StudentSearch from "../components/StudentSearch";
-import StudentDetailSheet from "../components/StudentDetailSheet";
 import { filterStudents } from "../lib/studentProfile";
+import { OPEN_STUDENT_EVENT } from "../lib/studentEvents";
 import { useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
 
@@ -20,7 +20,12 @@ export default function PenilaianPage({ navigate }) {
   const [tab, setTab] = useState("siswa");
   const [studentId, setStudentId] = useState(students[0]?.id || "");
   const [listQuery, setListQuery] = useState("");
-  const [detailStudent, setDetailStudent] = useState(null);
+  const openProfile = (stu) => {
+    if (!stu) return;
+    try {
+      window.dispatchEvent(new CustomEvent(OPEN_STUDENT_EVENT, { detail: stu }));
+    } catch {}
+  };
   const [subject, setSubject] = useState(SUBJECTS[0]);
   const [score, setScore] = useState("90");
   const [note, setNote] = useState("");
@@ -120,7 +125,7 @@ export default function PenilaianPage({ navigate }) {
                 {filteredScores.map((a) => {
                   const idx = students.findIndex((s) => s.id === a.studentId);
                   return (
-                    <button key={a.id} type="button" onClick={() => setDetailStudent(a.student)} className="w-full glass-tile p-3 flex items-center gap-3 text-left cursor-pointer">
+                    <button key={a.id} type="button" onClick={() => openProfile(a.student)} className="w-full glass-tile p-3 flex items-center gap-3 text-left cursor-pointer">
                       <StudentPortrait index={idx} name={a.student?.name} photoUrl={a.student?.photoUrl} className="w-10 h-10 shrink-0" />
                       <div className="min-w-0 flex-1">
                         <div className="t-300 font-bold truncate">{a.student?.name}</div>
@@ -141,7 +146,7 @@ export default function PenilaianPage({ navigate }) {
             <form onSubmit={submitStudent} className="lg:col-span-5 glass-card p-5 space-y-3">
               <h2 className="t-400 font-extrabold">Input nilai siswa</h2>
               <StudentSearch students={students} value={studentId} onPick={(s) => setStudentId(s.id)} placeholder="Cari nama / kode QR / kelas…" ariaLabel="Cari siswa untuk dinilai" />
-              <button type="button" onClick={() => setDetailStudent(currentStudent)} disabled={!currentStudent} className="btn btn-ghost btn-sm w-full">
+              <button type="button" onClick={() => openProfile(currentStudent)} disabled={!currentStudent} className="btn btn-ghost btn-sm w-full">
                 <Icon name="users" size={13} /> Lihat profil {currentStudent ? currentStudent.name.split(" ")[0] : "siswa"}
               </button>
               <GlassSelect value={subject} onChange={setSubject} ariaLabel="Mata pelajaran" options={SUBJECTS} className="w-full" />
@@ -223,14 +228,6 @@ export default function PenilaianPage({ navigate }) {
         </div>
       )}
 
-      <StudentDetailSheet
-        student={detailStudent}
-        open={Boolean(detailStudent)}
-        onClose={() => setDetailStudent(null)}
-        canScore={canScore}
-        canAttendance={["owner", "edura_admin", "admin", "wali", "tutor", "scan"].includes(user.role)}
-        canMerit={["owner", "edura_admin", "admin", "wali", "tutor"].includes(user.role)}
-      />
     </AppShell>
   );
 }
