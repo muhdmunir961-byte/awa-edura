@@ -1,6 +1,6 @@
 /* EDURA service worker — cache the app shell, serve static assets from cache,
    network-first for navigation so a new deploy is picked up on the next visit. */
-const VERSION = "edura-v5";
+const VERSION = "edura-v6";
 const SHELL = [
   "/",
   "/index.html",
@@ -26,6 +26,11 @@ self.addEventListener("activate", (event) => {
       .keys()
       .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
+      .then(() =>
+        self.clients.matchAll({ type: "window" }).then((clients) => {
+          for (const client of clients) client.postMessage({ type: "EDURA_UPDATE_READY", version: VERSION });
+        })
+      )
   );
 });
 
@@ -36,6 +41,8 @@ self.addEventListener("fetch", (event) => {
 
   // API calls: always network, never cache (offline queue in the app handles writes)
   if (url.pathname.startsWith("/api/")) return;
+  // version.json must stay fresh so idle tabs can detect a new deploy
+  if (url.pathname === "/version.json") return;
 
   // Navigations: network first, fall back to cached shell
   if (req.mode === "navigate") {

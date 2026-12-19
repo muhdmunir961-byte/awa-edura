@@ -516,7 +516,11 @@ a.glass-tile:active {
    Buttons
    ========================================================================== */
 
+/* Tactile "wow" buttons: lift on hover, squeeze on press, a light sweep and a
+   ripple that follows the pointer. All of it is disabled under reduced motion. */
 .btn {
+  --btn-lift: 0px;
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -528,12 +532,25 @@ a.glass-tile:active {
   font-weight: 700;
   cursor: pointer;
   border: 1px solid transparent;
+  overflow: hidden;
+  isolation: isolate;
+  transform: translateY(var(--btn-lift));
   transition: background var(--dur-pop) var(--ease-out), color var(--dur-pop) var(--ease-out),
-    border-color var(--dur-pop) var(--ease-out), transform var(--dur-press) var(--ease-out),
-    opacity var(--dur-pop) var(--ease-out);
+    border-color var(--dur-pop) var(--ease-out), transform var(--dur-pop) var(--ease-out),
+    box-shadow var(--dur-pop) var(--ease-out), opacity var(--dur-pop) var(--ease-out);
+  -webkit-tap-highlight-color: transparent;
 }
-.btn:active {
-  transform: scale(0.97);
+.btn:hover:not(:disabled) {
+  --btn-lift: -1.5px;
+}
+.btn:active:not(:disabled) {
+  --btn-lift: 0.5px;
+  transform: translateY(var(--btn-lift)) scale(0.965);
+  transition-duration: 80ms, 80ms, 80ms, 60ms, 60ms, 60ms;
+}
+.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .btn:disabled {
   opacity: 0.45;
@@ -541,12 +558,65 @@ a.glass-tile:active {
   transform: none;
 }
 
+/* light sweep across the face on hover */
+.btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(110deg, transparent 20%, color-mix(in srgb, white 28%, transparent) 50%, transparent 80%);
+  transform: translateX(-120%);
+  transition: transform 520ms var(--ease-out);
+  pointer-events: none;
+}
+.btn:hover:not(:disabled)::after,
+.btn:focus-visible::after {
+  transform: translateX(120%);
+}
+
+/* ripple spawned by the press handler (data-ripple span) */
+.btn .btn-ripple {
+  position: absolute;
+  z-index: -1;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 34%, transparent);
+  transform: translate(-50%, -50%) scale(0);
+  animation: edura-ripple 520ms var(--ease-out) forwards;
+  pointer-events: none;
+}
+@keyframes edura-ripple {
+  to {
+    transform: translate(-50%, -50%) scale(26);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .btn::after {
+    transition: none;
+  }
+  .btn:hover:not(:disabled) {
+    --btn-lift: 0px;
+  }
+  .btn:active:not(:disabled) {
+    transform: none;
+  }
+  .btn .btn-ripple {
+    display: none;
+  }
+}
+
 .btn-primary {
   background: var(--accent);
   color: var(--accent-ink);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent);
 }
 .btn-primary:hover:not(:disabled) {
   filter: brightness(1.06);
+  box-shadow: 0 8px 22px -8px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
 .btn-ghost {
@@ -557,12 +627,16 @@ a.glass-tile:active {
 .btn-ghost:hover:not(:disabled) {
   background: var(--surface-2-hover);
   border-color: var(--border-strong);
+  box-shadow: 0 6px 18px -10px rgba(0, 0, 0, 0.45);
 }
 
 .btn-danger {
   background: var(--danger-soft);
   color: var(--danger);
   border-color: color-mix(in srgb, var(--danger) 26%, transparent);
+}
+.btn-danger:hover:not(:disabled) {
+  box-shadow: 0 6px 18px -10px color-mix(in srgb, var(--danger) 60%, transparent);
 }
 
 .btn-sm {
