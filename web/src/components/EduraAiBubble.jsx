@@ -40,6 +40,11 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
     if (controlled) onOpenChange?.(Boolean(v));
     else setInternalOpen(Boolean(v));
   };
+  // Bottom sheet: tap = slide up compact, drag/hold up = expand, drag down = close.
+  const [expanded, setExpanded] = useState(false);
+  const [dragH, setDragH] = useState(null);
+  const dragRef = useRef(null);
+  const sheetRef = useRef(null);
   const [input, setInput] = useState("");
   const [photoUrl, setPhotoUrl] = useState("");
   const [url, setUrl] = useState("");
@@ -195,6 +200,52 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
     if (openTick > 0) setOpen(true);
   }, [openTick]);
 
+  // Reset sheet size each time it opens.
+  useEffect(() => {
+    if (open) {
+      setExpanded(false);
+      setDragH(null);
+    }
+  }, [open]);
+
+  const onSheetDown = (e) => {
+    if (e.button && e.button !== 0) return;
+    const el = sheetRef.current;
+    if (!el) return;
+    dragRef.current = { startY: e.clientY, startH: el.getBoundingClientRect().height, moved: false };
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {}
+  };
+  const onSheetMove = (e) => {
+    const d = dragRef.current;
+    if (!d) return;
+    const delta = d.startY - e.clientY;
+    if (Math.abs(delta) > 4) d.moved = true;
+    const vh = window.innerHeight;
+    const next = Math.max(110, Math.min(vh * 0.94, d.startH + delta));
+    d.lastH = next;
+    setDragH(next);
+  };
+  const onSheetUp = () => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    if (!d) return;
+    const current = d.lastH ?? d.startH;
+    const vh = window.innerHeight;
+    if (!d.moved) {
+      setDragH(null);
+      return;
+    }
+    if (current < Math.min(d.startH * 0.62, vh * 0.5)) {
+      setOpen(false);
+      setDragH(null);
+      return;
+    }
+    setExpanded(current > vh * 0.72);
+    setDragH(null);
+  };
+
   if (!open) {
     // Controlled by AppShell (header button + centre dock button). No floating
     // launcher so it never duplicates the dock / canvas shortcuts.
@@ -215,40 +266,75 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
   }
 
   return (
-    <div
-      role="dialog"
-      aria-label="Edura AI"
-      className="fixed right-2 sm:right-4 z-50 flex flex-col glass-card-strong overflow-hidden shadow-2xl anim-pop-in"
-      style={{
-        bottom: `calc(84px + env(safe-area-inset-bottom))`,
-        width: "min(400px, calc(100vw - 16px))",
-        maxHeight: "min(620px, calc(100dvh - 130px))",
-      }}
-    >
-      <header className="px-4 py-3 border-b border-[var(--border-soft)] flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="t-300 font-extrabold truncate flex items-center gap-2">
-            <span className={`w-2 h-2 rounded-full shrink-0 ${ready ? "bg-[var(--ok)]" : "bg-[var(--warn)]"}`} aria-hidden="true" />
-            Edura
-          </div>
-          <div className="t-200 text-[var(--text-muted)] truncate mt-0.5">
-            {activeAgent ? activeAgent.name : "Asisten sekolah"} · {aiAccess.label}
-          </div>
+    <>
+      <div
+        className="fixed inset-0 z-40 anim-fade-in"
+        style={{ background: "var(--scrim)", backdropFilter: "blur(3px)" }}
+        onClick={() => setOpen(false)}
+        aria-hidden="true"
+      />
+      <div
+        ref={sheetRef}
+        role="dialog"
+        aria-label="Edura AI"
+        className={`fixed left-0 right-0 mx-auto bottom-0 z-50 flex flex-col overflow-hidden ai-sheet ${dragH === null ? "ai-sheet-anim" : ""}`}
+        style={{
+          width: "min(560px, 100vw)",
+          height: dragH === null ? (expanded ? "92dvh" : "min(74dvh, 620px)") : `${dragH}px`,
+          borderRadius: "28px 28px 0 0",
+          background: "var(--surface-1-solid)",
+          border: "1px solid var(--border-strong)",
+          borderBottom: "none",
+          boxShadow: "0 -20px 60px rgba(0,0,0,0.35)",
+        }}
+      >
+        {/* Grab bar — tap toggles size, hold + drag up expands, drag down closes */}
+        <div
+          role="separator"
+          aria-label="Tarik ke atas untuk besarkan, tarik ke bawah untuk tutup"
+          onPointerDown={onSheetDown}
+          onPointerMove={onSheetMove}
+          onPointerUp={onSheetUp}
+          onPointerCancel={onSheetUp}
+          onDoubleClick={() => setExpanded((v) => !v)}
+          className="shrink-0 pt-2.5 pb-1 px-4 flex flex-col items-center gap-1 cursor-grab active:cursor-grabbing touch-none select-none"
+          style={{ paddingTop: "calc(10px + env(safe-area-inset-top) * 0.15)" }}
+        >
+          <span className="w-11 h-1.5 rounded-full" style={{ background: "var(--border-strong)" }} aria-hidden="true" />
+          <span className="t-100 text-[var(--text-muted)]">
+            {expanded ? "Tarik ke bawah untuk tutup" : "Tahan & tarik ke atas untuk besarkan"}
+          </span>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          {isPrivileged && (
-            <button type="button" onClick={() => setShowAgents((v) => !v)} aria-expanded={showAgents} className="glass-tile px-2.5 py-2 rounded-full t-200 font-bold cursor-pointer flex items-center gap-1">
-              <Icon name="bot" size={13} /> Agen
+
+        <header className="px-4 pb-3 pt-1 border-b border-[var(--border-soft)] flex items-center justify-between gap-2">
+          <div className="min-w-0 flex items-center gap-2.5">
+            <span className="w-9 h-9 rounded-full grid place-items-center shrink-0 ai-spark-dot">
+              <Icon name="sparkles" size={16} />
+            </span>
+            <div className="min-w-0">
+              <div className="t-400 font-extrabold truncate flex items-center gap-2">
+                Edura AI
+                <span className={`w-2 h-2 rounded-full shrink-0 ${ready ? "bg-[var(--ok)]" : "bg-[var(--warn)]"}`} aria-hidden="true" />
+              </div>
+              <div className="t-200 text-[var(--text-muted)] truncate">
+                {activeAgent ? activeAgent.name : "Asisten sekolah"} · {aiAccess.label}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isPrivileged && (
+              <button type="button" onClick={() => setShowAgents((v) => !v)} aria-expanded={showAgents} className="glass-tile px-3 py-2 rounded-full t-200 font-bold cursor-pointer flex items-center gap-1 min-h-[40px]">
+                <Icon name="bot" size={14} /> Agen
+              </button>
+            )}
+            <button type="button" onClick={clearAiChat} className="glass-tile px-3 py-2 rounded-full t-200 font-bold cursor-pointer min-h-[40px]">
+              Bersihkan
             </button>
-          )}
-          <button type="button" onClick={clearAiChat} className="glass-tile px-2.5 py-2 rounded-full t-200 font-bold cursor-pointer">
-            Bersihkan
-          </button>
-          <button type="button" onClick={() => setOpen(false)} aria-label="Tutup chat" className="w-9 h-9 rounded-full glass-tile grid place-items-center cursor-pointer">
-            <Icon name="close" size={14} />
-          </button>
-        </div>
-      </header>
+            <button type="button" onClick={() => setOpen(false)} aria-label="Tutup chat" className="w-10 h-10 rounded-full glass-tile grid place-items-center cursor-pointer shrink-0">
+              <Icon name="close" size={15} />
+            </button>
+          </div>
+        </header>
 
       {isPrivileged && showAgents && (
         <div className="px-4 py-3 border-b border-[var(--border-soft)] space-y-2 bg-[var(--surface-3)]">
@@ -281,16 +367,16 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
         </div>
       )}
 
-      <div ref={scrollerRef} className="flex-1 overflow-y-auto p-3.5 space-y-3 scroll-thin">
-        <p className="t-200 text-[var(--text-faint)] px-1" role="status">
+      <div ref={scrollerRef} className="flex-1 overflow-y-auto p-4 space-y-3 scroll-thin overscroll-contain">
+        <p className="t-200 text-[var(--text-muted)] px-1" role="status">
           {pageNotice || `Halaman sekarang: ${routeLabel(liveRoute)}`}
           {routeDesc(liveRoute) ? ` · ${routeDesc(liveRoute)}` : ""}
         </p>
         {aiChatMessages.map((m) => (
           <div key={m.id} className={`flex flex-col ${m.sender === "user" ? "items-end" : "items-start"}`}>
             <div
-              className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 t-300 leading-relaxed ${
-                m.sender === "user" ? "bg-[var(--accent)] text-[var(--accent-ink)] font-semibold" : "glass-tile"
+              className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 t-300 leading-relaxed ${
+                m.sender === "user" ? "bg-[var(--accent)] text-[var(--accent-ink)] font-semibold" : "ai-bubble"
               }`}
             >
               {m.photoUrl && <img src={m.photoUrl} alt="Lampiran" className="w-full max-h-36 object-cover rounded-xl mb-2" />}
@@ -365,7 +451,7 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
         )}
       </div>
 
-      <form onSubmit={send} className="p-3 border-t border-[var(--border-soft)] space-y-2">
+      <form onSubmit={send} className="p-3.5 border-t border-[var(--border-soft)] space-y-2.5" style={{ paddingBottom: "calc(14px + env(safe-area-inset-bottom))" }}>
         {urlOpen && (
           <div className="flex gap-2 anim-slide-down">
             <input
@@ -382,7 +468,7 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
               placeholder="https://contoh.sch.id/berita"
               aria-label="URL tautan"
               data-autofocus
-              className="flex-1 glass-input rounded-full px-3.5 py-2 t-300 min-w-0"
+              className="flex-1 glass-input rounded-full px-4 py-2.5 t-300 min-w-0"
             />
             <button type="button" onClick={attachUrl} className="btn btn-primary btn-sm shrink-0">
               Ambil
@@ -392,7 +478,7 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
 
         {pendingUrl && (
           <div className="flex items-center justify-between gap-2 glass-tile px-2.5 py-2">
-            <span className="t-200 truncate flex items-center gap-1.5 min-w-0">
+            <span className="t-300 truncate flex items-center gap-1.5 min-w-0">
               <Icon name={pendingUrl.loading ? "loader" : pendingUrl.error ? "alert" : "link"} size={12} />
               <span className="truncate">{pendingUrl.loading ? "Mengambil tautan…" : pendingUrl.error ? `${pendingUrl.url} — ${pendingUrl.error}` : `${pendingUrl.title} (${pendingUrl.length} karakter)`}</span>
             </span>
@@ -436,7 +522,7 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
             onChange={(e) => setInput(e.target.value)}
             placeholder={canWrite ? "Tulis pesan atau perintah" : "Tulis pertanyaan"}
             aria-label="Pesan untuk Edura"
-            className="flex-1 glass-input rounded-full px-3.5 py-2 t-300 min-w-0"
+            className="flex-1 glass-input rounded-full px-4 py-2.5 t-300 min-w-0"
           />
           <button type="submit" disabled={loading} className="btn btn-primary btn-sm px-4 shrink-0">
             {loading ? "…" : "Kirim"}
@@ -449,5 +535,6 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
         )}
       </form>
     </div>
+    </>
   );
 }

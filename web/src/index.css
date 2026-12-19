@@ -1077,3 +1077,29 @@ a.glass-tile:active {
   .boot-arc, .boot-book, .boot-spark, .boot-bar { animation: none; }
   .boot-bar { width: 100%; }
 }
+
+/* Edura AI bottom sheet */
+.ai-sheet {
+  background: var(--surface-1-solid);
+  color: var(--text-main);
+}
+.ai-sheet-anim {
+  animation: edura-sheet-up 300ms var(--ease-out) both;
+  transition: height 260ms var(--ease-out);
+}
+@keyframes edura-sheet-up {
+  from { transform: translateY(100%); opacity: 0.6; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.ai-spark-dot {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.ai-bubble {
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 16px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-sheet-anim { animation: none; }
+}
