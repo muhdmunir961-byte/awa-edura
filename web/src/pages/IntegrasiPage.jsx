@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import AppShell from "../components/AppShell";
 import GlassSelect from "../components/GlassSelect";
 import { QrSvg } from "../components/QrSvg";
@@ -54,6 +54,22 @@ export default function IntegrasiPage({ navigate }) {
   const [chatId, setChatId] = useState(telegram.chatId || "");
   const [chatError, setChatError] = useState("");
   const chatCheck = validateChatId(chatId);
+  const [hydratedChat, setHydratedChat] = useState(false);
+  // Telegram status loads after mount: fill the field once from the server and
+  // keep it updated when the primary channel changes from another device.
+  useEffect(() => {
+    if (!hydratedChat && telegram.chatId) {
+      setChatId(telegram.chatId);
+      setHydratedChat(true);
+    } else if (hydratedChat && telegram.chatId && telegram.chatId !== chatId && !chatId) {
+      setChatId(telegram.chatId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [telegram.chatId, hydratedChat]);
+  useEffect(() => {
+    if (!dataChat && telegram.dataChatId) setDataChat(telegram.dataChatId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [telegram.dataChatId]);
   const [chatBusy, setChatBusy] = useState(false);
   const [dataChat, setDataChat] = useState(telegram.dataChatId || "");
   const [hookBusy, setHookBusy] = useState(false);
@@ -212,8 +228,9 @@ export default function IntegrasiPage({ navigate }) {
               </p>
             ) : null}
             <p id="tg-chat-hint" className="t-200 text-[var(--text-muted)]">
-              <strong className="text-[var(--text-main)]">Channel</strong> pakai <code className="mono">@username</code> (contoh <code className="mono">@sdnceng09</code>),{" "}
-              <strong className="text-[var(--text-main)]">grup / chatroom</strong> pakai <code className="mono">-100…</code> (contoh <code className="mono">-1001234567890</code>).
+              <strong className="text-[var(--text-main)]">Channel</strong> pakai <code className="mono">@username</code> (contoh <code className="mono">@sdnceng09</code>).{" "}
+              <strong className="text-[var(--text-main)]">Grup / chatroom</strong> pakai angka negatif — supergroup <code className="mono">-100…</code> (mis. <code className="mono">-1001234567890</code>),
+              grup biasa seperti yang ditunjukkan bot lewat <code className="mono">/id</code> (mis. <code className="mono">-5312180288</code>).{" "}
               Penjadwal mengirim pengingat tugas (H-1 19.00 dan 06.00 WIB) ke channel ini; tanpa chat ID pengingat hanya masuk daftar notifikasi dengan status gagal.
             </p>
           </form>
@@ -249,7 +266,7 @@ export default function IntegrasiPage({ navigate }) {
                     const check = validateChatId(dataChat);
                     if (check.ok && check.value && check.value !== dataChat) setDataChat(check.value);
                   }}
-                  placeholder="-1001234567890 (grup/chatroom)"
+                  placeholder="-1001234567890 atau -5312180288 (dari /id bot)"
                   className="w-full glass-input rounded-xl px-3.5 py-2.5 t-200 mono"
                 />
                 {dataChat.trim() && !validateChatId(dataChat).ok && (

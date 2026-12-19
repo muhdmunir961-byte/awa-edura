@@ -10,12 +10,11 @@ test("channel username gets @ prefix, including t.me links", () => {
   assert.deepEqual(validateChatId("sdnceng09"), { ok: true, value: "@sdnceng09", kind: "channel" });
 });
 
-test("group / chatroom id must start with -100", () => {
+test("group / chatroom accepts supergroup -100 and normal negative group ids", () => {
   assert.equal(normalizeChatId("-1005312180288"), "-1005312180288");
   assert.deepEqual(validateChatId("-1005312180288"), { ok: true, value: "-1005312180288", kind: "group" });
-  const bad = validateChatId("-5312180288");
-  assert.equal(bad.ok, false);
-  assert.match(bad.error, /-100/);
+  // normal Telegram groups report ids like -5312180288 from the bot's /id
+  assert.deepEqual(validateChatId("-5312180288"), { ok: true, value: "-5312180288", kind: "group" });
 });
 
 test("plain numeric id is accepted as private chat and empty is allowed", () => {

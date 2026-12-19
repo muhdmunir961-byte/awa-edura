@@ -998,13 +998,10 @@ app.post("/api/system/settings", async (req, res) => {
     else if (/^[A-Za-z][A-Za-z0-9_]{3,}$/.test(clean)) clean = `@${clean}`;
     if (clean) {
       const isChannel = /^@[A-Za-z0-9_]{4,}$/.test(clean);
-      const isGroup = /^-100\d{6,}$/.test(clean);
+      const isGroup = /^-\d{5,20}$/.test(clean);
       const isPrivate = /^\d{5,15}$/.test(clean);
       if (!isChannel && !isGroup && !isPrivate) {
-        const msg = /^-\d+$/.test(clean)
-          ? "Chatroom/grup perlu awalan -100 (contoh -1001234567890). Channel publik pakai @username."
-          : "Format salah: pakai @username untuk channel, atau -100… untuk grup/chatroom.";
-        return res.status(400).json({ error: msg });
+        return res.status(400).json({ error: "Format salah: pakai @username untuk channel, atau angka negatif grup/chatroom (mis. -1001234567890 atau -5312180288)." });
       }
     }
     await metaSet("telegram_chat_id", clean);
