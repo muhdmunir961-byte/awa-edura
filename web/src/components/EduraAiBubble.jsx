@@ -7,7 +7,7 @@ import Icon from "./Icon";
 import { Skeleton } from "./Skeleton";
 import { compressImageFile } from "../lib/image";
 
-export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Halaman" }) {
+export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Halaman", openTick = 0 }) {
   const {
     aiAgents,
     selectedAgentId,
@@ -184,6 +184,10 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
     pushAiMessage({ sender: "ai", text: `Pengumuman **${draft.title}** sudah diterbitkan.`, via: "Edura", published: true });
     toast(`Pengumuman "${draft.title}" diterbitkan.`, "ok");
   };
+
+  useEffect(() => {
+    if (openTick > 0) setOpen(true);
+  }, [openTick]);
 
   if (!open) {
     return (
