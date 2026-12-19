@@ -7,7 +7,7 @@ import Icon from "./Icon";
 import { Skeleton } from "./Skeleton";
 import { compressImageFile } from "../lib/image";
 
-export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Halaman", openTick = 0 }) {
+export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Halaman", openTick = 0, open: controlledOpen, onOpenChange }) {
   const {
     aiAgents,
     selectedAgentId,
@@ -33,7 +33,13 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
     gallery,
   } = useEdura();
 
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const controlled = controlledOpen !== undefined;
+  const open = controlled ? controlledOpen : internalOpen;
+  const setOpen = (v) => {
+    if (controlled) onOpenChange?.(Boolean(v));
+    else setInternalOpen(Boolean(v));
+  };
   const [input, setInput] = useState("");
   const [photoUrl, setPhotoUrl] = useState("");
   const [url, setUrl] = useState("");
@@ -190,6 +196,9 @@ export default function EduraAiBubble({ navigate, route = "/", pageTitle = "Hala
   }, [openTick]);
 
   if (!open) {
+    // Controlled by AppShell (header button + centre dock button). No floating
+    // launcher so it never duplicates the dock / canvas shortcuts.
+    if (controlled) return null;
     return (
       <button
         type="button"

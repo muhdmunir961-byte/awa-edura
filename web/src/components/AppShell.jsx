@@ -12,7 +12,7 @@ const NAV = [
   { path: "/dashboard/wali-kelas", key: "navWali", icon: "users", group: "utama", short: "Kelas" },
   { path: "/dashboard/admin", key: "navAdmin", icon: "home", group: "utama", short: "Dashboard" },
   { path: "/scan", key: "navScan", icon: "scan", group: "utama", short: "Scan" },
-  { path: "/edura-canvas", key: "navCanvas", icon: "sparkles", group: "utama", short: "Canvas" },
+  { path: "/edura-canvas", key: "navCanvas", icon: "edit", group: "utama", short: "Canvas" },
   { path: "/notifikasi", key: "navNotif", icon: "bell", group: "utama", short: "Notif" },
   { path: "/siswa", key: "navSiswa", icon: "users", group: "data", short: "Siswa" },
   { path: "/kelas", key: "navKelas", icon: "book", group: "data", short: "Kelas" },
@@ -51,7 +51,7 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
     }
   });
   const [scanOpen, setScanOpen] = useState(false);
-  const [aiOpenTick, setAiOpenTick] = useState(0);
+  const [aiOpen, setAiOpen] = useState(false);
   const allowed = ROLE_ROUTES[user.role] || ROLE_ROUTES.wali_murid;
   const tourSteps = useMemo(() => buildTour(user.role, allowed), [user.role, allowed]);
   const tourKey = `edura_tour_v2_${user.role || "guest"}`;
@@ -240,6 +240,19 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
             >
               <Icon name="filter" size={16} />
             </button>
+
+            {route !== "/edura-canvas" && !blocked && (
+              <button
+                type="button"
+                onClick={() => setAiOpen(true)}
+                aria-label="Buka Edura AI"
+                aria-haspopup="dialog"
+                className="glass-tile h-11 px-3.5 rounded-full hidden lg:flex items-center gap-2 cursor-pointer"
+              >
+                <Icon name="sparkles" size={16} />
+                <span className="t-200 font-extrabold">Edura AI</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -477,27 +490,30 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
         <button
           type="button"
           onClick={() => {
-            if (allowed.includes("/edura-canvas")) {
-              setAiOpenTick((n) => n + 1);
+            if (route === "/edura-canvas") {
+              setAiOpen(true);
+            } else if (allowed.includes("/edura-canvas")) {
+              setAiOpen(true);
             } else if (canScan) {
               setScanOpen(true);
             } else {
               navigate(centreAction);
             }
           }}
-          aria-label={allowed.includes("/edura-canvas") ? "Buka Edura AI" : canScan ? "Scan kartu QR" : "Aksi utama"}
-          aria-haspopup={canScan ? "dialog" : undefined}
-          className="w-12 h-12 -mt-6 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] flex items-center justify-center shadow-2xl cursor-pointer transition active:scale-95 shrink-0"
+          aria-label="Buka Edura AI"
+          aria-haspopup="dialog"
+          className="h-14 -mt-7 px-4 rounded-full bg-[var(--accent)] text-[var(--accent-ink)] flex items-center justify-center gap-1.5 shadow-2xl cursor-pointer transition active:scale-95 shrink-0"
           style={{ border: "4px solid var(--bg-page)" }}
         >
-          <Icon name={allowed.includes("/edura-canvas") ? "sparkles" : canScan ? "scan" : "sparkles"} size={20} />
+          <Icon name="sparkles" size={18} />
+          <span className="t-200 font-extrabold whitespace-nowrap">Edura AI</span>
         </button>
         {primaryNav.slice(2, 4).map((item) => (
           <DockBtn key={item.path} active={route === item.path} onClick={() => navigate(item.path)} label={item.short || t(item.key)} icon={item.icon} />
         ))}
       </nav>
 
-      {!blocked && <EduraAiBubble navigate={navigate} route={route} pageTitle={title} openTick={aiOpenTick} />}
+      {!blocked && <EduraAiBubble navigate={navigate} route={route} pageTitle={title} open={aiOpen} onOpenChange={setAiOpen} />}
       {!blocked && tourStep >= 0 && <GuidedTour steps={tourSteps} step={tourStep} onStep={setTourStep} onClose={closeTour} />}
       {!blocked && <ScanSheet open={scanOpen} onClose={closeScan} navigate={navigate} />}
       <SystemBroadcastModal />

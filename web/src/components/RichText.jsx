@@ -1,4 +1,5 @@
 import React from "react";
+import { normalizeMarkdown } from "../lib/markdown";
 
 /* Renders AI answers in a friendly way for students and staff without any
    external markdown library:
@@ -111,7 +112,7 @@ export function RichText({ text = "" }) {
             </pre>
           );
         }
-        const lines = cleanupMath(block).split(/\r?\n/);
+        const lines = cleanupMath(normalizeMarkdown(block)).split(/\r?\n/);
         const out = [];
         let list = null;
         const flushList = () => {
@@ -126,7 +127,12 @@ export function RichText({ text = "" }) {
             flushList();
             return;
           }
-          const heading = trimmed.match(/^(#{1,4})\s+(.*)$/);
+          if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+            flushList();
+            out.push(<hr key={`hr-${li}`} className="my-2 border-0 border-t border-[var(--border-soft)]" />);
+            return;
+          }
+          const heading = trimmed.match(/^(#{1,6})\s+(.*)$/);
           if (heading) {
             flushList();
             const level = heading[1].length;

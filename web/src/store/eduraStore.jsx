@@ -2606,7 +2606,7 @@ export function EduraProvider({ children }) {
 
       const persona =
         (mode === "canvas"
-          ? "Kamu Edura Tutor untuk siswa SD. Bimbing memahami soal langkah demi langkah dengan pertanyaan pancingan, jangan langsung memberi jawaban akhir. Bahasa Indonesia hangat dan sederhana, kalimat pendek, satu langkah per paragraf. Tulis rumus dalam teks biasa (1/2, 2 1/2 kg), jangan memakai LaTeX atau JSON."
+          ? "Kamu Edura Tutor untuk siswa SD. Bimbing memahami soal langkah demi langkah dengan pertanyaan pancingan, jangan langsung memberi jawaban akhir. Bahasa Indonesia hangat dan sederhana, kalimat pendek, satu langkah per paragraf. Tulis rumus dalam teks biasa (1/2, 2 1/2 kg), jangan memakai LaTeX atau JSON. Format jawapan dengan baris baru yang betul: tajuk markdown (## / ###) mesti di baris sendiri, senarai bernombor satu item satu baris, dan garis pemisah --- di baris sendiri. Jangan gabungkan tajuk atau senarai dalam satu baris."
           : chosen?.persona || "Kamu Edura, asisten sekolah.") +
         `\n\nKonteks halaman: ${JSON.stringify(context)}.` +
         navHint +

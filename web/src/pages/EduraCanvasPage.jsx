@@ -48,6 +48,7 @@ export default function EduraCanvasPage({ navigate }) {
   const [penColor, setPenColor] = useState(PEN_COLORS[0]);
   const [question, setQuestion] = useState("");
   const [photoUrl, setPhotoUrl] = useState("");
+  const [fileInfo, setFileInfo] = useState(null);
   const [loading, setLoading] = useState(false);
   const [tutorMessages, setTutorMessages] = useState([WELCOME]);
   const [process, setProcess] = useState(null);
@@ -136,16 +137,42 @@ export default function EduraCanvasPage({ navigate }) {
 
   const endDraw = () => setDrawing(false);
 
-  const handlePhoto = async (e) => {
+  // Send any file: images become a photo attachment, text files (txt/md/csv)
+  // are read and sent as material, other documents are sent by name.
+  const handleFile = async (e) => {
     const f = e.target.files?.[0];
     e.target.value = "";
     if (!f) return;
-    try {
-      const out = await compressImageFile(f, { maxSize: 960, quality: 0.74 });
-      setPhotoUrl(out.dataUrl);
-    } catch (err) {
-      toast(err.message || "Foto tidak bisa diproses.", "warn");
+    const maxBytes = 8 * 1024 * 1024;
+    if (f.size > maxBytes) {
+      toast("File terlalu besar (maks 8 MB).", "warn");
+      return;
     }
+    const isImage = /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|heic)$/i.test(f.name);
+    if (isImage) {
+      try {
+        const out = await compressImageFile(f, { maxSize: 960, quality: 0.74 });
+        setPhotoUrl(out.dataUrl);
+        setFileInfo({ name: f.name, kind: "image", size: f.size });
+      } catch (err) {
+        toast(err.message || "Foto tidak bisa diproses.", "warn");
+      }
+      return;
+    }
+    const isText = /^text\//.test(f.type) || /\.(txt|md|csv|json|log)$/i.test(f.name);
+    if (isText) {
+      try {
+        const raw = await f.text();
+        setFileInfo({ name: f.name, kind: "text", size: f.size, text: raw.slice(0, 6000) });
+        setPhotoUrl("");
+      } catch {
+        toast("File teks tidak bisa dibaca.", "warn");
+      }
+      return;
+    }
+    // PDF / doc / slides: send the name so Edura knows what was attached.
+    setFileInfo({ name: f.name, kind: "doc", size: f.size });
+    setPhotoUrl("");
   };
 
   const sketchSnapshot = () => {
@@ -161,8 +188,8 @@ export default function EduraCanvasPage({ navigate }) {
     const text = (customText || question).trim();
     if (loading) return;
     const sketchUrl = sketchSnapshot();
-    if (!text && !photoUrl && !sketchUrl) {
-      toast("Tulis soalan atau lampirkan foto PR dulu.", "warn");
+    if (!text && !photoUrl && !sketchUrl && !fileInfo) {
+      toast("Tulis soalan atau lampirkan file dulu.", "warn");
       return;
     }
     const modeDef = STUDY_MODES.find((m) => m.id === studyMode) || STUDY_MODES[0];
@@ -173,7 +200,7 @@ export default function EduraCanvasPage({ navigate }) {
 
     setTutorMessages((prev) => [
       ...prev,
-      { id: `u-${Date.now()}`, sender: "user", text, photoUrl, sketchUrl, taskTitle: taskCtx?.title || "" },
+      { id: `u-${Date.now()}`, sender: "user", text, photoUrl, sketchUrl, taskTitle: taskCtx?.title || "", fileName: fileInfo?.name || "" },
     ]);
     setLoading(true);
     setProcess({
@@ -187,6 +214,7 @@ export default function EduraCanvasPage({ navigate }) {
       photoUrl,
       sketchUrl,
       taskTitle: taskCtx?.title || "",
+      fileName: fileInfo?.name || "",
     });
 
     const streamId = `a-${Date.now()}`;
@@ -196,6 +224,11 @@ export default function EduraCanvasPage({ navigate }) {
         `[Mode: ${modeDef.label}] ${modeDef.instruction}\n\n` +
         (taskCtx
           ? `Tugas dari wali kelas — ${taskCtx.subject || "Tugas"}: "${taskCtx.title}"${taskCtx.dueDate ? ` (batas ${taskCtx.dueDate})` : ""}.\nBimbing siswa mengerjakan tugas ini.\n\n`
+          : "") +
+        (fileInfo?.kind === "text"
+          ? `Fail yang dilampirkan siswa (${fileInfo.name}):\n"""\n${fileInfo.text}\n"""\n\n`
+          : fileInfo?.kind === "doc"
+          ? `Siswa melampirkan fail "${fileInfo.name}" (${Math.max(1, Math.round((fileInfo.size || 0) / 1024))} KB). Minta siswa menyalin bahagian penting jika perlu.\n\n`
           : "") +
         `Pertanyaan siswa: ${text || "(lihat gambar)"}${sketchUrl ? "\nGambar kedua adalah coretan kanvas siswa." : ""}`,
       mode: "canvas",
@@ -240,9 +273,11 @@ export default function EduraCanvasPage({ navigate }) {
       photoUrl,
       sketchUrl,
       taskTitle: taskCtx?.title || "",
+      fileName: fileInfo?.name || "",
     });
     setLoading(false);
     setPhotoUrl("");
+    setFileInfo(null);
     setQuestion("");
     setTaskId("");
     if (showSketch) setShowSketch(false);
@@ -296,6 +331,11 @@ export default function EduraCanvasPage({ navigate }) {
             {tutorMessages.map((m) => (
               <div key={m.id} className={`flex flex-col ${m.sender === "user" ? "items-end" : "items-start"}`}>
                 <div className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 t-300 leading-relaxed ${m.sender === "user" ? "bg-[var(--accent)] text-[var(--accent-ink)] font-semibold" : "glass-tile"}`}>
+                  {m.fileName && (
+                    <span className="t-100 inline-flex items-center gap-1 mb-1.5 px-2 py-0.5 rounded-full inset font-bold">
+                      <Icon name="clipboard" size={11} /> {m.fileName}
+                    </span>
+                  )}
                   {m.taskTitle && (
                     <span className="t-100 inline-flex items-center gap-1 mb-1.5 px-2 py-0.5 rounded-full inset font-bold">
                       <Icon name="clipboard" size={11} /> Tugas: {m.taskTitle}
@@ -374,11 +414,29 @@ export default function EduraCanvasPage({ navigate }) {
               className="w-full glass-input rounded-2xl p-3 t-300"
             />
 
-            {photoUrl && (
+            {(photoUrl || fileInfo) && (
               <div className="glass-tile p-2 flex items-center gap-2">
-                <img src={photoUrl} alt="Foto PR" className="w-20 h-14 object-cover rounded-xl" />
-                <span className="t-200 flex-1 min-w-0">Foto siap dihantar ke Edura.</span>
-                <button type="button" onClick={() => setPhotoUrl("")} className="t-200 font-bold fg-danger cursor-pointer px-2 py-2">
+                {photoUrl ? (
+                  <img src={photoUrl} alt="Foto PR" className="w-20 h-14 object-cover rounded-xl" />
+                ) : (
+                  <span className="w-10 h-10 rounded-xl inset grid place-items-center shrink-0">
+                    <Icon name="clipboard" size={16} />
+                  </span>
+                )}
+                <span className="t-200 flex-1 min-w-0">
+                  <strong className="block truncate">{fileInfo?.name || "Foto PR"}</strong>
+                  <span className="text-[var(--text-muted)] block">
+                    {photoUrl ? "Foto siap dihantar ke Edura." : fileInfo?.kind === "text" ? "Fail teks siap dibaca Edura." : "Fail siap dihantar bersama soalan."}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhotoUrl("");
+                    setFileInfo(null);
+                  }}
+                  className="t-200 font-bold fg-danger cursor-pointer px-2 py-2"
+                >
                   Hapus
                 </button>
               </div>
@@ -429,8 +487,13 @@ export default function EduraCanvasPage({ navigate }) {
 
             <div className="flex flex-wrap items-center gap-2">
               <label className="btn btn-ghost btn-sm cursor-pointer">
-                <Icon name="image" size={14} /> Foto PR
-                <input type="file" accept="image/*" onChange={handlePhoto} className="sr-only" />
+                <Icon name="clipboard" size={14} /> Kirim file
+                <input
+                  type="file"
+                  accept="image/*,.txt,.md,.csv,.json,.pdf,.doc,.docx,.ppt,.pptx"
+                  onChange={handleFile}
+                  className="sr-only"
+                />
               </label>
               <button
                 type="button"
@@ -490,6 +553,9 @@ export default function EduraCanvasPage({ navigate }) {
                 <p className="t-300 font-bold break-words">{process.question}</p>
                 {process.taskTitle && (
                   <p className="t-100 text-[var(--text-muted)]">Tugas: {process.taskTitle}</p>
+                )}
+                {process.fileName && (
+                  <p className="t-100 text-[var(--text-muted)]">File: {process.fileName}</p>
                 )}
               </div>
 
