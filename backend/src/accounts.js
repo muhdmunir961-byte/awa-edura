@@ -89,6 +89,9 @@ export function parseStudentLine(line) {
     .map((s) => s.trim())
     .filter((s, i, arr) => s.length > 0 || i < arr.length);
   const [name, classRaw, guardianName = "", relation = "Wali", phone = "", dob = ""] = cells;
+  if (/^(nama(\s+siswa)?|name)$/i.test(name || "") && /^(kelas|class)$/i.test(classRaw || "")) {
+    return { error: "Baris judul CSV diabaikan" };
+  }
   if (!name || name.length < 2) return { error: "Nama siswa tidak valid" };
   const classId = normalizeClassId(classRaw);
   if (!classId) return { error: `Kelas tidak valid: "${classRaw || ""}"` };

@@ -1412,6 +1412,55 @@ app.get("/api/state/:table", async (req, res) => {
   }
 });
 
+/* ---- owner data reset: chosen groups, with explicit confirmation ---- */
+
+const CLEAR_GROUPS = {
+  students: { label: "Siswa, wali & absensi", tables: ["guardians", "students", "attendance", "task_submissions", "merits", "leave_letters"] },
+  classes: { label: "Kelas", tables: ["classes"] },
+  tasks: { label: "Tugas", tables: ["tasks"] },
+  assessments: { label: "Penilaian", tables: ["assessments"] },
+  activities: { label: "Kegiatan & pendaftaran", tables: ["activities", "activity_slots", "activity_signups"] },
+  announcements: { label: "Pengumuman, info & notifikasi", tables: ["announcements", "info_posts", "notifications"] },
+  teachers: { label: "Guru", tables: ["teachers"] },
+  gallery: { label: "Galeri sekolah", tables: ["school_gallery"] },
+  tv: { label: "Akun TV", tables: ["tv_accounts"] },
+  telegram: { label: "Tautan & antrean Telegram", tables: ["telegram_links", "telegram_outbox"] },
+  audit: { label: "Audit log", tables: ["audit_log"] },
+  ai: { label: "Riwayat AI", tables: ["ai_chat", "ai_usage"] },
+  accounts: { label: "Akun login staf & wali murid", tables: [] },
+};
+
+app.post("/api/system/clear-data", requireRole(["owner", "edura_admin"]), async (req, res) => {
+  const who = req.caller || caller(req);
+  const requested = Array.isArray(req.body?.groups) ? req.body.groups.filter((g) => CLEAR_GROUPS[g]) : [];
+  const confirm = String(req.body?.confirm || "").trim().toUpperCase();
+  if (!requested.length) return res.status(400).json({ ok: false, error: "Pilih minimal satu data yang ingin dibersihkan." });
+  if (confirm !== "HAPUS") return res.status(400).json({ ok: false, error: 'Ketik "HAPUS" untuk mengonfirmasi.' });
+  const deleted = {};
+  try {
+    const tables = new Set();
+    for (const g of requested) {
+      for (const t of CLEAR_GROUPS[g].tables) tables.add(t);
+      if (g === "students") tables.add("assessments");
+    }
+    for (const t of tables) {
+      const rs = await db.execute(`DELETE FROM ${t}`);
+      deleted[t] = Number(rs.rowsAffected ?? 0);
+    }
+    if (requested.includes("accounts")) {
+      const rs = await db.execute("DELETE FROM accounts WHERE role NOT IN ('owner','edura_admin')");
+      deleted.accounts = Number(rs.rowsAffected ?? 0);
+    }
+    await db.execute({
+      sql: "INSERT INTO audit_log (id, time, actor, action, detail) VALUES (?, ?, ?, ?, ?)",
+      args: [`aud-clear-${Date.now().toString(36)}-${crypto.randomBytes(2).toString("hex")}`, wibParts().hhmm, who?.email || who?.role || "owner", "Bersihkan Data", `Grup: ${requested.join(", ")}`],
+    });
+    res.json({ ok: true, groups: requested, deleted });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
 app.post("/api/state/:table", requireRole(WRITE_ROLES.concat(["wali_murid"])), async (req, res) => {
   const t = req.params.table;
   if (!STATE_TABLES.includes(t)) return res.status(400).json({ error: "invalid table" });

@@ -66,6 +66,7 @@ const AGENT_TASKS = [
 import { useT } from "../i18n/translations";
 import { api, settle } from "../lib/api";
 import { isZoomAllowed, setZoomAllowed } from "../lib/zoom";
+import { CLEAR_GROUPS } from "../lib/clearGroups";
 
 const TABS = [
   { id: "sekolah", label: "Sekolah & sistem" },
@@ -74,6 +75,7 @@ const TABS = [
   { id: "pengumuman", label: "Pengumuman" },
   { id: "ai", label: "Agen AI" },
   { id: "audit", label: "Audit log" },
+  { id: "reset", label: "Bersihkan data" },
 ];
 
 const ROLE_LABELS = {
@@ -146,6 +148,31 @@ export default function PengaturanPage({ navigate }) {
   const [expandedAudit, setExpandedAudit] = useState(false);
   const [tab, setTab] = useState("sekolah");
   const [zoomOn, setZoomOn] = useState(() => isZoomAllowed());
+  const [clearPick, setClearPick] = useState([]);
+  const [clearConfirm, setClearConfirm] = useState("");
+  const [clearBusy, setClearBusy] = useState(false);
+  const [clearMsg, setClearMsg] = useState("");
+
+  const toggleClearPick = (id) => setClearPick((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const runClear = async () => {
+    if (!clearPick.length || clearConfirm.trim().toUpperCase() !== "HAPUS") return;
+    setClearBusy(true);
+    setClearMsg("");
+    const res = await settle(api.clearData(clearPick, clearConfirm));
+    setClearBusy(false);
+    if (res.ok && res.data?.ok) {
+      const total = Object.values(res.data.deleted || {}).reduce((a, b) => a + Number(b || 0), 0);
+      setClearMsg(`Berhasil menghapus ${total} baris dari ${clearPick.length} grup data.`);
+      toast("Data terpilih sudah dibersihkan.", "ok");
+      setClearPick([]);
+      setClearConfirm("");
+      await refresh();
+    } else {
+      const msg = res.error?.message || res.data?.error || "Gagal membersihkan data.";
+      setClearMsg(msg);
+      toast(msg, "danger");
+    }
+  };
 
   const isOwner = ["owner", "edura_admin"].includes(user.role);
   const isAdmin = user.role === "admin";
@@ -1107,6 +1134,72 @@ export default function PengaturanPage({ navigate }) {
 
           </div>
         </div>
+      )}
+
+      {activeTab === "reset" && (
+      <div className="glass-card p-5 space-y-4">
+        <div className="space-y-1">
+          <h2 className="t-500 font-extrabold">Bersihkan data sekolah</h2>
+          <p className="t-300 text-[var(--text-muted)]">
+            Pilih data yang ingin dihapus dari database. Tindakan ini permanen dan tidak bisa dibatalkan. Akun owner dan EDURA admin tidak ikut terhapus.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" role="group" aria-label="Pilih data yang dibersihkan">
+          {CLEAR_GROUPS.map((g) => {
+            const on = clearPick.includes(g.id);
+            return (
+              <button
+                key={g.id}
+                type="button"
+                aria-pressed={on}
+                onClick={() => toggleClearPick(g.id)}
+                className={`glass-tile p-3.5 flex items-start gap-3 text-left cursor-pointer min-h-[64px] ${on ? "ring-2 ring-[var(--accent)]" : ""}`}
+              >
+                <span className={`w-5 h-5 rounded-md border grid place-items-center shrink-0 mt-0.5 ${on ? "bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-ink)]" : "border-[var(--border-strong)]"}`}>
+                  {on && <Icon name="check" size={13} />}
+                </span>
+                <span className="min-w-0">
+                  <span className="t-300 font-extrabold block">{g.label}</span>
+                  <span className="t-200 text-[var(--text-muted)] block">{g.hint}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setClearPick(CLEAR_GROUPS.map((g) => g.id))} className="btn btn-ghost btn-sm">
+            Pilih semua
+          </button>
+          <button type="button" onClick={() => setClearPick([])} className="btn btn-ghost btn-sm">
+            Kosongkan pilihan
+          </button>
+        </div>
+        <div className="glass-tile p-3.5 space-y-2.5">
+          <label htmlFor="clear-confirm" className="t-300 font-bold block">
+            Ketik <span className="mono">HAPUS</span> untuk konfirmasi
+          </label>
+          <input
+            id="clear-confirm"
+            type="text"
+            value={clearConfirm}
+            onChange={(e) => setClearConfirm(e.target.value)}
+            placeholder="HAPUS"
+            autoComplete="off"
+            className="w-full glass-input rounded-2xl px-4 py-2.5 t-300 mono"
+          />
+          <button
+            type="button"
+            onClick={runClear}
+            disabled={clearBusy || !clearPick.length || clearConfirm.trim().toUpperCase() !== "HAPUS"}
+            className="btn btn-danger w-full"
+          >
+            <Icon name="trash" size={14} /> {clearBusy ? "Membersihkan…" : `Hapus ${clearPick.length} grup data terpilih`}
+          </button>
+          {clearMsg && (
+            <p role="status" className={`t-200 font-bold ${clearMsg.startsWith("Berhasil") ? "fg-ok" : "fg-danger"}`}>{clearMsg}</p>
+          )}
+        </div>
+      </div>
       )}
 
       {activeTab === "audit" && (

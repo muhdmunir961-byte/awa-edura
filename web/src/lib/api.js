@@ -150,6 +150,7 @@ export const api = {
   telegramConnect: (token) => req("/api/telegram/connect", { method: "POST", body: { token }, timeout: 12000 }),
   telegramStatus: () => req("/api/telegram/status", { timeout: 8000 }),
   telegramSend: (chatId, text) => req("/api/telegram/send", { method: "POST", body: { chatId, text }, auth: true }),
+  clearData: (groups, confirm) => req("/api/system/clear-data", { method: "POST", body: { groups, confirm }, auth: true, timeout: 20000 }),
   telegramOutbox: (limit = 12) => req(`/api/telegram/outbox?limit=${limit}`, { auth: true, timeout: 8000 }),
   telegramWebhook: (dataChatId) => req("/api/telegram/webhook", { method: "POST", body: { dataChatId }, auth: true, timeout: 15000 }),
   telegramPoll: () => req("/api/telegram/poll", { method: "POST", body: {}, auth: true, timeout: 15000 }),

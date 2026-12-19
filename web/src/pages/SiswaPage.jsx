@@ -312,7 +312,12 @@ export default function SiswaPage({ navigate }) {
             <p className="t-200 mono text-[var(--text-muted)] break-words">Aisyah Rahma | 6A | Bu Ratna | Ibu | 081234567890</p>
             <p className="t-100 text-[var(--text-muted)]">Boleh juga pisah dengan koma atau tab. Baris yang sudah ada (nama + kelas sama) dilewati.</p>
           </div>
-          <label htmlFor="csv-file" className="t-200 font-bold text-[var(--text-muted)] block">Muat dari fail .csv</label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="csv-file" className="t-200 font-bold text-[var(--text-muted)] block">Muat dari fail .csv</label>
+            <a href="/contoh-sekolah-720.csv" download className="btn btn-ghost btn-sm">
+              <Icon name="download" size={13} /> Unduh contoh CSV (1 sekolah · 720 murid)
+            </a>
+          </div>
           <input
             id="csv-file"
             type="file"

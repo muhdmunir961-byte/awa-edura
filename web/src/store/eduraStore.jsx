@@ -770,30 +770,25 @@ export function EduraProvider({ children }) {
 
   const applyBundle = useCallback((rows) => {
     const guardians = rows.guardians || [];
-    if (rows.classes?.length) {
-      const mapped = rows.classes.map(toClass);
-      setClasses(mapped);
-      setStudents((prev) => (rows.students?.length ? rows.students.map((s) => toStudent(s, guardians)) : prev));
-    } else if (rows.students?.length) {
-      setStudents(rows.students.map((s) => toStudent(s, guardians)));
-    }
-    if (rows.students?.length) setStudents(rows.students.map((s) => toStudent(s, guardians)));
-    if (rows.attendance?.length) setHistory(rows.attendance.map(toAttendance));
-    if (rows.announcements?.length) setAnnouncements(rows.announcements.map(toAnnouncement));
-    if (rows.tasks?.length) setTasks(rows.tasks.map(toTask));
-    if (rows.task_submissions) setTaskSubmissions(rows.task_submissions.map(toSubmission));
-    if (rows.notifications?.length) setNotifications(rows.notifications.map(toNotification));
-    if (rows.audit_log?.length) setAuditLog(rows.audit_log.map(toAudit));
-    if (rows.teachers?.length) setTeachers(rows.teachers.map(toTeacher));
-    if (rows.info_posts?.length) setInfoPosts(rows.info_posts.map(toInfo));
-    if (rows.assessments?.length) setAssessments(rows.assessments.map(toAssessment));
-    if (rows.leave_letters?.length) setLeaveLetters(rows.leave_letters.map(toLeave));
-    if (rows.activities?.length) setActivities(rows.activities.map(toActivity));
-    if (rows.activity_slots?.length) setActivitySlots(rows.activity_slots.map(toSlot));
-    if (rows.activity_signups?.length) setActivitySignups(rows.activity_signups.map(toSignup));
-    if (rows.merits?.length) setMerits(rows.merits.map(toMerit));
-    if (rows.school_gallery) setGallery(rows.school_gallery.map(toGallery));
-    if (rows.tv_accounts?.length) setTvAccounts(rows.tv_accounts.map(toTv));
+    const list = (v) => (Array.isArray(v) ? v : []);
+    setClasses(list(rows.classes).map(toClass));
+    setStudents(list(rows.students).map((s) => toStudent(s, guardians)));
+    setHistory(list(rows.attendance).map(toAttendance));
+    setAnnouncements(list(rows.announcements).map(toAnnouncement));
+    setTasks(list(rows.tasks).map(toTask));
+    setTaskSubmissions(list(rows.task_submissions).map(toSubmission));
+    setNotifications(list(rows.notifications).map(toNotification));
+    setAuditLog(list(rows.audit_log).map(toAudit));
+    setTeachers(list(rows.teachers).map(toTeacher));
+    setInfoPosts(list(rows.info_posts).map(toInfo));
+    setAssessments(list(rows.assessments).map(toAssessment));
+    setLeaveLetters(list(rows.leave_letters).map(toLeave));
+    setActivities(list(rows.activities).map(toActivity));
+    setActivitySlots(list(rows.activity_slots).map(toSlot));
+    setActivitySignups(list(rows.activity_signups).map(toSignup));
+    setMerits(list(rows.merits).map(toMerit));
+    setGallery(list(rows.school_gallery).map(toGallery));
+    setTvAccounts(list(rows.tv_accounts).map(toTv));
     if (rows.meta) {
       if (rows.meta.maintenance !== undefined) setMaintenance(rows.meta.maintenance === "1");
       if (rows.meta.entry_cutoff) setSchool((s) => ({ ...s, entryCutoff: rows.meta.entry_cutoff }));
