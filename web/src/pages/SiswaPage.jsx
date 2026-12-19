@@ -4,6 +4,8 @@ import GlassSelect from "../components/GlassSelect";
 import Dialog from "../components/Dialog";
 import { StudentPortrait } from "../components/StudentPortrait";
 import { SkeletonGrid } from "../components/Skeleton";
+import StudentDetailSheet from "../components/StudentDetailSheet";
+import { filterStudents } from "../lib/studentProfile";
 import Icon from "../components/Icon";
 import { compressImageFile } from "../lib/image";
 import { useEdura } from "../store/eduraStore";
@@ -31,13 +33,13 @@ export default function SiswaPage({ navigate }) {
   const [importAccounts, setImportAccounts] = useState(true);
   const [form, setForm] = useState({ ...emptyForm, classId: "" });
   const [formError, setFormError] = useState("");
+  const [detailStudent, setDetailStudent] = useState(null);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return students.filter((s) => {
+    const byQuery = filterStudents(students, query);
+    return byQuery.filter((s) => {
       if (filterClass !== "ALL" && s.classId !== filterClass) return false;
       if (filterStatus !== "ALL" && s.status !== filterStatus) return false;
-      if (q && !`${s.name} ${s.guardian?.name || ""}`.toLowerCase().includes(q)) return false;
       return true;
     });
   }, [students, filterClass, filterStatus, query]);
@@ -117,7 +119,7 @@ export default function SiswaPage({ navigate }) {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari nama siswa atau wali…"
+              placeholder="Cari nama, kode QR, kelas, atau wali…"
               aria-label="Cari siswa"
               className="glass-input rounded-2xl pl-10 pr-4 py-2.5 t-300 w-full"
             />
@@ -175,11 +177,17 @@ export default function SiswaPage({ navigate }) {
                   <span className={`badge ${stu.status === "aktif" ? "badge-ok" : "badge-muted"}`}>{labelStatus(stu.status)}</span>
                 </div>
 
-                <div className="w-24 h-24 rounded-[24px] p-1 glass-tile mb-3">
-                  <StudentPortrait index={origIdx} name={stu.name} photoUrl={stu.photoUrl} className="w-full h-full" />
-                </div>
-
-                <h3 className="t-500 font-extrabold tracking-tight leading-snug">{stu.name}</h3>
+                <button
+                  type="button"
+                  onClick={() => setDetailStudent(stu)}
+                  className="flex flex-col items-center cursor-pointer"
+                  aria-label={`Lihat profil dan statistik ${stu.name}`}
+                >
+                  <div className="w-24 h-24 rounded-[24px] p-1 glass-tile mb-3">
+                    <StudentPortrait index={origIdx} name={stu.name} photoUrl={stu.photoUrl} className="w-full h-full" />
+                  </div>
+                  <h3 className="t-500 font-extrabold tracking-tight leading-snug">{stu.name}</h3>
+                </button>
                 <p className="t-200 text-[var(--text-muted)] mt-1">
                   {stu.dob ? `Lahir ${stu.dob}` : "Tanggal lahir belum dicatat"}
                   {Number(stu.scoreAvg) > 0 ? ` · nilai rata-rata ${stu.scoreAvg}` : ""}
@@ -389,6 +397,15 @@ export default function SiswaPage({ navigate }) {
           </div>
         </div>
       </Dialog>
+
+      <StudentDetailSheet
+        student={detailStudent}
+        open={Boolean(detailStudent)}
+        onClose={() => setDetailStudent(null)}
+        canScore={canEdit}
+        canAttendance={["owner", "edura_admin", "admin", "wali", "tutor", "scan"].includes(user.role)}
+        canMerit={["owner", "edura_admin", "admin", "wali", "tutor"].includes(user.role)}
+      />
     </AppShell>
   );
 }

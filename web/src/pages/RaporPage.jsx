@@ -3,6 +3,7 @@ import AppShell from "../components/AppShell";
 import GlassSelect from "../components/GlassSelect";
 import Icon from "../components/Icon";
 import { StudentPortrait } from "../components/StudentPortrait";
+import StudentSearch from "../components/StudentSearch";
 import { useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
 import { isoDate } from "../lib/time";
@@ -81,13 +82,15 @@ export default function RaporPage({ navigate }) {
             options={[{ value: "ALL", label: "Semua kelas" }, ...classes.map((c) => ({ value: c.id, label: c.name }))]}
           />
         )}
-        <GlassSelect
-          value={student?.id || ""}
-          onChange={setStudentId}
-          className="w-56"
-          ariaLabel="Pilih siswa"
-          options={scopedStudents.map((s) => ({ value: s.id, label: `${s.name} · ${s.classId}` }))}
-        />
+        <div className="w-full sm:w-72">
+          <StudentSearch
+            students={scopedStudents}
+            value={student?.id || ""}
+            onPick={(s) => setStudentId(s.id)}
+            placeholder="Cari nama / kode QR…"
+            ariaLabel="Cari siswa untuk rapor"
+          />
+        </div>
         <span className="t-200 text-[var(--text-muted)]">{scopedStudents.length} siswa</span>
       </section>
 

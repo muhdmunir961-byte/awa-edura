@@ -5,17 +5,22 @@ import { StudentPortrait } from "../components/StudentPortrait";
 import { TeacherPortrait } from "../components/TeacherPortrait";
 import { SkeletonList } from "../components/Skeleton";
 import Icon from "../components/Icon";
+import StudentSearch from "../components/StudentSearch";
+import StudentDetailSheet from "../components/StudentDetailSheet";
+import { filterStudents } from "../lib/studentProfile";
 import { useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
 
 const SUBJECTS = ["Matematika", "Bahasa Indonesia", "IPA", "IPS", "Pendidikan Pancasila", "Seni Budaya", "PJOK"];
 
 export default function PenilaianPage({ navigate }) {
-  const { students, teachers, assessments, saveAssessment, user, lang, hydrating } = useEdura();
+  const { students, teachers, assessments, saveAssessment, correctAttendance, awardMerit, user, lang, hydrating } = useEdura();
   const t = useT(lang);
   const canScore = ["owner", "edura_admin", "admin", "wali"].includes(user.role);
   const [tab, setTab] = useState("siswa");
   const [studentId, setStudentId] = useState(students[0]?.id || "");
+  const [listQuery, setListQuery] = useState("");
+  const [detailStudent, setDetailStudent] = useState(null);
   const [subject, setSubject] = useState(SUBJECTS[0]);
   const [score, setScore] = useState("90");
   const [note, setNote] = useState("");
@@ -33,6 +38,12 @@ export default function PenilaianPage({ navigate }) {
         .sort((a, b) => Number(b.score) - Number(a.score)),
     [assessments, students]
   );
+  const filteredScores = useMemo(() => {
+    const q = String(listQuery || "").trim().toLowerCase();
+    if (!q) return studentScores;
+    const ids = new Set(filterStudents(students, q).map((s) => s.id));
+    return studentScores.filter((a) => ids.has(a.studentId));
+  }, [studentScores, listQuery, students]);
   const teacherScores = useMemo(() => assessments.filter((a) => a.type === "guru"), [assessments]);
 
   const submitStudent = (e) => {
@@ -82,17 +93,34 @@ export default function PenilaianPage({ navigate }) {
       {tab === "siswa" ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           <section className="lg:col-span-7 glass-card p-5 space-y-3">
-            <h2 className="t-400 font-extrabold">Nilai tersimpan ({studentScores.length})</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="t-400 font-extrabold">Nilai tersimpan ({studentScores.length})</h2>
+              <span className="t-100 text-[var(--text-muted)]">Ketuk baris untuk lihat profil &amp; input cepat</span>
+            </div>
+            <div className="relative">
+              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-faint)]" aria-hidden="true">
+                <Icon name="search" size={15} />
+              </span>
+              <input
+                id="nilai-search"
+                type="search"
+                value={listQuery}
+                onChange={(e) => setListQuery(e.target.value)}
+                placeholder="Cari nama, kelas, atau kode QR…"
+                aria-label="Cari siswa di daftar nilai"
+                className="glass-input rounded-2xl pl-10 pr-4 py-2.5 t-300 w-full"
+              />
+            </div>
             {hydrating ? (
               <SkeletonList rows={4} />
-            ) : studentScores.length === 0 ? (
-              <p className="glass-tile p-8 text-center t-300 text-[var(--text-muted)]">Belum ada nilai. Isi lewat formulir di samping.</p>
+            ) : filteredScores.length === 0 ? (
+              <p className="glass-tile p-8 text-center t-300 text-[var(--text-muted)]">{listQuery.trim() ? "Tidak ada siswa yang cocok dengan pencarian." : "Belum ada nilai. Isi lewat formulir di samping atau ketuk siswa di bawah."}</p>
             ) : (
               <div className="space-y-2 stagger">
-                {studentScores.map((a) => {
+                {filteredScores.map((a) => {
                   const idx = students.findIndex((s) => s.id === a.studentId);
                   return (
-                    <div key={a.id} className="glass-tile p-3 flex items-center gap-3">
+                    <button key={a.id} type="button" onClick={() => setDetailStudent(a.student)} className="w-full glass-tile p-3 flex items-center gap-3 text-left cursor-pointer">
                       <StudentPortrait index={idx} name={a.student?.name} photoUrl={a.student?.photoUrl} className="w-10 h-10 shrink-0" />
                       <div className="min-w-0 flex-1">
                         <div className="t-300 font-bold truncate">{a.student?.name}</div>
@@ -102,7 +130,7 @@ export default function PenilaianPage({ navigate }) {
                         </div>
                       </div>
                       <span className="num t-500 font-extrabold">{a.score}</span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -112,7 +140,10 @@ export default function PenilaianPage({ navigate }) {
           {canScore ? (
             <form onSubmit={submitStudent} className="lg:col-span-5 glass-card p-5 space-y-3">
               <h2 className="t-400 font-extrabold">Input nilai siswa</h2>
-              <GlassSelect value={studentId} onChange={setStudentId} ariaLabel="Pilih siswa" placeholder="Pilih siswa" options={students.map((s) => ({ value: s.id, label: `${s.name} · ${s.classId}` }))} className="w-full" />
+              <StudentSearch students={students} value={studentId} onPick={(s) => setStudentId(s.id)} placeholder="Cari nama / kode QR / kelas…" ariaLabel="Cari siswa untuk dinilai" />
+              <button type="button" onClick={() => setDetailStudent(currentStudent)} disabled={!currentStudent} className="btn btn-ghost btn-sm w-full">
+                <Icon name="users" size={13} /> Lihat profil {currentStudent ? currentStudent.name.split(" ")[0] : "siswa"}
+              </button>
               <GlassSelect value={subject} onChange={setSubject} ariaLabel="Mata pelajaran" options={SUBJECTS} className="w-full" />
               <div>
                 <label htmlFor="score-input" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">
@@ -191,6 +222,15 @@ export default function PenilaianPage({ navigate }) {
           )}
         </div>
       )}
+
+      <StudentDetailSheet
+        student={detailStudent}
+        open={Boolean(detailStudent)}
+        onClose={() => setDetailStudent(null)}
+        canScore={canScore}
+        canAttendance={["owner", "edura_admin", "admin", "wali", "tutor", "scan"].includes(user.role)}
+        canMerit={["owner", "edura_admin", "admin", "wali", "tutor"].includes(user.role)}
+      />
     </AppShell>
   );
 }
