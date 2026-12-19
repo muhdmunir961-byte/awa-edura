@@ -2,14 +2,8 @@
 
 /** A Date whose local getters read as Asia/Jakarta (WIB, UTC+7). */
 export function wibNow(base = new Date()) {
-  const live = arguments.length === 0;
   const utc = base.getTime() + base.getTimezoneOffset() * 60000;
-  const d = new Date(utc + 7 * 3600000);
-  // The school week runs Monday–Saturday. On a Sunday there is no school day,
-  // so the live "today" rolls back to Saturday (the last school day) so
-  // attendance, trends, and labels agree instead of pointing at a closed day.
-  if (live && d.getDay() === 0) d.setDate(d.getDate() - 1);
-  return d;
+  return new Date(utc + 7 * 3600000);
 }
 export function isoDate(d = wibNow()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

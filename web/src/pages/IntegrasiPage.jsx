@@ -157,13 +157,9 @@ export default function IntegrasiPage({ navigate }) {
   const saveChannel = async (e) => {
     e.preventDefault();
     setChannelBusy(true);
-    const res = await fetch("/api/telegram/channel", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ channel: channelInput }),
-    }).catch(() => null);
+    const res = await settle(api.telegramSetChannel(channelInput));
     setChannelBusy(false);
-    const data = res ? await res.json().catch(() => ({})) : {};
+    const data = res.ok ? res.data || {} : { error: res.error?.message || "Gagal menyimpan channel." };
     if (data.ok) {
       setLinkState((s) => ({ ...s, channel: data.channel }));
       setChannelInput(data.channel);

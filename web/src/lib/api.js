@@ -228,6 +228,7 @@ export async function chatStream({ payload, onDelta, onMeta, timeout = 40000 }) 
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const csrf = readCookie("edura_csrf") || csrfStore.get();
+    const bearer = tokenStore.get();
     const res = await fetch(`${API_BASE}/api/ai/chat/stream`, {
       method: "POST",
       signal: controller.signal,
@@ -236,6 +237,7 @@ export async function chatStream({ payload, onDelta, onMeta, timeout = 40000 }) 
         "content-type": "application/json",
         accept: "text/event-stream",
         ...(csrf ? { "x-edura-csrf": csrf } : {}),
+        ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
       },
       body: JSON.stringify(payload),
     });

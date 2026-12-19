@@ -99,20 +99,28 @@ test("gradeBars computes today's present share per grade", () => {
 });
 
 test("trendSeries uses real records and leaves empty days null", () => {
-  const history = [
-    { studentId: "a", status: "hadir", date: today },
-    { studentId: "b", status: "terlambat", date: today },
-    { studentId: "a", status: "hadir", date: yesterdayDate },
-  ];
-  const series = trendSeries(students, history, 7);
-  const todayPoint = series[series.length - 1];
-  // label follows the real WIB weekday, so it stays correct on any date
-  assert.equal(todayPoint.label, ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"][wibNow().getDay()]);
-  // 3 active students, 2 present today → 67%
-  assert.equal(todayPoint.value, 67);
-  const noData = series.find((p) => p.value === null);
-  assert.ok(noData, "days without records must stay null, not a default");
+  const series = trendSeries(students, [], 7);
+  // Sunday is a closed day: series only contains school days (Mon–Sat).
   assert.ok(series.every((p) => p.label !== "Min"), "Sunday is skipped");
+  assert.ok(series.every((p) => p.value === null), "empty history stays null, not a default");
+  assert.equal(series.length, 6, "one school week = Mon..Sat");
+
+  const last = series[series.length - 1];
+  const now = wibNow();
+  // Build a record on the last point's weekday so the assertion works on any day.
+  const target = new Date(now);
+  if (target.getDay() === 0) target.setDate(target.getDate() - 1);
+  const key = isoDate(target);
+  const history = [
+    { studentId: "a", status: "hadir", date: key },
+    { studentId: "b", status: "terlambat", date: key },
+  ];
+  const filled = trendSeries(students, history, 7);
+  const todayPoint = filled[filled.length - 1];
+  assert.equal(todayPoint.label, last.label);
+  assert.equal(todayPoint.value, 67, "2 of 3 active students present");
+  const noData = filled.find((p) => p.value === null);
+  assert.ok(noData, "days without records must stay null, not a default");
 });
 
 test("schoolScoreAverage only averages students with a score", () => {

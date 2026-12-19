@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import Icon from "./Icon";
 
 /* Custom dropdown (replaces native <select>). Keyboard: Enter/Space opens,
@@ -19,6 +19,8 @@ export default function GlassSelect({
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [flipUp, setFlipUp] = useState(false);
+  const autoId = useId().replace(/[:]/g, "");
+  const listId = id ? `${id}-list` : `gs-${autoId}-list`;
   const rootRef = useRef(null);
   const buttonRef = useRef(null);
   const listRef = useRef(null);
@@ -120,7 +122,7 @@ export default function GlassSelect({
       {open && (
         <div
           ref={listRef}
-          id={`${id || "gs"}-list`}
+          id={listId}
           role="listbox"
           aria-label={ariaLabel || placeholder}
           tabIndex={-1}
@@ -135,7 +137,7 @@ export default function GlassSelect({
             return (
               <button
                 key={`${opt.value}-${i}`}
-                id={`${id || "gs"}-opt-${i}`}
+                id={`${listId}-opt-${i}`}
                 data-index={i}
                 type="button"
                 role="option"

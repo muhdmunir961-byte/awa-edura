@@ -35,9 +35,6 @@ export default function SiswaPage({ navigate }) {
   const [formError, setFormError] = useState("");
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 24;
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, pageCount);
-  const paged = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   const openProfile = (stu) => {
     try {
       window.dispatchEvent(new CustomEvent(OPEN_STUDENT_EVENT, { detail: stu }));
@@ -52,6 +49,9 @@ export default function SiswaPage({ navigate }) {
       return true;
     });
   }, [students, filterClass, filterStatus, query]);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount);
+  const paged = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   useEffect(() => {
     setPage(1);
   }, [query, filterClass, filterStatus]);

@@ -719,7 +719,7 @@ export function EduraProvider({ children }) {
   };
   const writeQueue = () => {
     try {
-      localStorage.setItem(QUEUE_KEY, JSON.stringify(queueRef.current.slice(0, 200)));
+      localStorage.setItem(QUEUE_KEY, JSON.stringify(queueRef.current.slice(-2000)));
     } catch {}
   };
 
@@ -1036,7 +1036,7 @@ export function EduraProvider({ children }) {
         if (res.data.csrf) csrfStore.set(res.data.csrf);
         authWarnedRef.current = false;
         setAuthRequired(false);
-        const nextUser = { name: name || res.data.email, role: res.data.role || role, email: res.data.email, classId: res.data.scope?.classId || "" };
+        const nextUser = { name: name || res.data.email, role: res.data.role || role, email: res.data.email, classId: res.data.scope?.classId || "", studentId: res.data.scope?.studentId || "" };
         setUser(nextUser);
         setHydrating(true);
         hydratingRef.current = true;
@@ -1061,7 +1061,7 @@ export function EduraProvider({ children }) {
         if (session.data.csrf) csrfStore.set(session.data.csrf);
         authWarnedRef.current = false;
         setAuthRequired(false);
-        setUser({ name: name || identifier, role, email: identifier, classId: session.data.scope?.classId || "" });
+        setUser({ name: name || identifier, role, email: identifier, classId: session.data.scope?.classId || "", studentId: session.data.scope?.studentId || "" });
         setHydrating(true);
         hydratingRef.current = true;
         refresh({ silent: true });
@@ -1110,7 +1110,15 @@ export function EduraProvider({ children }) {
     try {
       api.logout();
     } catch {}
-    setUser({ name: "EDURA Administration", role: "edura_admin", classId: "", email: "" });
+    // Never leave cached school data or queued writes behind on a shared device.
+    try {
+      localStorage.removeItem(CACHE_KEY);
+      localStorage.removeItem(QUEUE_KEY);
+    } catch {}
+    queueRef.current = [];
+    setSyncPending(0);
+    setLastSync(null);
+    setUser(null);
   }, []);
 
   const saveSchool = useCallback(

@@ -616,7 +616,9 @@ async function aiConfigSave(patch) {
 async function resolveAgent(req, agentId) {
   const { catalog } = serverAgents();
   const preset = PROVIDER_PRESETS[0];
-  const body = req.body?.agent || {};
+  const who = caller(req);
+  const canOverride = Boolean(who && ADMIN_ROLES.includes(who.role));
+  const body = canOverride ? req.body?.agent || {} : {};
   const base = catalog.find((a) => a.id === agentId) || catalog[0];
   const cfg = await aiConfigGet();
   const saved = cfg.agents.find((a) => a.id === (agentId || cfg.defaultAgentId)) || cfg.agents.find((a) => a.id === agentId) || null;
@@ -769,7 +771,20 @@ async function fetchUrlContent(rawUrl) {
       if ([301, 302, 303, 307, 308].includes(res.status)) {
         const loc = res.headers.get("location");
         if (!loc) break;
-        current = new URL(loc, current);
+        const next = new URL(loc, current);
+        if (!/^https?:$/.test(next.protocol)) throw new Error("Alamat lokal tidak diizinkan");
+        const nhost = next.hostname.toLowerCase();
+        if (nhost === "localhost" || nhost.endsWith(".local") || nhost.endsWith(".internal")) throw new Error("Alamat lokal tidak diizinkan");
+        if (net.isIP(nhost) && isPrivateAddress(nhost)) throw new Error("Alamat privat tidak diizinkan");
+        if (!net.isIP(nhost)) {
+          try {
+            const found = await dns.lookup(nhost, { all: true });
+            if (found.some((f) => isPrivateAddress(f.address))) throw new Error("Alamat privat tidak diizinkan");
+          } catch (err) {
+            if (/privat/i.test(err.message)) throw err;
+          }
+        }
+        current = next;
         continue;
       }
       break;
@@ -825,9 +840,19 @@ function wibParts(ms = Date.now()) {
 /** Narrows the state bundle to what the caller is allowed to see.
  *  owner / edura_admin / admin / unscoped sessions get everything. */
 function scopeRows(rows, who) {
-  if (!who || ADMIN_ROLES.includes(who.role) || who.role === "scan" || who.role === "tutor") return rows;
+  if (!who || ADMIN_ROLES.includes(who.role)) return rows;
   const out = { ...rows };
   const studentIds = (list) => new Set(list.map((r) => r.id));
+
+  if (who.role === "scan" || who.role === "tutor") {
+    // Field staff need rosters and tasks, never credentials, tokens or audit.
+    out.tv_accounts = [];
+    out.audit_log = [];
+    out.accounts = [];
+    out.meta = {};
+    if (who.role === "scan") out.assessments = [];
+    return out;
+  }
 
   if (who.role === "wali" && who.classId) {
     const students = rows.students.filter((s) => s.class_id === who.classId);
@@ -840,6 +865,11 @@ function scopeRows(rows, who) {
     out.task_submissions = (rows.task_submissions || []).filter((s) => ids.has(s.student_id));
     out.assessments = rows.assessments.filter((a) => ids.has(a.student_id) || a.type === "guru");
     out.leave_letters = rows.leave_letters.filter((l) => ids.has(l.student_id));
+    out.activities = (rows.activities || []).filter((a) => !a.class_scope || a.class_scope === "Semua" || a.class_scope === "semua" || a.class_scope === who.classId);
+    out.activity_signups = (rows.activity_signups || []).filter((x) => ids.has(x.student_id));
+    out.merits = (rows.merits || []).filter((m) => ids.has(m.student_id));
+    out.notifications = (rows.notifications || []).filter((n) => students.some((s) => String(n.to_label || "").includes(s.name)));
+    out.school_gallery = rows.school_gallery || [];
     out.tv_accounts = [];
     out.audit_log = rows.audit_log.slice(0, 20);
     return out;
@@ -858,10 +888,14 @@ function scopeRows(rows, who) {
     out.task_submissions = (rows.task_submissions || []).filter((s) => ids.has(s.student_id));
     out.assessments = rows.assessments.filter((a) => ids.has(a.student_id));
     out.leave_letters = rows.leave_letters.filter((l) => ids.has(l.student_id));
-    out.notifications = rows.notifications.filter((n) => first && String(n.to_label).includes(first));
+    out.notifications = rows.notifications.filter((n) => students.some((s) => String(n.to_label || "").includes(s.name)));
     out.audit_log = [];
     out.tv_accounts = [];
     out.teachers = [];
+    out.merits = (rows.merits || []).filter((m) => ids.has(m.student_id));
+    out.activities = (rows.activities || []).filter((a) => !a.class_scope || a.class_scope === "Semua" || a.class_scope === "semua" || a.class_scope === classId);
+    out.activity_signups = (rows.activity_signups || []).filter((x) => ids.has(x.student_id));
+    out.school_gallery = rows.school_gallery || [];
     return out;
   }
 
@@ -1415,7 +1449,9 @@ app.get("/api/state/bundle", async (req, res) => {
       })
     );
     const meta = await db.execute("SELECT key, value FROM meta");
-    rows.meta = Object.fromEntries(meta.rows.map((r) => [r.key, r.value]));
+    const PUBLIC_META = new Set(["maintenance", "entry_cutoff", "school_name", "pulang_start", "pulang_end", "system_notice", "telegram_channel", "telegram_bot", "backup_last_at"]);
+    const privMeta = ADMIN_ROLES.includes(who.role);
+    rows.meta = Object.fromEntries(meta.rows.filter((r) => privMeta || PUBLIC_META.has(r.key)).map((r) => [r.key, r.value]));
     const scoped = scopeRows(rows, who);
     res.json({
       ok: true,
@@ -1557,15 +1593,34 @@ app.post("/api/system/backups/:id/restore", requireRole(["owner", "edura_admin"]
       await db.execute(`DELETE FROM ${t}`);
       const colsRs = await db.execute(`PRAGMA table_info(${t})`);
       const cols = new Set((colsRs.rows || []).map((c) => String(c.name)));
-      for (const row of rows) {
-        const keys = Object.keys(row).filter((k) => cols.has(k));
-        if (!keys.length) continue;
-        try {
-          await db.execute({
-            sql: `INSERT INTO ${t} (${keys.join(", ")}) VALUES (${keys.map(() => "?").join(", ")})`,
-            args: keys.map((k) => row[k]),
-          });
-        } catch { /* skip conflicted row */ }
+      // Batch inserts (200 rows per statement) so restoring 700+ students and
+      // their guardians finishes in a few round trips instead of thousands.
+      for (let i = 0; i < rows.length; i += 200) {
+        const chunk = rows.slice(i, i + 200).map((row) => Object.fromEntries(Object.entries(row)));
+        const keySets = chunk.map((row) => Object.keys(row).filter((k) => cols.has(k)));
+        const firstKeys = keySets[0] || [];
+        const same = firstKeys.length > 0 && keySets.every((k) => k.join(",") === firstKeys.join(","));
+        if (same) {
+          const flat = [];
+          for (const row of chunk) for (const k of firstKeys) flat.push(row[k]);
+          try {
+            await db.execute({
+              sql: `INSERT INTO ${t} (${firstKeys.join(", ")}) VALUES ${chunk.map(() => `(${firstKeys.map(() => "?").join(", ")})`).join(", ")}`,
+              args: flat,
+            });
+            continue;
+          } catch { /* fall back to row-by-row */ }
+        }
+        for (let r = 0; r < chunk.length; r++) {
+          const keys = keySets[r];
+          if (!keys.length) continue;
+          try {
+            await db.execute({
+              sql: `INSERT INTO ${t} (${keys.join(", ")}) VALUES (${keys.map(() => "?").join(", ")})`,
+              args: keys.map((k) => chunk[r][k]),
+            });
+          } catch { /* skip conflicted row (old schema column etc.) */ }
+        }
       }
       restored[t] = rows.length;
     }
@@ -2195,7 +2250,8 @@ app.post("/api/ai/chat", requireRole(WRITE_ROLES.concat(["wali_murid"])), async 
   }
 });
 
-app.get("/api/fetch", async (req, res) => {
+app.get("/api/fetch", rateLimit, async (req, res) => {
+  if (!caller(req)) return res.status(401).json({ ok: false, error: "Sesi tidak valid" });
   const url = String(req.query.url || "");
   if (!url) return res.status(400).json({ error: "url wajib diisi" });
   try {
@@ -2733,7 +2789,7 @@ async function tgSetCommands(token) {
   return r.ok;
 }
 
-app.post("/api/telegram/connect", async (req, res) => {
+app.post("/api/telegram/connect", requireRole(ADMIN_ROLES), async (req, res) => {
   const token = String(req.body?.token || "").trim();
   if (!/^\d{6,12}:[\w-]{20,}$/.test(token)) return res.status(400).json({ ok: false, error: "Format token BotFather tidak valid" });
   try {
@@ -2900,24 +2956,25 @@ app.post("/api/telegram/channel", requireRole(ADMIN_ROLES), async (req, res) => 
   res.json({ ok: true, channel: raw });
 });
 
-app.get("/api/telegram/status", async (_req, res) => {
+app.get("/api/telegram/status", async (req, res) => {
   try {
+    const who = caller(req);
+    const priv = Boolean(who && ADMIN_ROLES.includes(who.role));
     const token = await metaGet("telegram_token");
-    if (!token) return res.json({ ok: true, connected: false, chatId: (await metaGet("telegram_chat_id")) || "", ownerCode: await ensureOwnerCode(), ownerChats: await tgOwnerChatIds(), webhookUrl: "", channel: await tgChannelUsername(), linkStats: await tgLinkStats() });
+    if (!token) return res.json({ ok: true, connected: false, chatId: priv ? (await metaGet("telegram_chat_id")) || "" : "", ownerCode: priv ? await ensureOwnerCode() : "", ownerChats: priv ? await tgOwnerChatIds() : [], webhookUrl: "", channel: await tgChannelUsername(), linkStats: priv ? await tgLinkStats() : { total: 0, byRole: {} } });
     const r = await fetch(`${TG_API}/bot${token}/getMe`);
     const data = await r.json().catch(() => ({}));
     res.json({
       ok: true,
       connected: Boolean(data.ok),
-      botUsername: data.result?.username || (await metaGet("telegram_bot")),
-      chatId: (await metaGet("telegram_chat_id")) || "",
-      webhookUrl: (await metaGet("telegram_webhook_url")) || "",
-      ownerCode: await ensureOwnerCode(),
-      ownerChats: await tgOwnerChatIds(),
-      dataChatId: (await metaGet("telegram_data_chat_id")) || "",
       botUsername: data.result?.username || (await metaGet("telegram_bot")) || "",
+      chatId: priv ? (await metaGet("telegram_chat_id")) || "" : "",
+      webhookUrl: priv ? (await metaGet("telegram_webhook_url")) || "" : "",
+      ownerCode: priv ? await ensureOwnerCode() : "",
+      ownerChats: priv ? await tgOwnerChatIds() : [],
+      dataChatId: priv ? (await metaGet("telegram_data_chat_id")) || "" : "",
       channel: await tgChannelUsername(),
-      linkStats: await tgLinkStats(),
+      linkStats: priv ? await tgLinkStats() : { total: 0, byRole: {} },
     });
   } catch {
     res.json({ ok: true, connected: false });
@@ -3156,7 +3213,9 @@ async function sendTaskReminder(task, level) {
     sql: "INSERT INTO audit_log (id, time, actor, action, detail) VALUES (?, ?, ?, ?, ?)",
     args: [`aud-sched-${Date.now()}-${level}`, hhmm, "Penjadwal EDURA", `Pengingat tugas ${level.toUpperCase()}`, `${task.class_id} ${task.subject}: ${task.title}`],
   });
-  await metaSet(key, new Date().toISOString());
+  // Only remember the reminder as sent when Telegram actually accepted it;
+  // failed sends stay eligible for the next scheduler tick (retry).
+  if (send.ok) await metaSet(key, new Date().toISOString());
 }
 
 function escapeHtml(str = "") {
