@@ -1084,7 +1084,8 @@ function envStudent(role) {
 app.get("/api/auth/roles", async (_req, res) => {
   const counts = await accountRolesCount();
   const roles = {};
-  for (const role of Object.keys(ROLE_ENV)) {
+  // Every known role is reported: owner from env, the rest from DB accounts.
+  for (const role of ROLES) {
     roles[role] = roleEnvConfigured(role) || (counts[role] || 0) > 0;
   }
   res.json({
