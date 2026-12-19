@@ -9,6 +9,9 @@ import GuidedTour from "./GuidedTour";
 import WelcomeTour from "./WelcomeTour";
 import { buildTour } from "../lib/tours";
 import BootLoader from "./BootLoader";
+import CommandPalette from "./CommandPalette";
+import StudentDetailSheet from "./StudentDetailSheet";
+import { OPEN_STUDENT_EVENT } from "../lib/studentEvents";
 
 const NAV = [
   { path: "/dashboard/wali-kelas", key: "navWali", icon: "users", group: "utama", short: "Kelas" },
@@ -55,6 +58,8 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
   });
   const [scanOpen, setScanOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [globalStudent, setGlobalStudent] = useState(null);
   const allowed = ROLE_ROUTES[user.role] || ROLE_ROUTES.wali_murid;
   const [isMobile, setIsMobile] = useState(() => (typeof window !== "undefined" ? window.matchMedia("(max-width: 1023px)").matches : false));
   useEffect(() => {
@@ -202,6 +207,23 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
 
   const blocked = maintenance && !["owner", "edura_admin"].includes(user.role);
 
+  // Ctrl/Cmd+K opens the command palette; global student event opens the profile sheet.
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    const onStudent = (e) => setGlobalStudent(e.detail || null);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener(OPEN_STUDENT_EVENT, onStudent);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(OPEN_STUDENT_EVENT, onStudent);
+    };
+  }, []);
+
   useEffect(() => {
     const id = setInterval(() => refreshSystemStatus(), 45000);
     const onFocus = () => refreshSystemStatus();
@@ -258,13 +280,31 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
             )}
 
             <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Cari cepat (Ctrl K)"
+              className="glass-tile h-11 px-3.5 rounded-full hidden sm:flex items-center gap-2 cursor-pointer"
+            >
+              <Icon name="search" size={15} />
+              <span className="t-200 font-bold hidden md:inline">Cari cepat</span>
+              <kbd className="t-100 mono hidden md:inline opacity-60">Ctrl K</kbd>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Cari cepat"
+              className="glass-tile w-11 h-11 rounded-full grid place-items-center cursor-pointer sm:hidden"
+            >
+              <Icon name="search" size={16} />
+            </button>
+            <button
               ref={openerRef}
               type="button"
               onClick={() => setMenuOpen(true)}
               aria-expanded={menuOpen}
               aria-haspopup="dialog"
               aria-label="Buka menu navigasi"
-              className="glass-tile w-11 h-11 rounded-full grid place-items-center cursor-pointer"
+              className="glass-tile w-11 h-11 rounded-full grid place-items-center cursor-pointer hidden sm:grid"
             >
               <Icon name="filter" size={16} />
             </button>
@@ -335,6 +375,18 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
                 <Icon name="close" size={16} />
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                setPaletteOpen(true);
+              }}
+              className="w-full px-3 py-2.5 rounded-xl t-300 font-bold glass-tile flex items-center gap-2 cursor-pointer"
+            >
+              <Icon name="search" size={15} />
+              Cari cepat: halaman, aksi, siswa…
+            </button>
 
             {GROUPS.map((grp) => {
               const items = navItems.filter((i) => i.group === grp.id);
@@ -561,6 +613,31 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
       </nav>
 
       {!blocked && <EduraAiBubble navigate={navigate} route={route} pageTitle={title} open={aiOpen} onOpenChange={setAiOpen} />}
+      {!blocked && (
+        <CommandPalette
+          open={paletteOpen}
+          onClose={() => setPaletteOpen(false)}
+          navigate={(to) => {
+            setPaletteOpen(false);
+            navigate(to);
+          }}
+          onStartTour={() => {
+            setPaletteOpen(false);
+            setWelcomeOpen(false);
+            setTourStep(0);
+          }}
+        />
+      )}
+      {!blocked && (
+        <StudentDetailSheet
+          student={globalStudent}
+          open={Boolean(globalStudent)}
+          onClose={() => setGlobalStudent(null)}
+          canScore={["owner", "edura_admin", "admin", "wali"].includes(user.role)}
+          canAttendance={["owner", "edura_admin", "admin", "wali", "tutor", "scan"].includes(user.role)}
+          canMerit={["owner", "edura_admin", "admin", "wali", "tutor"].includes(user.role)}
+        />
+      )}
       {!blocked && welcomeOpen && <WelcomeTour onFinish={finishWelcome} />}
       {!blocked && !welcomeOpen && tourStep >= 0 && <GuidedTour steps={tourSteps} step={tourStep} onStep={setTourStep} onClose={closeTour} />}
       {!blocked && <ScanSheet open={scanOpen} onClose={closeScan} navigate={navigate} />}

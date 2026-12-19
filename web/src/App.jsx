@@ -3,6 +3,7 @@ import { EduraProvider } from "./store/eduraStore";
 import { NAVIGATE_EVENT } from "./lib/router";
 import LoginPage from "./pages/LoginPage";
 import BootLoader from "./components/BootLoader";
+import ErrorBoundary from "./components/ErrorBoundary";
 
 /* Route-level code splitting: the login page ships in the main chunk, every
    other page is loaded on first visit with a skeleton fallback. */
@@ -128,7 +129,11 @@ function RouterView() {
   }
 
   if (route === "/") return element;
-  return <Suspense fallback={<BootLoader label="Memuatkan halaman…" hint="Menyiapkan tampilan dan data." />}>{element}</Suspense>;
+  return (
+    <ErrorBoundary resetKey={route}>
+      <Suspense fallback={<BootLoader label="Memuatkan halaman…" hint="Menyiapkan tampilan dan data." />}>{element}</Suspense>
+    </ErrorBoundary>
+  );
 }
 
 export default function App() {

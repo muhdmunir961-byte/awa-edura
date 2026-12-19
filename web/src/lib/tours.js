@@ -156,6 +156,7 @@ export function buildTour(role, allowedRoutes = [], { mobile = false } = {}) {
     { title: welcomeTitle, body: welcomeBody, target: T.menu },
     { title: "Navigasi utama", body: navBody, target: T.rail },
     { title: "Panduan singkat per peran", body: "Setiap dashboard punya kartu Panduan singkat berisi langkah utama peran Anda, plus kartu Perlu perhatian untuk siswa yang sering terlambat atau alpa.", target: '[data-tour="hub-guide"]', demo: "notif" },
+    { title: "Cari cepat (Ctrl K)", body: "Tekan tombol cari di kepala halaman atau Ctrl/Cmd+K untuk mencari halaman, aksi, dan siswa (nama, kelas, atau kode QR) lalu langsung membuka profilnya.", target: 'header button[aria-label^="Cari cepat"]', demo: "students" },
   ];
 
   // /tv and /integrasi use full-screen/tab layouts without the app shell.
