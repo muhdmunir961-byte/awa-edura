@@ -284,7 +284,7 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
               <Icon name="alert" size={18} />
             </div>
             <h2 className="t-600 font-extrabold">Akses ditolak</h2>
-            <p className="t-300 text-[var(--text-muted)]">Halaman ini tidak tersedia untuk peran {user.role}.</p>
+            <p className="t-300 text-[var(--text-muted)]">Halaman ini tidak tersedia untuk peran {roleLabel(user.role)}.</p>
             <button type="button" onClick={() => navigate(allowed[0] || "/info")} className="btn btn-primary">
               Kembali
             </button>

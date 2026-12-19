@@ -322,8 +322,8 @@ const ADMIN_ROLES = ["owner", "edura_admin", "admin"];
 /** Which roles may write which state tables (least privilege). */
 const TABLE_WRITE = {
   classes: ADMIN_ROLES,
-  students: ADMIN_ROLES,
-  guardians: ADMIN_ROLES,
+  students: ["owner", "edura_admin", "admin", "wali"],
+  guardians: ["owner", "edura_admin", "admin", "wali"],
   teachers: ADMIN_ROLES,
   tv_accounts: ADMIN_ROLES,
   info_posts: ADMIN_ROLES,
@@ -807,6 +807,29 @@ function scopeRows(rows, who) {
     out.teachers = [];
     return out;
   }
+
+  // A wali / wali_murid session without a class or child link must see NOTHING
+  // (never fall through to the full school data).
+  if (who.role === "wali" || who.role === "wali_murid") {
+    out.classes = [];
+    out.students = [];
+    out.guardians = [];
+    out.attendance = [];
+    out.tasks = [];
+    out.assessments = [];
+    out.leave_letters = [];
+    out.notifications = [];
+    out.audit_log = [];
+    out.tv_accounts = [];
+    out.teachers = [];
+    out.info_posts = [];
+    out.announcements = [];
+    out.activities = [];
+    out.activity_slots = [];
+    out.activity_signups = [];
+    out.merits = [];
+    return out;
+  }
   return rows;
 }
 
@@ -1287,9 +1310,18 @@ app.get("/api/state/bundle", async (req, res) => {
 app.get("/api/state/:table", async (req, res) => {
   const t = req.params.table;
   if (!STATE_TABLES.includes(t)) return res.status(400).json({ error: "invalid table" });
+  const who = caller(req);
+  if (!who) return res.status(401).json({ error: "Sesi tidak valid atau kedaluwarsa. Silakan masuk kembali." });
   try {
-    const rs = await db.execute(`SELECT * FROM ${t}`);
-    res.json({ rows: rs.rows });
+    const rows = {};
+    await Promise.all(
+      STATE_TABLES.map(async (name) => {
+        const rs = await db.execute(`SELECT * FROM ${name}`);
+        rows[name] = rs.rows;
+      })
+    );
+    const scoped = scopeRows(rows, who);
+    res.json({ rows: scoped[t] || [] });
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }
@@ -1304,6 +1336,22 @@ app.post("/api/state/:table", requireRole(WRITE_ROLES), async (req, res) => {
   }
   const body = req.body || {};
   if (!body.id) return res.status(400).json({ error: "id wajib diisi" });
+  // Wali kelas may only touch rows that belong to their own class.
+  if (who?.role === "wali" && who.classId) {
+    const classOfStudent = async (studentId) => {
+      const r = await db.execute({ sql: "SELECT class_id FROM students WHERE id = ?", args: [studentId] });
+      return r.rows[0]?.class_id || null;
+    };
+    let rowClass = null;
+    if (t === "students") rowClass = body.class_id;
+    else if (t === "guardians") rowClass = await classOfStudent(body.student_id);
+    else if (t === "attendance") rowClass = await classOfStudent(body.student_id);
+    else if (t === "assessments" && body.type === "siswa") rowClass = await classOfStudent(body.student_id);
+    else if (t === "leave_letters") rowClass = await classOfStudent(body.student_id);
+    if (rowClass && String(rowClass) !== String(who.classId)) {
+      return res.status(403).json({ error: `Peran wali hanya boleh mengubah data kelas ${who.classId}` });
+    }
+  }
   try {
     const keys = Object.keys(body).filter((k) => /^[a-z_][a-z0-9_]*$/i.test(k));
     const cols = keys.join(", ");
@@ -1322,6 +1370,10 @@ app.post("/api/state/:table", requireRole(WRITE_ROLES), async (req, res) => {
 app.delete("/api/state/:table/:id", requireRole(ADMIN_ROLES), async (req, res) => {
   const { table, id } = req.params;
   if (!STATE_TABLES.includes(table)) return res.status(400).json({ error: "invalid table" });
+  const who = req.caller || caller(req);
+  if (!canWriteTable(who?.role, table)) {
+    return res.status(403).json({ error: `Peran ${who?.role} tidak boleh memadam ${table}` });
+  }
   try {
     await db.execute({ sql: `DELETE FROM ${table} WHERE id = ?`, args: [id] });
     res.json({ ok: true });
@@ -1343,9 +1395,17 @@ function minutesFromCutoff(cutoff) {
   return (h || 6) * 60 + (m || 30);
 }
 
-app.post("/api/attendance/scan", async (req, res) => {
+app.post("/api/attendance/scan", requireRole(["owner", "edura_admin", "admin", "wali", "scan"]), async (req, res) => {
   const { qrCode, timeMins, mode } = req.body || {};
   if (!qrCode) return res.status(400).json({ error: "qrCode required" });
+  const who = req.caller || caller(req);
+  if (who?.role === "wali" && who.classId) {
+    const owner = await db.execute({ sql: "SELECT class_id FROM students WHERE qr_code = ? AND qr_active = 1", args: [qrCode] });
+    if (!owner.rows.length) return res.status(404).json({ error: "Kartu tidak aktif atau tidak dikenali" });
+    if (String(owner.rows[0].class_id) !== String(who.classId)) {
+      return res.status(403).json({ error: `Peran wali hanya boleh scan murid kelas ${who.classId}` });
+    }
+  }
   try {
     const stu = await db.execute({ sql: "SELECT * FROM students WHERE qr_code = ? AND qr_active = 1", args: [qrCode] });
     if (!stu.rows.length) return res.status(404).json({ error: "Kartu tidak aktif atau tidak dikenali" });
@@ -1381,12 +1441,20 @@ app.post("/api/attendance/scan", async (req, res) => {
 
 app.get("/api/attendance/history", async (req, res) => {
   const days = Math.min(30, Math.max(1, Number(req.query.days) || 7));
+  const who = caller(req);
+  if (!who) return res.status(401).json({ error: "Sesi tidak valid atau kedaluwarsa. Silakan masuk kembali." });
   try {
     const rs = await db.execute({
       sql: "SELECT date, status, COUNT(*) AS total FROM attendance GROUP BY date, status ORDER BY date DESC LIMIT ?",
       args: [days * 6],
     });
-    res.json({ rows: rs.rows });
+    let rows = rs.rows;
+    if (who.role === "wali_murid") {
+      // parent sees only their own child's rows
+      const own = await db.execute({ sql: "SELECT date, status FROM attendance WHERE student_id = ? ORDER BY date DESC LIMIT ?", args: [who.studentId || "", days * 6] });
+      rows = own.rows.map((r) => ({ date: r.date, status: r.status, total: 1 }));
+    }
+    res.json({ rows });
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }

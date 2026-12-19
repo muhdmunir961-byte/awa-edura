@@ -143,6 +143,13 @@ export default function PengaturanPage({ navigate }) {
   const [tab, setTab] = useState("sekolah");
 
   const isOwner = ["owner", "edura_admin"].includes(user.role);
+  const isAdmin = user.role === "admin";
+  const allowedTabs = TABS.filter((x) => {
+    if (isOwner) return true;
+    if (isAdmin) return ["sekolah", "audit"].includes(x.id);
+    return false;
+  }).map((x) => x.id);
+  const activeTab = allowedTabs.includes(tab) ? tab : allowedTabs[0] || "sekolah";
   const [savingAi, setSavingAi] = useState(false);
 
   /* ---- accounts tab ---- */
@@ -163,8 +170,8 @@ export default function PengaturanPage({ navigate }) {
   }, []);
 
   useEffect(() => {
-    if (tab === "akun" && isOwner) loadAccounts();
-  }, [tab, isOwner, loadAccounts]);
+    if (activeTab === "akun" && isOwner) loadAccounts();
+  }, [activeTab, isOwner, loadAccounts]);
 
   const submitAccount = async (e) => {
     e.preventDefault();
@@ -330,15 +337,15 @@ export default function PengaturanPage({ navigate }) {
   return (
     <AppShell route="/pengaturan" navigate={navigate} title={t("settingsTitle")} subtitle={t("settingsSub")}>
       <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Bagian pengaturan">
-        {TABS.filter((x) => (x.id !== "pengumuman" && x.id !== "akun") || isOwner).map((x) => (
+        {TABS.filter((x) => allowedTabs.includes(x.id)).map((x) => (
           <button
             key={x.id}
             type="button"
             role="tab"
-            aria-selected={tab === x.id}
+            aria-selected={activeTab === x.id}
             onClick={() => setTab(x.id)}
             className={`px-4 sm:px-5 py-2.5 rounded-full t-300 font-bold cursor-pointer transition ${
-              tab === x.id ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "glass-card text-[var(--text-muted)]"
+              activeTab === x.id ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "glass-card text-[var(--text-muted)]"
             }`}
           >
             {x.label}
@@ -346,7 +353,7 @@ export default function PengaturanPage({ navigate }) {
         ))}
       </div>
 
-      {tab === "sekolah" && (
+      {activeTab === "sekolah" && (
         <div className="space-y-4">
       {/* Appearance + system */}
       <div className="glass-card p-5 space-y-4">
@@ -465,7 +472,7 @@ export default function PengaturanPage({ navigate }) {
         </div>
       )}
 
-      {tab === "pengumuman" && isOwner && (
+      {activeTab === "pengumuman" && isOwner && (
 <section className="glass-card p-5 space-y-4" style={{ borderColor: "var(--accent-line)" }} aria-label="Broadcast sistem">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -609,7 +616,7 @@ export default function PengaturanPage({ navigate }) {
       </section>
       )}
 
-      {tab === "akun" && isOwner && (
+      {activeTab === "akun" && isOwner && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           <div className="lg:col-span-5 space-y-4">
             <div className="glass-card p-5 space-y-4">
@@ -741,7 +748,7 @@ export default function PengaturanPage({ navigate }) {
         </div>
       )}
 
-      {tab === "ai" && (
+      {activeTab === "ai" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           <div className="lg:col-span-7 space-y-4">
       {/* AI agents */}
@@ -1067,7 +1074,7 @@ export default function PengaturanPage({ navigate }) {
         </div>
       )}
 
-      {tab === "audit" && (
+      {activeTab === "audit" && (
       <div className="glass-card p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="t-500 font-extrabold">Audit log perubahan</h2>

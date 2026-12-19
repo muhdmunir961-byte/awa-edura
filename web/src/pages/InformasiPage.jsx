@@ -21,7 +21,7 @@ export default function InformasiPage({ navigate }) {
           </p>
           <div className="flex flex-wrap gap-1.5 justify-center sm:justify-start">
             <span className="badge badge-accent">Masuk {school.entryCutoff}</span>
-            <span className="badge badge-muted">Peran: {user.role}</span>
+            <span className="badge badge-muted">Peran: {({ owner: "EDURA", edura_admin: "EDURA", admin: "Kepala Sekolah", wali: "Wali Kelas", scan: "Petugas Gerbang", wali_murid: "Wali Murid" })[user.role] || user.role}</span>
             <span className={`badge ${telegram.connected ? "badge-ok" : "badge-muted"}`}>
               {telegram.connected ? "Telegram tersambung" : "Telegram belum tertaut"}
             </span>
