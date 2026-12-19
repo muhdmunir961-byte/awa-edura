@@ -52,8 +52,8 @@ function statusTone(status) {
   return "badge-warn";
 }
 
-export default function InfoPage({ navigate }) {
-  const { infoPosts, addInfoPost, deleteInfoPost, user, leaveLetters, students, addLeaveLetter, approveLeave, lang, hydrating, toast } = useEdura();
+export default function InfoPage({ navigate, route = "/info" }) {
+  const { infoPosts, addInfoPost, deleteInfoPost, user, leaveLetters, students, addLeaveLetter, approveLeave, lang, hydrating, toast, school, classes, telegram, tasks } = useEdura();
   const t = useT(lang);
   const canReview = ["owner", "edura_admin", "admin", "wali"].includes(user.role);
   const canPost = ["owner", "edura_admin", "admin"].includes(user.role);
@@ -171,8 +171,30 @@ export default function InfoPage({ navigate }) {
     setRejectNote("");
   };
 
+  const activeStudents = students.filter((s) => s.status === "aktif").length;
+
   return (
-    <AppShell route="/info" navigate={navigate} title={t("infoTitle")} subtitle={t("infoSub")}>
+    <AppShell route={route} navigate={navigate} title={t("infoTitle")} subtitle={t("infoSub")}>
+      <section className="glass-card p-4 sm:p-5 grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <img src="/assets/sdn-cb-logo.svg" alt="" className="w-14 h-14 shrink-0" />
+          <div className="min-w-0">
+            <h2 className="t-400 font-extrabold truncate">{school.name}</h2>
+            <p className="t-200 text-[var(--text-muted)]">{school.academicYear ? `TA ${school.academicYear} · ` : ""}{classes.length} kelas · {activeStudents} siswa aktif</p>
+          </div>
+        </div>
+        <div className="glass-tile p-3 space-y-1 t-200">
+          <span className="font-bold text-[var(--text-muted)] uppercase tracking-wide block">Jam sekolah</span>
+          <p>Masuk <strong className="num">{school.entryCutoff}</strong> · Pulang <strong className="num">{school.pulangStart}–{school.pulangEnd}</strong></p>
+          <p className="text-[var(--text-muted)]">Senin – Jumat</p>
+        </div>
+        <div className="glass-tile p-3 space-y-1 t-200">
+          <span className="font-bold text-[var(--text-muted)] uppercase tracking-wide block">Kanal resmi</span>
+          <p>Telegram: <strong>{telegram.botUsername || school.botUsername || "Belum tertaut"}</strong></p>
+          <p className="text-[var(--text-muted)]">{school.address || `Channel WhatsApp ${school.shortName}`}</p>
+        </div>
+      </section>
+
       {/* Purpose strip */}
       <section className="glass-card p-4 sm:p-5 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">

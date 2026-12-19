@@ -6,6 +6,7 @@ import EduraAiBubble from "./EduraAiBubble";
 import SystemBroadcastModal from "./SystemBroadcastModal";
 import ScanSheet from "./ScanSheet";
 import GuidedTour from "./GuidedTour";
+import WelcomeTour from "./WelcomeTour";
 import { buildTour } from "../lib/tours";
 import BootLoader from "./BootLoader";
 
@@ -24,7 +25,6 @@ const NAV = [
   { path: "/pengumuman", key: "navAcara", icon: "send", group: "kegiatan", short: "Acara" },
   { path: "/tugas", key: "navTugas", icon: "clipboard", group: "kegiatan", short: "Tugas" },
   { path: "/info", key: "navInfo", icon: "info", group: "kegiatan", short: "Info" },
-  { path: "/informasi", key: "navInformasi", icon: "globe", group: "kegiatan", short: "Informasi" },
   { path: "/rapor", key: "navRapor", icon: "book", group: "laporan", short: "Rapor" },
   { path: "/rekap", key: "navRekap", icon: "clipboard", group: "laporan", short: "Rekap" },
   { path: "/tv", key: "navTv", icon: "tv", group: "laporan", short: "TV" },
@@ -66,6 +66,8 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
   const tourSteps = useMemo(() => buildTour(user.role, allowed, { mobile: isMobile }), [user.role, allowed, isMobile]);
   const tourKey = `edura_tour_v2_${user.role || "guest"}`;
   const tourSessionKey = `edura_tour_active_${user.role || "guest"}`;
+  const [welcomeOpen, setWelcomeOpen] = useState(false);
+  const welcomeKey = `edura_welcome_v1_${user.role || "guest"}`;
 
   // Tour state survives page changes: each page mounts its own AppShell, so the
   // active step is kept in sessionStorage and restored on mount.
@@ -96,6 +98,14 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
   }, [tourStep, tourSessionKey]);
 
   const startTour = useCallback(() => setTourStep(0), []);
+  const finishWelcome = useCallback(() => {
+    setWelcomeOpen(false);
+    try {
+      localStorage.setItem(welcomeKey, "1");
+    } catch {}
+    setTourStep(0);
+  }, [welcomeKey]);
+
   const closeTour = useCallback(() => {
     setTourStep(-1);
     try {
@@ -103,6 +113,16 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
       sessionStorage.removeItem(tourSessionKey);
     } catch {}
   }, [tourKey, tourSessionKey]);
+
+  // Welcome tour (bright center card) runs once per role before the page tour.
+  useEffect(() => {
+    if (hydrating || !user?.role || route === "/" || route.startsWith("/tv")) return;
+    try {
+      if (localStorage.getItem(welcomeKey)) return;
+    } catch {}
+    const t = setTimeout(() => setWelcomeOpen(true), 500);
+    return () => clearTimeout(t);
+  }, [hydrating, user?.role, route, welcomeKey]);
 
   // Each tour stop with a path opens that page for the user. The ref stops
   // the effect from re-firing when the page re-renders with the new route.
@@ -122,7 +142,7 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
 
   // Auto-start once per role, after the first render settles.
   useEffect(() => {
-    if (tourReady || !user?.role || route === "/" || route.startsWith("/tv")) return;
+    if (welcomeOpen || tourReady || !user?.role || route === "/" || route.startsWith("/tv")) return;
     let seen = "1";
     try {
       seen = localStorage.getItem(tourKey) || "";
@@ -138,7 +158,7 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
       setTourStep(0);
     }, 650);
     return () => clearTimeout(t);
-  }, [tourReady, tourKey, tourSessionKey, user?.role, route]);
+  }, [welcomeOpen, tourReady, tourKey, tourSessionKey, user?.role, route]);
 
   useEffect(() => {
     try {
@@ -204,17 +224,9 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
       </a>
 
       {/* Top bar — deliberately quiet: identity + notifications + one menu button */}
-      <header className="sticky top-0 z-30 border-b border-[var(--border-soft)]" style={{ background: "var(--surface-float)", paddingTop: "env(safe-area-inset-top)" }}>
+      <header className="relative z-30 border-b border-[var(--border-soft)]" style={{ background: "var(--surface-float)", paddingTop: "env(safe-area-inset-top)" }}>
         <div className="max-w-[1140px] mx-auto px-4 py-2.5 flex items-center justify-between gap-3">
-          <button
-            ref={openerRef}
-            type="button"
-            onClick={() => setMenuOpen(true)}
-            aria-expanded={menuOpen}
-            aria-haspopup="dialog"
-            aria-label="Buka menu navigasi"
-            className="flex items-center gap-2.5 text-left cursor-pointer min-w-0"
-          >
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-10 h-10 rounded-2xl glass-tile grid place-items-center p-1 shrink-0">
               <img src="/assets/sdn-cb-logo.svg" alt="" className="w-7 h-7" />
             </div>
@@ -226,7 +238,7 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
                 <span className="hidden sm:inline">· masuk {school.entryCutoff}</span>
               </div>
             </div>
-          </button>
+          </div>
 
           <div className="flex items-center gap-1.5 relative shrink-0">
             {offline && (
@@ -247,11 +259,13 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
             )}
 
             <button
+              ref={openerRef}
               type="button"
               onClick={() => setMenuOpen(true)}
-              aria-label="Buka menu lengkap"
+              aria-expanded={menuOpen}
               aria-haspopup="dialog"
-              className="glass-tile w-11 h-11 rounded-full grid place-items-center cursor-pointer lg:hidden"
+              aria-label="Buka menu navigasi"
+              className="glass-tile w-11 h-11 rounded-full grid place-items-center cursor-pointer"
             >
               <Icon name="filter" size={16} />
             </button>
@@ -283,6 +297,16 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
               )}
             </button>
 
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Buka menu & profil"
+              aria-haspopup="dialog"
+              className="w-11 h-11 rounded-full grid place-items-center cursor-pointer shrink-0 t-200 font-extrabold"
+              style={{ background: "var(--accent)", color: "var(--accent-ink)" }}
+            >
+              {userInitials(user)}
+            </button>
           </div>
         </div>
       </header>
@@ -299,9 +323,14 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
             style={{ borderRadius: "24px 0 0 24px", paddingTop: "calc(16px + env(safe-area-inset-top))", paddingBottom: "calc(16px + env(safe-area-inset-bottom))" }}
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="t-400 font-extrabold truncate">{school.shortName}</div>
-                <div className="t-200 text-[var(--text-muted)] truncate">{roleLabel(user.role)} · {user.name || user.email || ""}</div>
+              <div className="min-w-0 flex items-center gap-2.5">
+                <span className="w-10 h-10 rounded-full grid place-items-center t-300 font-extrabold shrink-0" style={{ background: "var(--accent)", color: "var(--accent-ink)" }}>
+                  {userInitials(user)}
+                </span>
+                <div className="min-w-0">
+                  <div className="t-400 font-extrabold truncate">{user.name || school.shortName}</div>
+                  <div className="t-200 text-[var(--text-muted)] truncate">{roleLabel(user.role)} · {user.email || school.shortName}</div>
+                </div>
               </div>
               <button type="button" onClick={() => setMenuOpen(false)} aria-label="Tutup menu" className="w-11 h-11 rounded-full glass-tile grid place-items-center cursor-pointer shrink-0">
                 <Icon name="close" size={16} />
@@ -368,12 +397,24 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  setTourStep(0);
+                  setWelcomeOpen(true);
                 }}
                 className="w-full px-3 py-2.5 rounded-xl text-left t-300 font-bold glass-tile flex items-center gap-2 cursor-pointer"
               >
                 <Icon name="sparkles" size={15} />
-                Putar ulang tur aplikasi
+                Putar ulang tur singkat
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setWelcomeOpen(false);
+                  setTourStep(0);
+                }}
+                className="w-full px-3 py-2.5 rounded-xl text-left t-300 font-bold glass-tile flex items-center gap-2 cursor-pointer"
+              >
+                <Icon name="book" size={15} />
+                Tur lengkap semua halaman
               </button>
             </div>
 
@@ -484,10 +525,10 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
           </div>
         )}
 
-        <footer className="pt-5 pb-2 flex items-center justify-center gap-2 text-center">
-          <img src="/assets/awa-mark.svg" alt="" aria-hidden="true" className="w-4 h-4 shrink-0 opacity-70" />
-          <span className="t-200 text-[var(--text-muted)]">
-            Powered by <strong className="text-[var(--text-main)]">EDURA</strong> · PT AWA Teknologi Indonesia
+        <footer className="pt-6 pb-3 flex items-center justify-center text-center">
+          <span className="edura-watermark" aria-label="Powered by EDURA — PT AWA Teknologi Indonesia">
+            <img src="/assets/awa-mark.svg" alt="" aria-hidden="true" className="w-5 h-5 shrink-0" />
+            <span>EDURA</span>
           </span>
         </footer>
         </main>
@@ -521,7 +562,8 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
       </nav>
 
       {!blocked && <EduraAiBubble navigate={navigate} route={route} pageTitle={title} open={aiOpen} onOpenChange={setAiOpen} />}
-      {!blocked && tourStep >= 0 && <GuidedTour steps={tourSteps} step={tourStep} onStep={setTourStep} onClose={closeTour} />}
+      {!blocked && welcomeOpen && <WelcomeTour onFinish={finishWelcome} />}
+      {!blocked && !welcomeOpen && tourStep >= 0 && <GuidedTour steps={tourSteps} step={tourStep} onStep={setTourStep} onClose={closeTour} />}
       {!blocked && <ScanSheet open={scanOpen} onClose={closeScan} navigate={navigate} />}
       <SystemBroadcastModal />
 
@@ -539,6 +581,12 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
       )}
     </div>
   );
+}
+
+function userInitials(user) {
+  const source = String(user?.name || user?.email || user?.role || "E").trim();
+  const parts = source.split(/[\s._@-]+/).filter(Boolean);
+  return (parts.length > 1 ? parts[0][0] + parts[1][0] : source.slice(0, 2)).toUpperCase();
 }
 
 function roleLabel(role) {

@@ -19,6 +19,7 @@ export default function GuidedTour({ steps = [], step, onStep, onClose }) {
   const current = active ? steps[step] : null;
   const tipRef = useRef(null);
   const [target, setTarget] = useState(null);
+  const [layoutTick, setLayoutTick] = useState(0);
 
   const selectors = useMemo(() => {
     if (!current) return [];
@@ -75,6 +76,17 @@ export default function GuidedTour({ steps = [], step, onStep, onClose }) {
     };
   }, [active]);
 
+  // Re-measure when the card content changes (demo panel grows) so it never
+  // gets cropped off-screen, especially on mobile.
+  useEffect(() => {
+    if (!active) return undefined;
+    const node = tipRef.current;
+    if (!node || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(() => setLayoutTick((n) => n + 1));
+    ro.observe(node);
+    return () => ro.disconnect();
+  }, [active, step]);
+
   useEffect(() => {
     if (!active) return undefined;
     const onResize = () => measure();
@@ -121,7 +133,7 @@ export default function GuidedTour({ steps = [], step, onStep, onClose }) {
     }
     let left = target.left + target.width / 2 - w / 2;
     left = Math.max(margin, Math.min(vw - w - margin, left));
-    top = Math.max(margin, Math.min(vh - cardH - margin, top));
+    top = Math.max(margin, Math.min(vh - Math.min(cardH, vh - margin * 2) - margin, top));
     tipStyle = { left, top, width: w };
   }
 

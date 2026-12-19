@@ -108,10 +108,8 @@ function RouterView() {
       element = <PenilaianPage navigate={navigate} />;
       break;
     case "/info":
-      element = <InfoPage navigate={navigate} />;
-      break;
     case "/informasi":
-      element = <InformasiPage navigate={navigate} />;
+      element = <InfoPage navigate={navigate} />;
       break;
     case "/aktiviti":
       element = <AktivitiPage navigate={navigate} />;

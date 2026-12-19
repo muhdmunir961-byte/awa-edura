@@ -16,13 +16,13 @@ export const THEMES = [
 ];
 
 export const ROLE_ROUTES = {
-  owner: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/tugas", "/rapor", "/info", "/informasi", "/edura-canvas", "/tv", "/integrasi", "/rekap", "/notifikasi", "/pengaturan", "/mulai"],
-  edura_admin: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/tugas", "/rapor", "/info", "/informasi", "/edura-canvas", "/tv", "/integrasi", "/rekap", "/notifikasi", "/pengaturan", "/mulai"],
-  admin: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/tugas", "/rapor", "/info", "/informasi", "/tv", "/rekap", "/notifikasi", "/pengaturan"],
-  wali: ["/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/tugas", "/rapor", "/info", "/informasi", "/edura-canvas", "/rekap", "/notifikasi"],
-  tutor: ["/dashboard/wali-kelas", "/edura-canvas", "/siswa", "/kelas", "/penilaian", "/aktiviti", "/pengumuman", "/tugas", "/info", "/informasi", "/kartu-qr", "/rekap", "/notifikasi", "/scan"],
-  scan: ["/scan", "/aktiviti", "/tugas", "/info", "/informasi", "/notifikasi"],
-  wali_murid: ["/info", "/informasi", "/tugas", "/edura-canvas", "/notifikasi", "/kartu-qr"],
+  owner: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/tugas", "/rapor", "/info", "/edura-canvas", "/tv", "/integrasi", "/rekap", "/notifikasi", "/pengaturan", "/mulai"],
+  edura_admin: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/tugas", "/rapor", "/info", "/edura-canvas", "/tv", "/integrasi", "/rekap", "/notifikasi", "/pengaturan", "/mulai"],
+  admin: ["/dashboard/admin", "/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/guru", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/tugas", "/rapor", "/info", "/tv", "/rekap", "/notifikasi", "/pengaturan"],
+  wali: ["/dashboard/wali-kelas", "/scan", "/siswa", "/kelas", "/penilaian", "/kartu-qr", "/aktiviti", "/pengumuman", "/tugas", "/rapor", "/info", "/edura-canvas", "/rekap", "/notifikasi"],
+  tutor: ["/dashboard/wali-kelas", "/edura-canvas", "/siswa", "/kelas", "/penilaian", "/aktiviti", "/pengumuman", "/tugas", "/info", "/kartu-qr", "/rekap", "/notifikasi", "/scan"],
+  scan: ["/scan", "/aktiviti", "/tugas", "/info", "/notifikasi"],
+  wali_murid: ["/info", "/tugas", "/edura-canvas", "/notifikasi", "/kartu-qr"],
 };
 
 export const AI_ROLE_ACCESS = {

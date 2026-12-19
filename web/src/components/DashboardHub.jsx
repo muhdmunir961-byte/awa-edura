@@ -87,40 +87,20 @@ export default function DashboardHub({ navigate, allowed = [] }) {
     [students, history, role, user?.studentId, user?.classId]
   );
 
-  const quick = useMemo(() => {
-    const all = [
-      { to: "/scan", icon: "scan", label: "Scan QR", show: allowed.includes("/scan") },
-      { to: "/edura-canvas", icon: "sparkles", label: "Canvas PR", show: allowed.includes("/edura-canvas") },
-      { to: "/pengumuman", icon: "send", label: "Acara & Tugas", show: allowed.includes("/pengumuman") },
-      { to: "/notifikasi", icon: "bell", label: "Notifikasi", show: allowed.includes("/notifikasi") },
-      { to: "/tugas", icon: "clipboard", label: "Tugas Kelas", show: allowed.includes("/tugas") },
-      { to: "/rapor", icon: "book", label: "Rapor", show: allowed.includes("/rapor") },
-      { to: "/rekap", icon: "clipboard", label: "Rekap", show: allowed.includes("/rekap") },
-      { to: "/info", icon: "info", label: "Info Sekolah", show: allowed.includes("/info") },
-      { to: "/informasi", icon: "globe", label: "Informasi", show: allowed.includes("/informasi") },
-      { to: "/kartu-qr", icon: "scan", label: "Kartu QR", show: allowed.includes("/kartu-qr") },
-      { to: "/pengaturan", icon: "settings", label: "Pengaturan", show: allowed.includes("/pengaturan") },
-    ];
-    return all.filter((x) => x.show).slice(0, 6);
-  }, [allowed]);
-
   return (
     <div className="space-y-4">
-      {/* Ringkasan hari ini */}
-      <section className="glass-card p-4 sm:p-5 space-y-3" aria-label="Informasi terkini hari ini">
+      {/* Ringkasan hari ini — only the live numbers, no duplicate navigation */}
+      <section className="glass-card p-4 sm:p-5 space-y-3" aria-label="Ringkasan hari ini">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 className="t-500 font-extrabold flex items-center gap-2">
               <span className={`w-2 h-2 rounded-full ${autoState.id === "belajar" ? "bg-[var(--ok)]" : "bg-[var(--info)]"} live-dot`} aria-hidden="true" />
-              Informasi terkini
+              Kehadiran hari ini
             </h2>
             <p className="t-200 text-[var(--text-muted)] mt-0.5">
               {school.name} · {autoState.id === "belajar" ? `Jam belajar (masuk ${school.entryCutoff})` : autoState.id === "pulang" ? `Mode pulang (${school.pulangStart})` : autoState.label}
             </p>
           </div>
-          <button type="button" onClick={() => navigate?.("/notifikasi")} className="btn btn-ghost btn-sm">
-            <Icon name="bell" size={13} /> Notifikasi {unread.length > 0 ? `(${unread.length})` : ""}
-          </button>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -141,21 +121,11 @@ export default function DashboardHub({ navigate, allowed = [] }) {
             <strong className="t-600 num fg-danger">{belum}</strong>
           </div>
         </div>
-
-        {quick.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {quick.map((q) => (
-              <button key={q.to} type="button" onClick={() => navigate?.(q.to)} className="glass-tile px-3 py-2 rounded-full t-200 font-bold flex items-center gap-1.5 cursor-pointer">
-                <Icon name={q.icon} size={13} /> {q.label}
-              </button>
-            ))}
-          </div>
-        )}
       </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch auto-rows-fr">
         {/* Notifikasi terbaru */}
-        <section className="lg:col-span-6 glass-card p-5 space-y-3">
+        <section className="lg:col-span-6 glass-card p-5 space-y-3 h-full">
           <div className="flex items-center justify-between gap-2">
             <h2 className="t-400 font-extrabold">Notifikasi terbaru</h2>
             <button type="button" onClick={() => navigate?.("/notifikasi")} className="btn btn-ghost btn-sm">Semua</button>
@@ -182,7 +152,7 @@ export default function DashboardHub({ navigate, allowed = [] }) {
         </section>
 
         {/* Pengumuman & info */}
-        <section className="lg:col-span-6 glass-card p-5 space-y-3">
+        <section className="lg:col-span-6 glass-card p-5 space-y-3 h-full">
           <div className="flex items-center justify-between gap-2">
             <h2 className="t-400 font-extrabold">Pengumuman &amp; info sekolah</h2>
             <button type="button" onClick={() => navigate?.(allowed.includes("/info") ? "/info" : "/informasi")} className="btn btn-ghost btn-sm">Lihat</button>
@@ -216,7 +186,7 @@ export default function DashboardHub({ navigate, allowed = [] }) {
         </section>
 
         {/* Tugas & kegiatan */}
-        <section className="lg:col-span-6 glass-card p-5 space-y-3">
+        <section className="lg:col-span-6 glass-card p-5 space-y-3 h-full">
           <h2 className="t-400 font-extrabold">Tugas &amp; kegiatan</h2>
           {activeTasks.length === 0 && activeActs.length === 0 ? (
             <p className="glass-tile p-4 text-center t-300 text-[var(--text-muted)]">Belum ada tugas atau kegiatan aktif.</p>
@@ -267,7 +237,7 @@ export default function DashboardHub({ navigate, allowed = [] }) {
         )}
 
         {/* Panduan singkat per peran */}
-        <section className="lg:col-span-6 glass-card p-5 space-y-3">
+        <section data-tour="hub-guide" className="lg:col-span-6 glass-card p-5 space-y-3 h-full">
           <h2 className="t-400 font-extrabold flex items-center gap-2"><Icon name="book" size={16} /> Panduan singkat</h2>
           <ol className="space-y-2 list-none p-0 m-0">
             {guide.map((step, i) => (

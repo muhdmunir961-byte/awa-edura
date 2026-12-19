@@ -23,12 +23,20 @@ const PAGE_HEADING = "#edura-main h1";
 /* Animated fake demo kind per page (see TourDemo.jsx). */
 const DEMO_BY_PATH = {
   "/dashboard/admin": "stats",
-  "/dashboard/wali-kelas": "stats",
+  "/dashboard/wali-kelas": "class",
   "/scan": "scan",
   "/edura-canvas": "process",
+  "/siswa": "students",
+  "/kelas": "classes",
+  "/guru": "teachers",
+  "/penilaian": "grades",
+  "/kartu-qr": "qr",
+  "/aktiviti": "activities",
+  "/pengumuman": "events",
+  "/info": "info",
+  "/tugas": "tasks",
+  "/rapor": "report",
   "/rekap": "recap",
-  "/tugas": "list",
-  "/rapor": "recap",
   "/mulai": "settings",
   "/pengaturan": "settings",
   "/notifikasi": "notif",
@@ -50,8 +58,7 @@ const ROLE_PAGE_NOTES = {
     "/kartu-qr": ["Cetak kartu pelajar QR.", "Isi: pemilih siswa, pratinjau kartu, cetak, serta aktif/nonaktif QR."],
     "/aktiviti": ["Buat event sekolah, buka pendaftaran, beri apresiasi/merit.", "Isi: daftar kegiatan, slot/pendaftar, tombol apresiasi, dan status kegiatan."],
     "/pengumuman": ["Kirim pengumuman ke wali murid dan tugaskan PR per kelas.", "Isi: form pengumuman (semua/kelas), jadwal, dan form tugas dengan mata pelajaran serta batas waktu."],
-    "/info": ["Kelola info sekolah, libur, dan surat izin/sakit.", "Isi: daftar info, tambah info, serta daftar surat izin yang menunggu persetujuan."],
-    "/informasi": ["Atur jam sekolah, kanal resmi, dan baca informasi terkini.", "Isi: ringkasan sekolah, jam masuk/pulang, pengumuman, info, dan tautan penting."],
+    "/info": ["Pusat info sekolah: profil, jam, kanal resmi, info & event, serta surat izin/sakit.", "Isi: kartu profil sekolah, tab Info & event (daftar + form), tab Surat izin & sakit dengan persetujuan."],
     "/rekap": ["Rekap absensi dan ekspor laporan.", "Isi: filter rentang tanggal/kelas, tabel rekap, persentase kehadiran, tombol ekspor CSV/Excel/PDF."],
     "/notifikasi": ["Pantau notifikasi terkirim ke wali murid.", "Isi: daftar notifikasi dengan status terkirim/gagal, filter, dan tombol kirim ulang."],
     "/tv": ["Atur layar TV sekolah real-time di gerbang/kelas.", "Isi: akun TV, token, pratinjau tampilan, dan kontrol layar."],
@@ -74,8 +81,7 @@ const ROLE_PAGE_NOTES = {
     "/pengumuman": ["Kirim pengumuman dan tugas ke wali murid.", "Isi: form pengumuman, jadwal, dan form tugas per kelas."],
     "/tugas": ["Pantau tugas per kelas dan nilai pengumpulan siswa.", "Isi: daftar tugas, jumlah dikumpul/belum, jawaban + foto siswa, input nilai dan catatan."],
     "/rapor": ["Lihat dan cetak rapor singkat per siswa.", "Isi: kehadiran, nilai mapel, tugas, apresiasi, catatan wali kelas, Cetak/PDF."],
-    "/info": ["Info sekolah, libur, dan surat izin.", "Isi: daftar info, tambah info, persetujuan surat izin."],
-    "/informasi": ["Jam sekolah dan informasi terkini.", "Isi: ringkasan sekolah, jam, pengumuman, dan info."],
+    "/info": ["Pusat info sekolah: profil, jam, info & event, surat izin.", "Isi: profil sekolah, tab Info & event, tab Surat izin & sakit."],
     "/rekap": ["Rekap absensi dan ekspor laporan.", "Isi: filter tanggal/kelas, tabel rekap, persentase, tombol ekspor."],
     "/notifikasi": ["Notifikasi terkirim ke wali murid.", "Isi: daftar notifikasi, status kirim, kirim ulang."],
     "/tv": ["Layar TV sekolah real-time.", "Isi: akun TV, token, pratinjau, kontrol layar."],
@@ -92,8 +98,7 @@ const ROLE_PAGE_NOTES = {
     "/pengumuman": ["Kirim pengumuman dan tugas ke wali murid kelas Anda.", "Isi: form pengumuman dan tugas dengan batas waktu."],
     "/tugas": ["Nilai pengumpulan tugas siswa kelas Anda.", "Isi: daftar tugas, jawaban + foto siswa, input nilai, catatan, minta perbaiki, daftar belum mengumpul."],
     "/rapor": ["Lihat dan cetak rapor siswa kelas Anda.", "Isi: kehadiran, nilai mapel, tugas, apresiasi, catatan wali kelas, Cetak/PDF."],
-    "/info": ["Info sekolah dan surat izin/sakit siswa.", "Isi: daftar info, tambah info, persetujuan surat izin."],
-    "/informasi": ["Jam sekolah dan kabar terbaru.", "Isi: ringkasan sekolah, jam, pengumuman, info."],
+    "/info": ["Pusat info sekolah dan surat izin/sakit siswa.", "Isi: profil sekolah, tab Info & event, tab Surat izin & sakit."],
     "/edura-canvas": ["Buat bahan belajar atau soal dengan bantuan AI.", "Isi: Bimbingan Edura, pilihan QnA, panel Proses AI, kirim file."],
     "/rekap": ["Rekap absensi kelas Anda.", "Isi: filter tanggal, tabel rekap, persentase, ekspor."],
     "/notifikasi": ["Notifikasi untuk wali murid kelas Anda.", "Isi: daftar notifikasi dan status kirim."],
@@ -108,8 +113,7 @@ const ROLE_PAGE_NOTES = {
     "/aktiviti": ["Daftarkan siswa ke kegiatan dan apresiasi.", "Isi: daftar kegiatan, pendaftar, tombol apresiasi/merit."],
     "/pengumuman": ["Kirim tugas atau pengumuman pendampingan.", "Isi: form pengumuman dan tugas per kelas."],
     "/tugas": ["Pantau dan nilai pengumpulan tugas siswa dampingan.", "Isi: daftar tugas, jawaban + foto siswa, input nilai dan catatan."],
-    "/info": ["Info sekolah dan surat izin.", "Isi: daftar info, tambah info, surat izin."],
-    "/informasi": ["Jam sekolah dan informasi terkini.", "Isi: ringkasan sekolah, jam, pengumuman, info."],
+    "/info": ["Info sekolah dan surat izin.", "Isi: profil sekolah, Info & event, surat izin."],
     "/kartu-qr": ["Cetak kartu QR siswa.", "Isi: pemilih siswa, pratinjau kartu, cetak."],
     "/rekap": ["Rekap absensi untuk pendampingan.", "Isi: filter tanggal, tabel rekap, ekspor."],
     "/notifikasi": ["Notifikasi terkait siswa dampingan.", "Isi: daftar notifikasi dan status kirim."],
@@ -118,14 +122,12 @@ const ROLE_PAGE_NOTES = {
     "/scan": ["Layar utama: scan QR masuk, pulang, event, apresiasi, info darurat.", "Isi: kamera QR, input manual, ringkasan kelas hari ini, dan panel aksi hasil scan."],
     "/aktiviti": ["Lihat kegiatan yang dibuka untuk pendaftaran.", "Isi: daftar kegiatan aktif dan pendaftar."],
     "/tugas": ["Lihat tugas kelas untuk membantu siswa.", "Isi: daftar tugas, jawaban siswa, status pengumpulan."],
-    "/info": ["Info sekolah, libur, dan surat izin.", "Isi: daftar info dan surat izin."],
-    "/informasi": ["Jam sekolah dan informasi terkini.", "Isi: ringkasan sekolah, jam masuk/pulang, pengumuman."],
+    "/info": ["Info sekolah, libur, dan surat izin.", "Isi: profil sekolah, Info & event, surat izin."],
     "/notifikasi": ["Pemberitahuan penting di gerbang.", "Isi: daftar notifikasi dan status kirim."],
   },
   wali_murid: {
-    "/info": ["Info sekolah, libur, dan ajukan surat izin/sakit anak.", "Isi: daftar info, form surat izin/sakit, dan status persetujuan."],
+    "/info": ["Pusat info sekolah dan ajukan surat izin/sakit anak.", "Isi: profil sekolah + jam, Info & event, dan form surat izin/sakit + status."],
     "/tugas": ["Lihat tugas dari wali kelas dan kumpulkan jawaban anak.", "Isi: daftar tugas + status, form jawaban, Foto jawaban, nilai dan catatan guru."],
-    "/informasi": ["Informasi terkini: pengumuman, absensi anak, panduan singkat.", "Isi: ringkasan kehadiran anak, pengumuman, info, dan panduan peran."],
     "/edura-canvas": ["Belajar bersama anak di Canvas PR dengan bimbingan Edura.", "Isi: Bimbingan Edura + pilihan QnA, Proses AI (langkah, carian web, bukti), tugasan wali kelas, kirim file."],
     "/notifikasi": ["Kabar sekolah dan aktivitas anak.", "Isi: daftar notifikasi dan status baca."],
     "/kartu-qr": ["Kartu QR anak untuk absensi dan kegiatan.", "Isi: kartu QR anak dan tombol cetak."],
@@ -153,7 +155,7 @@ export function buildTour(role, allowedRoutes = [], { mobile = false } = {}) {
   const steps = [
     { title: welcomeTitle, body: welcomeBody, target: T.menu },
     { title: "Navigasi utama", body: navBody, target: T.rail },
-    { title: "Notifikasi", body: "Lonceng di kanan atas menampilkan pengumuman, tugas, dan aktivitas terbaru. Angka kecil berarti belum dibaca.", target: T.notif, demo: "notif" },
+    { title: "Panduan singkat per peran", body: "Setiap dashboard punya kartu Panduan singkat berisi langkah utama peran Anda, plus kartu Perlu perhatian untuk siswa yang sering terlambat atau alpa.", target: '[data-tour="hub-guide"]', demo: "notif" },
   ];
 
   // /tv and /integrasi use full-screen/tab layouts without the app shell.
@@ -178,10 +180,10 @@ export function buildTour(role, allowedRoutes = [], { mobile = false } = {}) {
     },
     {
       title: "Menu lengkap & preferensi",
-      body: "Ketuk logo sekolah untuk membuka drawer: navigasi berkelompok, pilihan tema, bahasa, putar ulang tur, dan tombol keluar.",
+      body: "Ketuk tombol menu (☰) atau foto profil di kanan atas untuk membuka drawer: navigasi berkelompok, tema, bahasa, putar ulang tur, izin zoom di Pengaturan, dan tombol keluar.",
       target: T.menu,
     },
-    { title: "Selesai", body: "Tur ini bisa diulang kapan saja dari logo sekolah → Panduan singkat → Putar ulang tur aplikasi. Selamat bekerja!", target: null }
+    { title: "Selesai", body: "Tur ini bisa diulang kapan saja dari tombol menu → Putar ulang tur. Selamat bekerja!", target: null }
   );
   return steps;
 }

@@ -65,6 +65,7 @@ const AGENT_TASKS = [
 ];
 import { useT } from "../i18n/translations";
 import { api, settle } from "../lib/api";
+import { isZoomAllowed, setZoomAllowed } from "../lib/zoom";
 
 const TABS = [
   { id: "sekolah", label: "Sekolah & sistem" },
@@ -144,6 +145,7 @@ export default function PengaturanPage({ navigate }) {
   const [openAgent, setOpenAgent] = useState(selectedAgentId || aiAgents[0]?.id);
   const [expandedAudit, setExpandedAudit] = useState(false);
   const [tab, setTab] = useState("sekolah");
+  const [zoomOn, setZoomOn] = useState(() => isZoomAllowed());
 
   const isOwner = ["owner", "edura_admin"].includes(user.role);
   const isAdmin = user.role === "admin";
@@ -384,6 +386,27 @@ export default function PengaturanPage({ navigate }) {
               ]}
             />
           </div>
+        </div>
+
+        <div className="glass-tile p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="t-300 font-extrabold">Izinkan zoom halaman</div>
+            <div className="t-200 text-[var(--text-muted)]">Bawaan: zoom dikunci agar tata letak stabil. Aktifkan bila perlu memperbesar teks (perangkat ini).</div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={zoomOn}
+            onClick={() => {
+              const next = !zoomOn;
+              setZoomOn(next);
+              setZoomAllowed(next);
+              toast(next ? "Zoom halaman diizinkan." : "Zoom halaman dikunci.", "ok");
+            }}
+            className={`badge cursor-pointer ${zoomOn ? "badge-ok" : "badge-muted"}`}
+          >
+            {zoomOn ? "Zoom aktif" : "Zoom dikunci"}
+          </button>
         </div>
 
         <div className="glass-tile p-4 flex flex-wrap items-center justify-between gap-3">

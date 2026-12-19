@@ -45,7 +45,7 @@ export default function WaliDashboardPage({ navigate }) {
     <AppShell
       route="/dashboard/wali-kelas"
       navigate={navigate}
-      title={t("navWali") + " · " + (cls?.name || "")}
+      title={cls?.name ? `${t("navWali")} · ${cls.name}` : t("navWali")}
       subtitle="Aktifkan mode pulang untuk kelas sendiri dan koreksi izin, sakit, atau alpa dengan alasan."
     >
       <section className="glass-card p-5 space-y-4">

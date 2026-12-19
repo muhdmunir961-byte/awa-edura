@@ -133,17 +133,6 @@ export default function AdminDashboardPage({ navigate }) {
             ))}
           </div>
 
-          <div className="glass-tile p-3.5 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="t-200 font-bold text-[var(--text-muted)]">{t("notifSentLabel")}</div>
-              <div className="t-400 font-extrabold truncate">
-                {notifications.filter((n) => n.status === "terkirim").length} wali murid terkonfirmasi
-              </div>
-            </div>
-            <button type="button" onClick={() => navigate("/notifikasi")} className="btn btn-primary btn-sm shrink-0">
-              Log
-            </button>
-          </div>
         </section>
       </div>
 
