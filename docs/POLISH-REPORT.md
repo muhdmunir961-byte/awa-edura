@@ -579,3 +579,35 @@ ujian alur login: klik Wali Murid → isi → masuk ke `/informasi` berjaya. Tan
    bot token is stored in `meta` on the server. Until then the status card stays "belum tersambung".
 5. **npm on this device** fails to install packages (cache rename `ENOENT`), which is why
    `web/scripts/cf-deploy.mjs` deploys Pages through the REST API instead of wrangler.
+
+---
+
+## 4. Peran Tutor, galeri login, foto guru, panel scan, dashboard hub, drawer menu, AI tanpa bocor provider
+
+- **Peran Tutor**: ditambahkan ke `backend/src/accounts.js` (`ROLES`) + `TUTOR_EMAIL/PASSWORD`, izin tulis terbatas
+  (penilaian, aktiviti, tugas, pengumuman, absensi/scan, audit), scoping baca penuh untuk pendampingan.
+  Kartu login Tutor (ID/EN `roleTutor`/`roleTutorHint`), `ROLE_ROUTES.tutor`, `AI_ROLE_ACCESS.tutor`, label peran di
+  AppShell/Informasi/Pengaturan/TV.
+- **Galeri sekolah**: tabel `school_gallery` + `GET /api/gallery` (publik, hanya foto aktif), tab
+  **Galeri sekolah** di Pengaturan (unggah/kompresi, judul, caption, kategori, urutan, aktif, hapus),
+  dan galeri di bawah panel login dengan lightbox (Esc, ←/→, fokus terkunci).
+- **Foto guru**: kolom `teachers.photo_url` (migrasi ringan), unggah/hapus foto di halaman Guru,
+  `TeacherPortrait` (fallback inisial) di daftar guru & penilaian guru.
+- **Panel hasil scan** (`ScanResultActions`): satu panel aksi setelah scan di ScanPage & ScanSheet —
+  status masuk/pulang + satu tombol utama ("Catat pulang sekarang" / koreksi masuk), daftar Event/Aktiviti,
+  Apresiasi/Merit, "Lagi apa sekarang", dan Info Darurat ke wali. `scanQr` menerima `opts.mode` untuk paksa pulang/masuk.
+- **Dashboard hub** (`DashboardHub`) di dashboard Admin, Wali Kelas, Informasi (wali murid), dan halaman Scan
+  (petugas): ringkasan hari ini, notifikasi terbaru, pengumuman/info, tugas & kegiatan, dan **Panduan singkat** per peran.
+- **Navigasi**: top bar diringkas (notifikasi + tombol Menu); drawer mengelompokkan menu (Utama, Data sekolah,
+  Kegiatan & info, Laporan & pengaturan) + tema/bahasa + keluar; dock bawah tetap role-aware.
+- **AI tanpa bocor provider**: `/api/ai/agents` & `/api/ai/config` menyembunyikan model/base URL/token dari non-owner;
+  `via` tidak lagi memuat nama model; paragraf endpoint/provider di Canvas dihapus; `RichText` merender markdown +
+  bersihkan LaTeX (`\frac{1}{2}` → 1/2); agen mendeteksi perubahan halaman tanpa reset chat, bisa `@@NAV:/path`
+  (fallback intent), draft "Terbitkan" memperbarui status + toast + tautan; riwayat foto ikut terkirim dan memilih agen vision.
+- **Verifikasi**: `node --test web/tests/` 39/39; build Vite OK; Playwright (mock API, preview lokal) 26/26:
+  login (Tutor, galeri, lightbox Esc/panah, tanpa bocoran provider, tanpa error console, overflow 0 di 390/1440),
+  dashboard hub + panduan, drawer buka/navigasi ke Canvas, Canvas tanpa endpoint/provider, scan page, tab galeri,
+  unggah foto guru, overflow 0 di `/`, `/edura-canvas`, `/pengaturan`, `/scan`, `/guru` (390px).
+- **Deploy**: commit `51e3454` → push; Coolify `awa-edura-api` finished (`/api/gallery` OK, `tutor` di roles,
+  `/api/ai/agents` tanpa persona/baseUrl untuk publik); Cloudflare Pages `4acf9531…` live
+  (`version.json` build `mxubhnyx`), cek live: kartu Tutor tampil, galeri tampil (kosong → pesan "belum diisi"), 0 pageerror.
