@@ -173,6 +173,7 @@ CREATE TABLE IF NOT EXISTS telegram_outbox (id TEXT PRIMARY KEY, chat_id TEXT, k
 CREATE TABLE IF NOT EXISTS backups (id TEXT PRIMARY KEY, created_at TEXT, size INTEGER DEFAULT 0, data TEXT);
 CREATE TABLE IF NOT EXISTS push_subscriptions (id TEXT PRIMARY KEY, endpoint TEXT UNIQUE, p256dh TEXT, auth TEXT, email TEXT, role TEXT, name TEXT, class_id TEXT, student_id TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS support_tickets (id TEXT PRIMARY KEY, created_at TEXT, from_email TEXT, role TEXT, name TEXT, school TEXT, subject TEXT, message TEXT, status TEXT DEFAULT 'terbuka', email_status TEXT, telegram_status TEXT);
+CREATE TABLE IF NOT EXISTS rate_buckets (key TEXT PRIMARY KEY, count INTEGER, reset_at INTEGER);
 `;
 
 const STATE_TABLES = [
@@ -532,36 +533,76 @@ function requireRole(roles) {
   };
 }
 
-/* Rate limiter for auth endpoints (per IP, in-memory). */
+/* Rate limiter & login throttle — DB-backed so multiple backend replicas
+   share the same counters. Falls back to in-memory if the DB is unavailable. */
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_FAIL = Number(process.env.LOGIN_MAX_FAIL || 6);
 const loginFails = new Map();
-function loginGuard(req, res, next) {
+const rlBuckets = new Map();
+
+async function rateBump(key, windowMs) {
+  const now = Date.now();
+  const freshReset = now + windowMs;
+  try {
+    await db.execute({
+      sql: `INSERT INTO rate_buckets (key, count, reset_at) VALUES (?, 1, ?)
+            ON CONFLICT(key) DO UPDATE SET
+              count = CASE WHEN rate_buckets.reset_at <= ? THEN 1 ELSE rate_buckets.count + 1 END,
+              reset_at = CASE WHEN rate_buckets.reset_at <= ? THEN ? ELSE rate_buckets.reset_at END`,
+      args: [key, freshReset, now, now, freshReset],
+    });
+    const rs = await db.execute({ sql: "SELECT count, reset_at FROM rate_buckets WHERE key = ?", args: [key] });
+    const row = rs.rows[0] || {};
+    return { count: Number(row.count || 1), reset: Number(row.reset_at || freshReset), source: "db" };
+  } catch {
+    const rec = rlBuckets.get(key) || { count: 0, reset: now + windowMs };
+    if (now > rec.reset) {
+      rec.count = 0;
+      rec.reset = now + windowMs;
+    }
+    rec.count += 1;
+    rlBuckets.set(key, rec);
+    return { count: rec.count, reset: rec.reset, source: "memory" };
+  }
+}
+
+async function ratePeek(key) {
+  try {
+    const rs = await db.execute({ sql: "SELECT count, reset_at FROM rate_buckets WHERE key = ?", args: [key] });
+    if (!rs.rows[0]) return null;
+    return { count: Number(rs.rows[0].count || 0), reset: Number(rs.rows[0].reset_at || 0), source: "db" };
+  } catch {
+    const rec = rlBuckets.get(key);
+    return rec ? { count: rec.count, reset: rec.reset, source: "memory" } : null;
+  }
+}
+
+async function rateClear(key) {
+  rlBuckets.delete(key);
+  try {
+    await db.execute({ sql: "DELETE FROM rate_buckets WHERE key = ?", args: [key] });
+  } catch { /* best effort */ }
+}
+
+async function loginGuard(req, res, next) {
   const ip = req.ip || req.socket?.remoteAddress || "unknown";
   const key = `${ip}|${req.body?.role || ""}`;
   const now = Date.now();
-  const rec = loginFails.get(key);
-  if (rec && now < rec.until && rec.count >= LOGIN_MAX_FAIL) {
-    res.setHeader("Retry-After", Math.ceil((rec.until - now) / 1000));
+  const rec = await ratePeek(`lf:${key}`);
+  if (rec && now < rec.reset && rec.count >= LOGIN_MAX_FAIL) {
+    res.setHeader("Retry-After", Math.ceil((rec.reset - now) / 1000));
     return res.status(429).json({ error: "Terlalu banyak percobaan gagal. Coba lagi dalam 15 menit." });
   }
   req.loginKey = key;
   next();
 }
-function noteLoginFail(req) {
+async function noteLoginFail(req) {
   const key = req.loginKey;
   if (!key) return;
-  const now = Date.now();
-  const rec = loginFails.get(key) || { count: 0, until: now + LOGIN_WINDOW_MS };
-  if (now > rec.until) {
-    rec.count = 0;
-    rec.until = now + LOGIN_WINDOW_MS;
-  }
-  rec.count += 1;
-  loginFails.set(key, rec);
+  await rateBump(`lf:${key}`, LOGIN_WINDOW_MS);
 }
-function clearLoginFail(req) {
-  if (req.loginKey) loginFails.delete(req.loginKey);
+async function clearLoginFail(req) {
+  if (req.loginKey) await rateClear(`lf:${req.loginKey}`);
 }
 /** Best-effort audit trail for sign-in attempts (never blocks auth). */
 async function auditLogin(actor, ok, role) {
@@ -583,17 +624,10 @@ async function auditLogin(actor, ok, role) {
 
 const RL_WINDOW_MS = 5 * 60 * 1000;
 const RL_MAX = Number(process.env.LOGIN_RATE_LIMIT || 60);
-const rlBuckets = new Map();
-function rateLimit(req, res, next) {
+async function rateLimit(req, res, next) {
   const ip = req.ip || req.socket?.remoteAddress || "unknown";
   const now = Date.now();
-  const bucket = rlBuckets.get(ip) || { count: 0, reset: now + RL_WINDOW_MS };
-  if (now > bucket.reset) {
-    bucket.count = 0;
-    bucket.reset = now + RL_WINDOW_MS;
-  }
-  bucket.count += 1;
-  rlBuckets.set(ip, bucket);
+  const bucket = await rateBump(`rl:${ip}`, RL_WINDOW_MS);
   if (bucket.count > RL_MAX) {
     res.setHeader("Retry-After", Math.ceil((bucket.reset - now) / 1000));
     return res.status(429).json({ error: "Terlalu banyak percobaan. Coba lagi beberapa menit lagi." });
@@ -1472,11 +1506,11 @@ app.post("/api/auth/login", rateLimit, loginGuard, async (req, res) => {
   }
   if (acct) {
     if (!passwordMatches(password, acct.password_hash)) {
-      noteLoginFail(req);
+      await noteLoginFail(req);
       auditLogin(identifier, false, role);
       return res.status(401).json({ error: "Email atau password salah" });
     }
-    clearLoginFail(req);
+    await clearLoginFail(req);
     auditLogin(acct.email, true, role);
     let classId = acct.class_id || envClass(role);
     const studentId = acct.student_id || envStudent(role);
@@ -1505,11 +1539,11 @@ app.post("/api/auth/login", rateLimit, loginGuard, async (req, res) => {
       String(identifier).toLowerCase() === String(e).trim().toLowerCase() && passwordMatches(password, p)
   );
   if (!hit) {
-    noteLoginFail(req);
+    await noteLoginFail(req);
     auditLogin(identifier, false, role);
     return res.status(401).json({ error: "Email atau password salah" });
   }
-  clearLoginFail(req);
+  await clearLoginFail(req);
   auditLogin(hit[0], true, role);
   const scope = { classId: envClass(role), studentId: envStudent(role) };
   const token = makeToken({ email: hit[0], role, ...scope });
@@ -2077,6 +2111,12 @@ app.post("/api/state/:table", requireRole(WRITE_ROLES.concat(["wali_murid"])), a
     }
   }
   try {
+    // Guard against oversized inline images bloating the state bundle.
+    for (const [k, v] of Object.entries(body)) {
+      if (typeof v === "string" && v.startsWith("data:image/") && v.length > 1_500_000) {
+        return res.status(413).json({ error: `Gambar ${k} terlalu besar setelah kompresi (maks ~1 MB). Coba foto lain.` });
+      }
+    }
     const keys = Object.keys(body).filter((k) => /^[a-z_][a-z0-9_]*$/i.test(k));
     let oldRow = null;
     if (["attendance", "task_submissions", "leave_letters", "announcements", "info_posts", "assessments", "tasks", "activities"].includes(t)) {
@@ -4108,6 +4148,9 @@ async function runScheduler() {
     await pruneAudit();
   }
   if (!SCHEDULER_ON || schedulerBusy) return;
+  try {
+    await db.execute({ sql: "DELETE FROM rate_buckets WHERE reset_at < ?", args: [Date.now() - 300000] });
+  } catch { /* best effort */ }
   // DB-backed lease so running more than one backend replica does not
   // duplicate reminders/backups/polls.
   try {

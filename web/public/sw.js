@@ -1,6 +1,6 @@
 /* EDURA service worker — cache the app shell, serve static assets from cache,
    network-first for navigation so a new deploy is picked up on the next visit. */
-const VERSION = "edura-v10";
+const VERSION = "edura-v11";
 const SHELL = [
   "/",
   "/index.html",
