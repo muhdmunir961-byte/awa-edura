@@ -1760,9 +1760,16 @@ app.get("/api/state/bundle", async (req, res) => {
       windowDays: days,
       scope: who ? { role: who.role, classId: who.classId || null, studentId: who.studentId || null } : null,
     };
-    // ETag is derived from the data only (not the `at` timestamp) so repeated
-    // polls with unchanged data get a cheap 304.
-    const etag = `"${crypto.createHash("sha1").update(JSON.stringify({ rows: scoped, windowDays: days, scope: payload.scope })).digest("hex")}"`;
+    // ETag is derived from the data only (not the `at` timestamp), with object
+    // keys sorted so concurrent table loading cannot change the hash.
+    const stable = (value) => {
+      if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
+      if (value && typeof value === "object") {
+        return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stable(value[k])}`).join(",")}}`;
+      }
+      return JSON.stringify(value);
+    };
+    const etag = `"${crypto.createHash("sha1").update(stable({ rows: scoped, windowDays: days, scope: payload.scope })).digest("hex")}"`;
     res.setHeader("ETag", etag);
     if (String(req.headers["if-none-match"] || "").trim() === etag) {
       res.status(304).end();
