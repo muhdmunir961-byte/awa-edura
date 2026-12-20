@@ -5,6 +5,7 @@ import { SkeletonList } from "../components/Skeleton";
 import Icon from "../components/Icon";
 import { isoDate, useEdura } from "../store/eduraStore";
 import { useT } from "../i18n/translations";
+import PushToggle from "../components/PushToggle";
 
 const FILTERS = [
   { value: "ALL", label: "Semua" },
@@ -76,6 +77,8 @@ export default function NotifikasiPage({ navigate }) {
             </button>
           </div>
         </div>
+
+        <PushToggle compact />
 
         <div className="grid grid-cols-3 gap-2.5">
           <div className="glass-tile p-3">

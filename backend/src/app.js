@@ -171,6 +171,8 @@ CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT, password_h
 CREATE TABLE IF NOT EXISTS telegram_links (chat_id TEXT PRIMARY KEY, email TEXT, role TEXT, name TEXT, class_id TEXT, student_id TEXT, username TEXT, linked_at TEXT);
 CREATE TABLE IF NOT EXISTS telegram_outbox (id TEXT PRIMARY KEY, chat_id TEXT, kind TEXT, text TEXT, status TEXT DEFAULT 'pending', attempts INTEGER DEFAULT 0, error TEXT, created_at TEXT, sent_at TEXT, next_at INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS backups (id TEXT PRIMARY KEY, created_at TEXT, size INTEGER DEFAULT 0, data TEXT);
+CREATE TABLE IF NOT EXISTS push_subscriptions (id TEXT PRIMARY KEY, endpoint TEXT UNIQUE, p256dh TEXT, auth TEXT, email TEXT, role TEXT, name TEXT, class_id TEXT, student_id TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS support_tickets (id TEXT PRIMARY KEY, created_at TEXT, from_email TEXT, role TEXT, name TEXT, school TEXT, subject TEXT, message TEXT, status TEXT DEFAULT 'terbuka', email_status TEXT, telegram_status TEXT);
 `;
 
 const STATE_TABLES = [
@@ -277,7 +279,7 @@ async function ensureSchema() {
   await loadRevoked();
   // Encrypt legacy plaintext secrets in `meta` (bot token, webhook, AI keys).
   try {
-    const rows = await db.execute("SELECT key, value FROM meta WHERE key IN ('telegram_token','telegram_webhook_secret','telegram_link_codes','ai_config')");
+    const rows = await db.execute("SELECT key, value FROM meta WHERE key IN ('telegram_token','telegram_webhook_secret','telegram_link_codes','ai_config','webpush_vapid','resend_api_key')");
     for (const row of rows.rows || []) {
       const v = String(row.value || "");
       if (v && !v.startsWith("enc:v1:")) await metaSet(row.key, v);
@@ -615,7 +617,7 @@ function isOwner(req) {
    at rest with AES-256-GCM. The key comes from META_SECRET (or is derived from
    the Turso auth token / owner password); values written before encryption
    existed stay readable because plaintext rows are returned unchanged. */
-const SECRET_META = /^(telegram_token|telegram_webhook_secret|telegram_link_codes|ai_config)$/;
+const SECRET_META = /^(telegram_token|telegram_webhook_secret|telegram_link_codes|ai_config|webpush_vapid|resend_api_key)$/;
 const META_ENC_PREFIX = "enc:v1:";
 let metaKeyCache = null;
 function metaCryptoKey() {
@@ -1173,6 +1175,11 @@ app.get("/api/system/status", async (_req, res) => {
       supportPhone: (await metaGet("support_phone")) || "",
       supportHours: (await metaGet("support_hours")) || "",
       privacyUpdatedAt: (await metaGet("privacy_updated_at")) || "",
+      ticketEmail: (await metaGet("ticket_email")) || "",
+      ticketTelegramChat: (await metaGet("ticket_telegram_chat")) || "",
+      resendFrom: (await metaGet("resend_from")) || "",
+      hasResendKey: Boolean(await metaGet("resend_api_key")),
+      pushConfigured: true,
     });
   } catch (err) {
     res.status(500).json({ error: String(err) });
@@ -1225,10 +1232,32 @@ app.post("/api/system/settings", async (req, res) => {
   if (!token || !["owner", "edura_admin", "admin"].includes(token.role)) {
     return res.status(403).json({ error: "Butuh peran admin" });
   }
-  const { entryCutoff, telegramChatId, schoolName, pulangStart, pulangEnd, supportEmail, supportPhone, supportHours } = req.body || {};
+  const { entryCutoff, telegramChatId, schoolName, pulangStart, pulangEnd, supportEmail, supportPhone, supportHours, resendApiKey, resendFrom, ticketEmail, ticketTelegramChat } = req.body || {};
   const hhmmOk = (v) => /^([01]?\d|2[0-3])[.:][0-5]\d$/.test(String(v || "").trim());
-  if (token.role !== "owner" && token.role !== "edura_admin" && (supportEmail !== undefined || supportPhone !== undefined || supportHours !== undefined)) {
-    return res.status(403).json({ error: "Kontak customer service hanya bisa diubah owner / EDURA admin" });
+  const wantsOwnerFields = [supportEmail, supportPhone, supportHours, resendApiKey, resendFrom, ticketEmail, ticketTelegramChat].some((v) => v !== undefined);
+  if (token.role !== "owner" && token.role !== "edura_admin" && wantsOwnerFields) {
+    return res.status(403).json({ error: "Kontak CS & pengaturan tiket hanya bisa diubah owner / EDURA admin" });
+  }
+  if (resendApiKey !== undefined && String(resendApiKey).trim()) await metaSet("resend_api_key", String(resendApiKey).trim().slice(0, 200));
+  if (resendFrom !== undefined) {
+    const clean = String(resendFrom).trim().slice(0, 160);
+    if (clean && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean) && !/^.+<[^\s@]+@[^\s@]+\.[^\s@]+>$/.test(clean)) return res.status(400).json({ error: "Format alamat pengirim Resend tidak sah" });
+    await metaSet("resend_from", clean);
+  }
+  if (ticketEmail !== undefined) {
+    const clean = String(ticketEmail).trim().toLowerCase().slice(0, 160);
+    if (clean && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) return res.status(400).json({ error: "Format email tujuan tiket tidak sah" });
+    await metaSet("ticket_email", clean);
+  }
+  if (ticketTelegramChat !== undefined) {
+    let clean = String(ticketTelegramChat).trim();
+    const link = clean.match(/^(?:https?:\/\/)?(?:t\.me|telegram\.me)\/([A-Za-z0-9_]{4,})\/?$/i);
+    if (link) clean = `@${link[1]}`;
+    else if (/^[A-Za-z][A-Za-z0-9_]{3,}$/.test(clean)) clean = `@${clean}`;
+    if (clean && !/^@[A-Za-z0-9_]{4,}$/.test(clean) && !/^-?\d{5,20}$/.test(clean)) {
+      return res.status(400).json({ error: "Chat ID Telegram tiket tidak sah (contoh -1001234567890 atau @channel)" });
+    }
+    await metaSet("ticket_telegram_chat", clean);
   }
   if (supportEmail !== undefined) {
     const clean = String(supportEmail).trim().toLowerCase().slice(0, 120);
@@ -1276,6 +1305,10 @@ app.post("/api/system/settings", async (req, res) => {
     supportEmail: (await metaGet("support_email")) || "",
     supportPhone: (await metaGet("support_phone")) || "",
     supportHours: (await metaGet("support_hours")) || "",
+    resendFrom: (await metaGet("resend_from")) || "",
+    ticketEmail: (await metaGet("ticket_email")) || "",
+    ticketTelegramChat: (await metaGet("ticket_telegram_chat")) || "",
+    hasResendKey: Boolean(await metaGet("resend_api_key")),
   });
 });
 
@@ -3499,6 +3532,78 @@ app.get("/api/telegram/status", async (req, res) => {
   }
 });
 
+/* ---- Web Push (PWA notifications) ---- */
+
+function getWebPushLib() {
+  try {
+    return requireDep("web-push");
+  } catch {
+    return null;
+  }
+}
+
+async function getVapidKeys() {
+  const raw = await metaGet("webpush_vapid");
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed.publicKey && parsed.privateKey) return parsed;
+    } catch { /* regenerate */ }
+  }
+  const wp = getWebPushLib();
+  if (!wp) return null;
+  const keys = wp.generateVAPIDKeys();
+  await metaSet("webpush_vapid", JSON.stringify(keys));
+  return keys;
+}
+
+function pushUrlForKind(kind) {
+  return {
+    attendance: "/notifikasi",
+    assessment: "/notifikasi",
+    task_submission: "/notifikasi",
+    announcement: "/info",
+    info: "/info",
+    task: "/tugas",
+    leave: "/info",
+  }[kind] || "/notifikasi";
+}
+
+/** Sends a web push payload to subscription rows; prunes expired endpoints. */
+async function sendWebPushRows(rows, payload) {
+  const wp = getWebPushLib();
+  if (!wp || !rows.length) return { sent: 0, failed: 0 };
+  const keys = await getVapidKeys();
+  if (!keys) return { sent: 0, failed: 0 };
+  const email = (await metaGet("support_email")) || "";
+  const vapidDetails = {
+    subject: `mailto:${email || "support@awateknologi.com"}`,
+    publicKey: keys.publicKey,
+    privateKey: keys.privateKey,
+  };
+  let sent = 0;
+  let failed = 0;
+  for (const row of rows) {
+    try {
+      await wp.sendNotification(
+        { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
+        JSON.stringify(payload),
+        { vapidDetails, TTL: 3600, urgency: "normal" }
+      );
+      sent += 1;
+    } catch (err) {
+      failed += 1;
+      const code = Number(err?.statusCode || 0);
+      if (code === 404 || code === 410) {
+        try {
+          await db.execute({ sql: "DELETE FROM push_subscriptions WHERE id = ?", args: [row.id] });
+        } catch { /* ignore */ }
+      }
+    }
+  }
+  return { sent, failed };
+}
+
 const OUTBOX_MAX_ATTEMPTS = 3;
 
 /** Delivers one outbox row via Telegram and records the outcome. */
@@ -3560,24 +3665,43 @@ async function processTelegramOutbox(limit = 20) {
 async function queueTelegramEvent(event, schoolName = "") {
   try {
     const token = await tgToken();
-    if (!token) return { ok: false, queued: 0, sent: 0, error: "Bot Telegram belum tersambung" };
     const links = (await db.execute("SELECT chat_id, email, role, class_id, student_id, name FROM telegram_links")).rows || [];
-    const recipients = resolveRecipients(links, event);
-    if (!recipients.length) return { ok: true, queued: 0, sent: 0 };
+    const recipients = token ? resolveRecipients(links, event) : [];
     const school = schoolName || (await metaGet("school_name")) || "Sekolah";
-    const text = buildEventText(event, school);
-    const now = Date.now();
-    const ids = [];
-    for (const chatId of recipients) {
-      const id = `tgq-${now.toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
-      ids.push(id);
-      await db.execute({
-        sql: "INSERT INTO telegram_outbox (id, chat_id, kind, text, status, attempts, error, created_at, sent_at, next_at) VALUES (?, ?, ?, ?, 'pending', 0, '', ?, '', 0)",
-        args: [id, chatId, event.kind || "info", text, new Date(now).toISOString()],
-      });
+    let sent = 0;
+    let pushResult = { sent: 0, failed: 0 };
+    if (token && recipients.length) {
+      const text = buildEventText(event, school);
+      const now = Date.now();
+      for (const chatId of recipients) {
+        const id = `tgq-${now.toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
+        await db.execute({
+          sql: "INSERT INTO telegram_outbox (id, chat_id, kind, text, status, attempts, error, created_at, sent_at, next_at) VALUES (?, ?, ?, ?, 'pending', 0, '', ?, '', 0)",
+          args: [id, chatId, event.kind || "info", text, new Date(now).toISOString()],
+        });
+      }
+      sent = await processTelegramOutbox(30);
     }
-    const sent = await processTelegramOutbox(30);
-    return { ok: true, queued: recipients.length, sent };
+    // Web Push (PWA) works even when Telegram is not connected.
+    try {
+      const subs = (await db.execute("SELECT * FROM push_subscriptions")).rows || [];
+      if (subs.length) {
+        const pushRows = subs.map((row) => ({ ...row, chat_id: row.endpoint }));
+        const endpoints = new Set(resolveRecipients(pushRows, event));
+        const targets = subs.filter((row) => endpoints.has(row.endpoint));
+        if (targets.length) {
+          pushResult = await sendWebPushRows(targets, {
+            title: String(event.title || school).slice(0, 120),
+            body: String(event.message || "").slice(0, 500),
+            url: pushUrlForKind(event.kind),
+            tag: event.kind || "edura",
+          });
+        }
+      }
+    } catch { /* push best effort */ }
+    if (!token) return { ok: false, queued: 0, sent: 0, error: "Bot Telegram belum tersambung", push: pushResult };
+    if (!recipients.length) return { ok: true, queued: 0, sent, push: pushResult };
+    return { ok: true, queued: recipients.length, sent, push: pushResult };
   } catch (err) {
     return { ok: false, queued: 0, sent: 0, error: String(err.message || err) };
   }
@@ -3639,6 +3763,160 @@ app.post("/api/telegram/send", requireRole(ADMIN_ROLES), async (req, res) => {
 });
 
 /* ---- generic AI chat log ---- */
+
+/* ---- Web Push subscription endpoints ---- */
+
+app.get("/api/push/public-key", async (_req, res) => {
+  try {
+    const keys = await getVapidKeys();
+    if (!keys) return res.status(503).json({ ok: false, error: "Web Push belum tersedia di server" });
+    res.json({ ok: true, publicKey: keys.publicKey });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
+app.get("/api/push/status", requireRole(ROLES), async (req, res) => {
+  try {
+    const who = req.caller || caller(req);
+    const rs = await db.execute({ sql: "SELECT id, endpoint, created_at FROM push_subscriptions WHERE lower(email) = lower(?)", args: [who.email || ""] });
+    res.json({ ok: true, subscribed: (rs.rows || []).length > 0, count: (rs.rows || []).length });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
+app.post("/api/push/subscribe", rateLimit, requireRole(ROLES), async (req, res) => {
+  try {
+    const who = req.caller || caller(req);
+    const sub = req.body?.subscription || {};
+    const endpoint = String(sub.endpoint || "").trim();
+    const p256dh = String(sub.keys?.p256dh || "").trim();
+    const auth = String(sub.keys?.auth || "").trim();
+    if (!/^https:\/\//.test(endpoint) || !p256dh || !auth) return res.status(400).json({ ok: false, error: "Langganan push tidak sah" });
+    const id = `push-${crypto.createHash("sha256").update(endpoint).digest("hex").slice(0, 24)}`;
+    await db.execute({
+      sql: `INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, email, role, name, class_id, student_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET endpoint = excluded.endpoint, p256dh = excluded.p256dh, auth = excluded.auth,
+              email = excluded.email, role = excluded.role, name = excluded.name, class_id = excluded.class_id,
+              student_id = excluded.student_id, created_at = excluded.created_at`,
+      args: [id, endpoint, p256dh, auth, who.email || "", who.role || "", who.name || who.email || "", who.classId || "", who.studentId || "", new Date().toISOString()],
+    });
+    res.json({ ok: true, id });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
+app.post("/api/push/unsubscribe", requireRole(ROLES), async (req, res) => {
+  try {
+    const who = req.caller || caller(req);
+    const endpoint = String(req.body?.endpoint || "").trim();
+    if (endpoint) await db.execute({ sql: "DELETE FROM push_subscriptions WHERE endpoint = ? AND lower(email) = lower(?)", args: [endpoint, who.email || ""] });
+    else await db.execute({ sql: "DELETE FROM push_subscriptions WHERE lower(email) = lower(?)", args: [who.email || ""] });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
+app.post("/api/push/test", rateLimit, requireRole(ROLES), async (req, res) => {
+  try {
+    const who = req.caller || caller(req);
+    const rs = await db.execute({ sql: "SELECT * FROM push_subscriptions WHERE lower(email) = lower(?)", args: [who.email || ""] });
+    const rows = rs.rows || [];
+    if (!rows.length) return res.status(400).json({ ok: false, error: "Belum ada perangkat yang berlangganan push" });
+    const result = await sendWebPushRows(rows, { title: "EDURA", body: "Notifikasi push berhasil aktif di perangkat ini.", url: "/notifikasi", tag: "test" });
+    res.json({ ok: result.sent > 0, ...result });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
+/* ---- Customer service ticket (email via Resend + Telegram owner) ---- */
+
+async function sendResendEmail({ to, subject, text }) {
+  const key = await metaGet("resend_api_key");
+  if (!key) return { ok: false, status: "belum diatur" };
+  if (!to) return { ok: false, status: "email tujuan belum diatur" };
+  const from = (await metaGet("resend_from")) || "EDURA <onboarding@resend.dev>";
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify({ from, to: [to], subject, text }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) return { ok: false, status: `gagal: ${data.message || `HTTP ${r.status}`}`.slice(0, 200) };
+    return { ok: true, status: "terkirim" };
+  } catch (err) {
+    return { ok: false, status: `gagal: ${String(err.message || err)}`.slice(0, 200) };
+  }
+}
+
+async function ticketTelegramTargets() {
+  const explicit = ((await metaGet("ticket_telegram_chat")) || "").trim();
+  if (explicit) return [explicit];
+  const owners = await tgOwnerChatIds();
+  if (owners.length) return owners;
+  const dataChat = ((await metaGet("telegram_data_chat_id")) || "").trim();
+  if (dataChat) return [dataChat];
+  const primary = ((await metaGet("telegram_chat_id")) || "").trim();
+  return primary ? [primary] : [];
+}
+
+app.post("/api/support/ticket", rateLimit, requireRole(ROLES), async (req, res) => {
+  try {
+    const who = req.caller || caller(req);
+    const subject = String(req.body?.subject || "").trim().slice(0, 140);
+    const message = String(req.body?.message || "").trim().slice(0, 2000);
+    if (subject.length < 4) return res.status(400).json({ ok: false, error: "Subjek tiket minimal 4 karakter" });
+    if (message.length < 8) return res.status(400).json({ ok: false, error: "Isi tiket minimal 8 karakter" });
+    const school = (await metaGet("school_name")) || "Sekolah";
+    const id = `tkt-${Date.now().toString(36)}-${crypto.randomBytes(2).toString("hex")}`;
+    const fromEmail = who.email || "";
+    const bodyText = `Tiket EDURA #${id}\nSekolah: ${school}\nPengirim: ${who.name || fromEmail} (${who.role})\nEmail: ${fromEmail}\n\nSubjek: ${subject}\n\n${message}`;
+    const emailResult = await sendResendEmail({ to: (await metaGet("ticket_email")) || "", subject: `[EDURA] [${school}] ${subject}`, text: bodyText });
+    let telegramStatus = "belum diatur";
+    const token = await tgToken();
+    if (token) {
+      const targets = await ticketTelegramTargets();
+      if (targets.length) {
+        let okCount = 0;
+        for (const chatId of targets) {
+          try {
+            await fetch(`${TG_API}/bot${token}/sendMessage`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ chat_id: chatId, text: `🎫 <b>Tiket CS EDURA</b>\n${escapeTg(bodyText).replace(/\n/g, "\n")}`, parse_mode: "HTML", disable_web_page_preview: true }),
+            }).then(async (r) => { if (r.ok) okCount += 1; }).catch(() => {});
+          } catch { /* ignore */ }
+        }
+        telegramStatus = okCount > 0 ? "terkirim" : "gagal";
+      }
+    } else {
+      telegramStatus = "bot belum tersambung";
+    }
+    await db.execute({
+      sql: "INSERT INTO support_tickets (id, created_at, from_email, role, name, school, subject, message, status, email_status, telegram_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'terbuka', ?, ?)",
+      args: [id, new Date().toISOString(), fromEmail, who.role || "", who.name || "", school, subject, message, emailResult.status, telegramStatus],
+    });
+    try {
+      await db.execute({
+        sql: "INSERT INTO audit_log (id, time, actor, action, detail) VALUES (?, ?, ?, ?, ?)",
+        args: [`aud-ticket-${Date.now().toString(36)}`, wibParts().hhmm, fromEmail || who.role, "Tiket CS", `${subject} · email ${emailResult.status} · Telegram ${telegramStatus}`],
+      });
+    } catch { /* best effort */ }
+    res.json({ ok: true, id, email: emailResult, telegram: telegramStatus });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err.message || err) });
+  }
+});
 
 app.post("/api/ai/log", async (req, res) => {
   const { id, agentId, role, content } = req.body || {};

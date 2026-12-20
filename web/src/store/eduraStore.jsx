@@ -155,6 +155,10 @@ const INITIAL_SCHOOL = {
   supportPhone: "",
   supportHours: "",
   privacyUpdatedAt: "",
+  resendFrom: "",
+  ticketEmail: "",
+  ticketTelegramChat: "",
+  hasResendKey: false,
 };
 
 const INITIAL_CLASSES = [];
@@ -839,6 +843,10 @@ export function EduraProvider({ children }) {
     if (res.data.supportPhone !== undefined) setSchool((s) => ({ ...s, supportPhone: res.data.supportPhone || "" }));
     if (res.data.supportHours !== undefined) setSchool((s) => ({ ...s, supportHours: res.data.supportHours || "" }));
     if (res.data.privacyUpdatedAt !== undefined) setSchool((s) => ({ ...s, privacyUpdatedAt: res.data.privacyUpdatedAt || "" }));
+    if (res.data.resendFrom !== undefined) setSchool((s) => ({ ...s, resendFrom: res.data.resendFrom || "" }));
+    if (res.data.ticketEmail !== undefined) setSchool((s) => ({ ...s, ticketEmail: res.data.ticketEmail || "" }));
+    if (res.data.ticketTelegramChat !== undefined) setSchool((s) => ({ ...s, ticketTelegramChat: res.data.ticketTelegramChat || "" }));
+    if (res.data.hasResendKey !== undefined) setSchool((s) => ({ ...s, hasResendKey: Boolean(res.data.hasResendKey) }));
     if (res.data.notice !== undefined) {
       const notice = res.data.notice || null;
       rememberNotice(notice);
@@ -950,6 +958,10 @@ export function EduraProvider({ children }) {
         if (statusRes.data.supportPhone !== undefined) setSchool((s) => ({ ...s, supportPhone: statusRes.data.supportPhone || "" }));
         if (statusRes.data.supportHours !== undefined) setSchool((s) => ({ ...s, supportHours: statusRes.data.supportHours || "" }));
         if (statusRes.data.privacyUpdatedAt !== undefined) setSchool((s) => ({ ...s, privacyUpdatedAt: statusRes.data.privacyUpdatedAt || "" }));
+        if (statusRes.data.resendFrom !== undefined) setSchool((s) => ({ ...s, resendFrom: statusRes.data.resendFrom || "" }));
+        if (statusRes.data.ticketEmail !== undefined) setSchool((s) => ({ ...s, ticketEmail: statusRes.data.ticketEmail || "" }));
+        if (statusRes.data.ticketTelegramChat !== undefined) setSchool((s) => ({ ...s, ticketTelegramChat: statusRes.data.ticketTelegramChat || "" }));
+        if (statusRes.data.hasResendKey !== undefined) setSchool((s) => ({ ...s, hasResendKey: Boolean(statusRes.data.hasResendKey) }));
         if (statusRes.data.notice !== undefined) {
           const notice = statusRes.data.notice || null;
           rememberNotice(notice);
@@ -1147,7 +1159,11 @@ export function EduraProvider({ children }) {
         ...patch,
         ...(patch.name && !patch.shortName ? { shortName: patch.name } : {}),
       }));
-      if (patch.entryCutoff || patch.name || patch.pulangStart || patch.pulangEnd || patch.supportEmail !== undefined || patch.supportPhone !== undefined || patch.supportHours !== undefined) {
+      if (
+        patch.entryCutoff || patch.name || patch.pulangStart || patch.pulangEnd ||
+        patch.supportEmail !== undefined || patch.supportPhone !== undefined || patch.supportHours !== undefined ||
+        patch.resendApiKey !== undefined || patch.resendFrom !== undefined || patch.ticketEmail !== undefined || patch.ticketTelegramChat !== undefined
+      ) {
         await settle(
           api.saveSettings({
             entryCutoff: patch.entryCutoff,
@@ -1157,6 +1173,10 @@ export function EduraProvider({ children }) {
             ...(patch.supportEmail !== undefined ? { supportEmail: patch.supportEmail } : {}),
             ...(patch.supportPhone !== undefined ? { supportPhone: patch.supportPhone } : {}),
             ...(patch.supportHours !== undefined ? { supportHours: patch.supportHours } : {}),
+            ...(patch.resendApiKey !== undefined ? { resendApiKey: patch.resendApiKey } : {}),
+            ...(patch.resendFrom !== undefined ? { resendFrom: patch.resendFrom } : {}),
+            ...(patch.ticketEmail !== undefined ? { ticketEmail: patch.ticketEmail } : {}),
+            ...(patch.ticketTelegramChat !== undefined ? { ticketTelegramChat: patch.ticketTelegramChat } : {}),
           })
         );
       }

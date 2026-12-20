@@ -1,6 +1,6 @@
 /* EDURA service worker — cache the app shell, serve static assets from cache,
    network-first for navigation so a new deploy is picked up on the next visit. */
-const VERSION = "edura-v9";
+const VERSION = "edura-v10";
 const SHELL = [
   "/",
   "/index.html",
@@ -89,6 +89,42 @@ self.addEventListener("fetch", (event) => {
         })
         .catch(() => cached);
       return cached || network;
+    })
+  );
+});
+
+/* Web Push (PWA notifications) */
+self.addEventListener("push", (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    payload = { title: "EDURA", body: event.data ? event.data.text() : "" };
+  }
+  const title = payload.title || "EDURA";
+  const options = {
+    body: payload.body || "",
+    icon: "/assets/awa-mark.svg",
+    badge: "/assets/awa-mark.svg",
+    tag: payload.tag || "edura-notif",
+    data: { url: payload.url || "/notifikasi" },
+    renotify: true,
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || "/notifikasi";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ("focus" in client) {
+          client.navigate(target).catch(() => {});
+          return client.focus();
+        }
+      }
+      return self.clients.openWindow(target);
     })
   );
 });

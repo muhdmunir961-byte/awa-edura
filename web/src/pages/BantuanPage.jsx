@@ -1,13 +1,40 @@
-import React from "react";
+import React, { useState } from "react";
 import AppShell from "../components/AppShell";
 import Icon from "../components/Icon";
 import { L, useT } from "../i18n/translations";
 import { useEdura } from "../store/eduraStore";
+import { api, settle } from "../lib/api";
 
 /* Halaman Bantuan, Customer Service AWA & Kebijakan Privasi.
    Dapat dibuka dari layar login, Pengaturan, dan halaman Info. */
+function ticketSendingLabel(lang, sending) {
+  if (sending) return L(lang, "Mengirim…", "Sending…");
+  return L(lang, "Kirim Tiket", "Send Ticket");
+}
+
 export default function BantuanPage({ navigate }) {
-  const { lang, school } = useEdura();
+  const { lang, school, user, toast } = useEdura();
+  const [subject, setSubject] = useState("");
+  const [message, setMessage] = useState("");
+  const [sending, setSending] = useState(false);
+  const [result, setResult] = useState(null);
+  const submitTicket = async (e) => {
+    e.preventDefault();
+    if (subject.trim().length < 4) return toast(L(lang, "Subjek minimal 4 karakter.", "Subject needs at least 4 characters."), "warn");
+    if (message.trim().length < 8) return toast(L(lang, "Isi tiket minimal 8 karakter.", "Message needs at least 8 characters."), "warn");
+    setSending(true);
+    setResult(null);
+    const res = await settle(api.supportTicket(subject.trim(), message.trim()));
+    setSending(false);
+    if (res.ok && res.data?.ok) {
+      setResult({ id: res.data.id, email: res.data.email?.status || "-", telegram: res.data.telegram || "-" });
+      setSubject("");
+      setMessage("");
+      toast(L(lang, "Tiket terkirim ke tim AWA.", "Ticket sent to the AWA team."), "ok");
+    } else {
+      toast(res.data?.error || res.error?.message || L(lang, "Gagal mengirim tiket.", "Failed to send ticket."), "danger");
+    }
+  };
   const t = useT(lang);
   const email = school.supportEmail || "";
   const phone = school.supportPhone || "";
@@ -118,11 +145,36 @@ export default function BantuanPage({ navigate }) {
             <strong className="t-300">{hours || L(lang, "Senin–Jumat, 08.00–17.00 WIB", "Monday–Friday, 08.00–17.00 WIB")}</strong>
           </div>
         </div>
-        {email && (
-          <a href={`mailto:${email}?subject=EDURA%20-%20Bantuan%20Sekolah`} className="btn btn-primary btn-sm w-fit">
-            <Icon name="send" size={14} /> {L(lang, "Kirim email ke CS AWA", "Email AWA support")}
-          </a>
-        )}
+        <div className="flex flex-wrap gap-1.5">
+          {email && (
+            <a href={`mailto:${email}?subject=EDURA%20-%20Bantuan%20Sekolah`} className="btn btn-primary btn-sm">
+              <Icon name="send" size={14} /> {L(lang, "Kirim email ke CS AWA", "Email AWA support")}
+            </a>
+          )}
+          <button type="button" onClick={() => navigate("/persetujuan")} className="btn btn-ghost btn-sm">
+            <Icon name="clipboard" size={14} /> {L(lang, "Surat Persetujuan Orang Tua", "Parental Consent Letter")}
+          </button>
+        </div>
+
+        <form onSubmit={submitTicket} className="pt-3 border-t border-[var(--border-soft)] space-y-2.5">
+          <h3 className="t-300 font-extrabold">{L(lang, "Buat Tiket Bantuan", "Create a Support Ticket")}</h3>
+          <p className="t-200 text-[var(--text-muted)]">
+            {L(lang, "Tiket dikirim ke tim customer service AWA lewat email dan Telegram owner.", "Tickets are sent to the AWA customer service team by email and owner Telegram.")}
+            {user?.email ? ` · ${L(lang, "Pengirim", "From")}: ${user.email}` : ""}
+          </p>
+          <input type="text" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={L(lang, "Subjek tiket (mis. siswa tidak bisa scan)", "Ticket subject (e.g. student cannot scan)")} className="w-full glass-input rounded-2xl px-4 py-2.5 t-300" />
+          <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={3} placeholder={L(lang, "Jelaskan kendala, nama siswa/kelas, dan langkah yang sudah dicoba…", "Describe the issue, student/class name, and what you have tried…")} className="w-full glass-input rounded-2xl px-4 py-2.5 t-300" />
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="submit" disabled={sending} className="btn btn-primary btn-sm">
+              <Icon name={sending ? "loader" : "send"} size={13} className={sending ? "animate-spin" : ""} /> {ticketSendingLabel(lang, sending)}
+            </button>
+            {result && (
+              <span className="t-200 text-[var(--text-muted)]">
+                {L(lang, `Tiket #${result.id} dibuat · Email: ${result.email} · Telegram: ${result.telegram}`, `Ticket #${result.id} created · Email: ${result.email} · Telegram: ${result.telegram}`)}
+              </span>
+            )}
+          </div>
+        </form>
       </section>
 
       <section className="glass-card p-5 space-y-3" aria-label="Kebijakan privasi">

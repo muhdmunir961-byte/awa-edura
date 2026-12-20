@@ -137,6 +137,10 @@ export default function PengaturanPage({ navigate }) {
   const [supportEmail, setSupportEmail] = useState(school.supportEmail || "");
   const [supportPhone, setSupportPhone] = useState(school.supportPhone || "");
   const [supportHours, setSupportHours] = useState(school.supportHours || "");
+  const [resendApiKey, setResendApiKey] = useState("");
+  const [resendFrom, setResendFrom] = useState(school.resendFrom || "");
+  const [ticketEmail, setTicketEmail] = useState(school.ticketEmail || "");
+  const [ticketTelegramChat, setTicketTelegramChat] = useState(school.ticketTelegramChat || "");
   const [sysSeverity, setSysSeverity] = useState("warning");
   const [sysAudience, setSysAudience] = useState("app");
   const [busyNotice, setBusyNotice] = useState(false);
@@ -354,6 +358,10 @@ export default function PengaturanPage({ navigate }) {
       patch.supportEmail = supportEmail.trim();
       patch.supportPhone = supportPhone.trim();
       patch.supportHours = supportHours.trim();
+      patch.resendFrom = resendFrom.trim();
+      patch.ticketEmail = ticketEmail.trim();
+      patch.ticketTelegramChat = ticketTelegramChat.trim();
+      if (resendApiKey.trim()) patch.resendApiKey = resendApiKey.trim();
     }
     saveSchool(patch);
     toast("Pengaturan sekolah disimpan.", "ok");
@@ -609,6 +617,31 @@ export default function PengaturanPage({ navigate }) {
                 <label htmlFor="support-hours" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Jam layanan</label>
                 <input id="support-hours" type="text" value={supportHours} onChange={(e) => setSupportHours(e.target.value)} placeholder="Senin–Jumat, 08.00–17.00 WIB" className="w-full glass-input rounded-2xl px-4 py-2.5 t-300" />
               </div>
+            </div>
+            <div className="pt-3 border-t border-[var(--border-soft)] space-y-2.5">
+              <div>
+                <h3 className="t-300 font-extrabold">Tiket Customer Service (Email &amp; Telegram)</h3>
+                <p className="t-200 text-[var(--text-muted)]">Semua pengaturan di web (bukan env). Email dikirim lewat Resend; tiket juga diteruskan ke chat Telegram owner.</p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label htmlFor="resend-key" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Resend API key {school.hasResendKey ? "(tersimpan)" : ""}</label>
+                  <input id="resend-key" type="password" value={resendApiKey} onChange={(e) => setResendApiKey(e.target.value)} placeholder={school.hasResendKey ? "Tersimpan — isi baru untuk mengganti" : "re_xxxxxxxx"} autoComplete="off" className="w-full glass-input rounded-2xl px-4 py-2.5 t-300" />
+                </div>
+                <div>
+                  <label htmlFor="resend-from" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Alamat pengirim Resend</label>
+                  <input id="resend-from" type="text" value={resendFrom} onChange={(e) => setResendFrom(e.target.value)} placeholder="EDURA <noreply@awateknologi.com>" className="w-full glass-input rounded-2xl px-4 py-2.5 t-300" />
+                </div>
+                <div>
+                  <label htmlFor="ticket-email" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Email tujuan tiket (tim AWA)</label>
+                  <input id="ticket-email" type="email" value={ticketEmail} onChange={(e) => setTicketEmail(e.target.value)} placeholder="support@awateknologi.com" className="w-full glass-input rounded-2xl px-4 py-2.5 t-300" />
+                </div>
+                <div>
+                  <label htmlFor="ticket-tg" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Chat ID Telegram tujuan tiket</label>
+                  <input id="ticket-tg" type="text" value={ticketTelegramChat} onChange={(e) => setTicketTelegramChat(e.target.value)} placeholder="-1001234567890 atau @channel" className="w-full glass-input rounded-2xl px-4 py-2.5 t-300" />
+                </div>
+              </div>
+              <p className="t-200 text-[var(--text-muted)]">Kosongkan Chat ID untuk memakai grup owner yang sudah terdaftar di bot Telegram.</p>
             </div>
           </div>
         )}

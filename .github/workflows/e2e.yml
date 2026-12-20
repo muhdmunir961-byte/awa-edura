@@ -1,0 +1,29 @@
+name: E2E smoke
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install backend dependencies
+        run: npm --prefix backend install --no-audit --no-fund
+      - name: Install web dependencies
+        run: npm --prefix web install --no-audit --no-fund
+      - name: Install Playwright browser
+        run: npx --prefix web playwright install --with-deps chromium
+      - name: Build web for local API
+        run: npm --prefix web run build
+        env:
+          VITE_API_BASE: http://127.0.0.1:3998
+      - name: Run E2E smoke
+        run: node web/scripts/e2e-smoke.mjs

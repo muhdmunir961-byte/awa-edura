@@ -233,7 +233,7 @@ export default function AppShell({ route, navigate, title, subtitle, actions, ch
       window.removeEventListener("focus", onFocus);
     };
   }, [refreshSystemStatus]);
-  const pageAllowed = allowed.includes(route) || route === "/dashboard" || route === "/bantuan";
+  const pageAllowed = allowed.includes(route) || route === "/dashboard" || route === "/bantuan" || route === "/persetujuan";
 
   // One boot loader for the whole app: while the first data sync runs, show the
   // middle-screen card instead of per-page skeletons (which dropped the sidebar).

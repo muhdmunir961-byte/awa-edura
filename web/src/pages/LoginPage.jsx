@@ -363,6 +363,10 @@ export default function LoginPage({ navigate }) {
               <button type="button" onClick={() => navigate("/privasi")} className="font-bold text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer">
                 Kebijakan Privasi
               </button>
+              <span className="text-[var(--text-faint)]" aria-hidden="true">·</span>
+              <button type="button" onClick={() => navigate("/persetujuan")} className="font-bold text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer">
+                Surat Persetujuan
+              </button>
               {school.supportEmail && (
                 <>
                   <span className="text-[var(--text-faint)]" aria-hidden="true">·</span>
