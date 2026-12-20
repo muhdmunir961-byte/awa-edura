@@ -128,6 +128,7 @@ export const api = {
   me: () => req("/api/auth/me", { auth: true }),
   logout: () => req("/api/auth/logout", { method: "POST", auth: true }),
   bundle: () => req("/api/state/bundle", { auth: true, timeout: 12000 }),
+  studentExport: (id) => req(`/api/students/${encodeURIComponent(id)}/export`, { auth: true, timeout: 15000 }),
   state: (table) => req(`/api/state/${table}`, { auth: true }),
   push: (table, row) => req(`/api/state/${table}`, { method: "POST", body: row, auth: true }),
   remove: (table, id) => req(`/api/state/${table}/${encodeURIComponent(id)}`, { method: "DELETE", auth: true }),

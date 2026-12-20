@@ -5,13 +5,14 @@ import GlassSelect from "./GlassSelect";
 import { StudentPortrait } from "./StudentPortrait";
 import { useEdura } from "../store/eduraStore";
 import { studentStats, ATT_STATUSES } from "../lib/studentProfile";
+import { api, settle } from "../lib/api";
 
 const SUBJECTS = ["Matematika", "Bahasa Indonesia", "IPA", "IPS", "Pendidikan Pancasila", "Seni Budaya", "PJOK"];
 const STATUS_LABEL = { hadir: "Hadir", terlambat: "Terlambat", izin: "Izin", sakit: "Sakit", alpa: "Alpa" };
 
 /** One sheet showing a student's full profile, stats and quick data entry. */
 export default function StudentDetailSheet({ student, open, onClose, canScore = false, canAttendance = false, canMerit = false }) {
-  const { students, history, assessments, merits, tasks, taskSubmissions, leaveLetters, saveAssessment, correctAttendance, awardMerit, toast } = useEdura();
+  const { students, history, assessments, merits, tasks, taskSubmissions, leaveLetters, saveAssessment, correctAttendance, awardMerit, toast, user } = useEdura();
   const [tab, setTab] = useState("ringkasan");
   const [subject, setSubject] = useState(SUBJECTS[0]);
   const [score, setScore] = useState("");
@@ -77,6 +78,26 @@ export default function StudentDetailSheet({ student, open, onClose, canScore = 
           </div>
           <span className={`badge ${live.status === "aktif" ? "badge-ok" : "badge-muted"}`}>{live.status}</span>
         </div>
+        {["owner", "edura_admin", "admin"].includes(user?.role) && (
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await settle(api.studentExport(live.id));
+              if (!res.ok || !res.data?.ok) return toast("Gagal mengekspor data siswa.", "danger");
+              const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: "application/json" });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = `edura-data-${live.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.json`;
+              a.click();
+              URL.revokeObjectURL(url);
+              toast("Data siswa diekspor (JSON).", "ok");
+            }}
+            className="btn btn-ghost btn-sm w-fit"
+          >
+            <Icon name="download" size={13} /> Ekspor data siswa
+          </button>
+        )}
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <div className="glass-tile p-3 text-center">

@@ -1,0 +1,21 @@
+name: Uptime monitor
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Frontend reachable
+        run: curl -fsS --max-time 20 -o /dev/null https://sdncb09-edura.awatech.my.id/
+      - name: Backend health OK
+        run: |
+          body=$(curl -fsS --max-time 20 https://sdncb09-api.awatech.my.id/health)
+          echo "$body"
+          echo "$body" | grep -q '"ok":true'
+      - name: Version manifest
+        run: curl -fsS --max-time 20 https://sdncb09-edura.awatech.my.id/version.json

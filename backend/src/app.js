@@ -1631,6 +1631,46 @@ app.post("/api/auth/logout", async (req, res) => {
 
 /* ---- state ---- */
 
+/** Student data export for privacy/access requests (JSON). Allowed for
+ *  school admins, the student's homeroom teacher, and the linked guardian. */
+app.get("/api/students/:id/export", async (req, res) => {
+  const who = caller(req);
+  if (!who) return res.status(401).json({ ok: false, error: "Sesi tidak valid" });
+  const id = String(req.params.id || "");
+  try {
+    const student = (await db.execute({ sql: "SELECT * FROM students WHERE id = ?", args: [id] })).rows[0];
+    if (!student) return res.status(404).json({ ok: false, error: "Siswa tidak ditemukan" });
+    const isAdmin = ADMIN_ROLES.includes(who.role) || who.role === "owner" || who.role === "edura_admin";
+    const isWaliClass = who.role === "wali" && who.classId && who.classId === student.class_id;
+    const isGuardian = who.role === "wali_murid" && who.studentId && who.studentId === id;
+    if (!isAdmin && !isWaliClass && !isGuardian) return res.status(403).json({ ok: false, error: "Tidak berhak mengekspor data siswa ini" });
+    const one = async (sql) => (await db.execute({ sql, args: [id] })).rows || [];
+    const cls = (await db.execute({ sql: "SELECT id, name, wali FROM classes WHERE id = ?", args: [student.class_id || ""] })).rows[0] || null;
+    const payload = {
+      app: "awa-edura",
+      exportedAt: new Date().toISOString(),
+      exportedBy: { role: who.role },
+      student,
+      class: cls,
+      guardian: (await one("SELECT * FROM guardians WHERE student_id = ?"))[0] || null,
+      attendance: await one("SELECT * FROM attendance WHERE student_id = ? ORDER BY date"),
+      assessments: await one("SELECT * FROM assessments WHERE student_id = ? ORDER BY created_at"),
+      merits: await one("SELECT * FROM merits WHERE student_id = ? ORDER BY created_at"),
+      task_submissions: await one("SELECT * FROM task_submissions WHERE student_id = ? ORDER BY submitted_at"),
+      leave_letters: await one("SELECT * FROM leave_letters WHERE student_id = ? ORDER BY date"),
+    };
+    try {
+      await db.execute({
+        sql: "INSERT INTO audit_log (id, time, actor, action, detail) VALUES (?, ?, ?, ?, ?)",
+        args: [`aud-export-${Date.now().toString(36)}`, wibParts().hhmm, who.email || who.role, "Ekspor Data Siswa", `${student.name} (${student.class_id || "-"})`],
+      });
+    } catch { /* best effort */ }
+    res.json({ ok: true, ...payload });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: String(err.message || err) });
+  }
+});
+
 app.get("/api/state/bundle", async (req, res) => {
   try {
     const who = caller(req);
@@ -1746,7 +1786,40 @@ async function createBackupRow(note = "") {
     }
   } catch { /* retention best effort */ }
   await metaSet("backup_last_at", payload.createdAt);
-  return { id, createdAt: payload.createdAt, size: data.length, tables: Object.fromEntries(Object.entries(tables).map(([k, v]) => [k, v.length])) };
+  // Optional off-site copy: set BACKUP_WEBHOOK_URL to receive each snapshot
+  // (metadata always; full payload when BACKUP_WEBHOOK_INCLUDE_DATA=1).
+  const webhook = process.env.BACKUP_WEBHOOK_URL;
+  let offsite = { configured: Boolean(webhook), ok: false };
+  if (webhook) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      const includeData = process.env.BACKUP_WEBHOOK_INCLUDE_DATA === "1";
+      const body = {
+        event: "backup",
+        app: "awa-edura",
+        id,
+        createdAt: payload.createdAt,
+        note,
+        size: data.length,
+        tables: Object.fromEntries(Object.entries(tables).map(([k, v]) => [k, v.length])),
+        ...(includeData ? { data: payload } : {}),
+      };
+      const r = await fetch(webhook, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: controller.signal });
+      clearTimeout(timer);
+      offsite.ok = r.ok;
+      offsite.status = r.status;
+      await metaSet("backup_last_offsite_at", payload.createdAt);
+      await metaSet("backup_offsite_ok", r.ok ? "1" : "0");
+    } catch (err) {
+      offsite.error = String(err.message || err).slice(0, 200);
+      try {
+        await metaSet("backup_offsite_ok", "0");
+        await metaSet("backup_offsite_error", offsite.error);
+      } catch {}
+    }
+  }
+  return { id, createdAt: payload.createdAt, size: data.length, offsite, tables: Object.fromEntries(Object.entries(tables).map(([k, v]) => [k, v.length])) };
 }
 
 app.get("/api/system/backups", requireRole(["owner", "edura_admin"]), async (_req, res) => {
@@ -1758,6 +1831,12 @@ app.get("/api/system/backups", requireRole(["owner", "edura_admin"]), async (_re
       lastAt: (await metaGet("backup_last_at")) || "",
       schedule: "harian (otomatis)",
       keep: BACKUP_KEEP,
+      offsite: {
+        configured: Boolean(process.env.BACKUP_WEBHOOK_URL),
+        lastAt: (await metaGet("backup_last_offsite_at")) || "",
+        ok: (await metaGet("backup_offsite_ok")) !== "0",
+        error: (await metaGet("backup_offsite_error")) || "",
+      },
       items: (rows || []).map((r) => ({ id: r.id, createdAt: r.created_at, size: Number(r.size || 0) })),
     });
   } catch (err) {
@@ -2617,7 +2696,11 @@ async function tgBotProfileText(link) {
   lines.push("/absen — absensi hari ini");
   lines.push("/tugas — tugas aktif");
   if (["wali_murid", "wali", "admin", "owner", "edura_admin"].includes(link.role)) lines.push("/nilai — nilai terbaru");
+  lines.push("/rekap — rekap kehadiran hari ini");
+  lines.push("/cuti — surat izin / sakit terbaru");
+  lines.push("/info — info sekolah terbaru");
   lines.push("/tanya … — tanya Edura AI");
+  if (["owner", "edura_admin", "admin"].includes(link.role)) lines.push("/broadcast pesan — kirim pengumuman");
   lines.push("/menu — buka menu perintah");
   lines.push("/cs — kontak customer service AWA");
   lines.push("/privasi — ringkasan privasi data");
@@ -2730,6 +2813,85 @@ async function tgHandleLinkedMessage(link, chatId, cmd, rest, chatTitle) {
     await tgSendMessage(chatId, `📊 <b>Nilai terbaru</b>\n${lines.join("\n")}`);
     return { ok: true, reply: "nilai" };
   }
+  if (cmd === "rekap" || cmd === "rekap_kehadiran") {
+    const dateArg = /^\d{4}-\d{2}-\d{2}$/.test(rest) ? rest : today;
+    let students = [];
+    if (link.role === "wali_murid" && link.student_id) {
+      students = (await db.execute({ sql: "SELECT id, name, class_id FROM students WHERE id = ?", args: [link.student_id] })).rows;
+    } else if (link.role === "wali" && link.class_id) {
+      students = (await db.execute({ sql: "SELECT id, name, class_id FROM students WHERE class_id = ? AND status = 'aktif'", args: [link.class_id] })).rows;
+    } else {
+      students = (await db.execute("SELECT id, name, class_id FROM students WHERE status = 'aktif'")).rows;
+    }
+    if (!students.length) {
+      await tgSendMessage(chatId, "Belum ada data siswa untuk rekap.");
+      return { ok: true, reply: "rekap-empty" };
+    }
+    const ids = new Set(students.map((s) => s.id));
+    const att = (await db.execute({ sql: "SELECT student_id, status FROM attendance WHERE date = ?", args: [dateArg] })).rows.filter((a) => ids.has(a.student_id));
+    const count = { hadir: 0, terlambat: 0, izin: 0, sakit: 0, alpa: 0 };
+    const byClass = new Map();
+    for (const a of att) {
+      const st = students.find((s) => s.id === a.student_id);
+      const cid = st?.class_id || "-";
+      if (!byClass.has(cid)) byClass.set(cid, { ...count, total: 0 });
+      const bucket = byClass.get(cid);
+      if (count[a.status] !== undefined) { count[a.status] += 1; bucket[a.status] += 1; }
+      bucket.total += 1;
+    }
+    const total = students.length;
+    const absent = total - att.length;
+    const lines = [`📊 <b>Rekap kehadiran ${escapeTg(dateArg)}</b>`, `Total siswa: ${total}`, `• Hadir: ${count.hadir}`, `• Terlambat: ${count.terlambat}`, `• Izin: ${count.izin}`, `• Sakit: ${count.sakit}`, `• Alpa: ${count.alpa}`, `• Belum absen: ${absent}`];
+    if (link.role !== "wali_murid" && byClass.size > 1) {
+      lines.push("", "<b>Per kelas</b>");
+      for (const [cid, b] of [...byClass.entries()].sort((a, b2) => a[0].localeCompare(b2[0])).slice(0, 15)) {
+        lines.push(`• ${escapeTg(cid)}: H ${b.hadir} · T ${b.terlambat} · I ${b.izin} · S ${b.sakit} · A ${b.alpa}`);
+      }
+    }
+    await tgSendMessage(chatId, lines.join("\n"));
+    return { ok: true, reply: "rekap" };
+  }
+  if (cmd === "cuti" || cmd === "izin" || cmd === "surat") {
+    let rows;
+    if (link.student_id) {
+      rows = (await db.execute({ sql: "SELECT l.*, s.name FROM leave_letters l LEFT JOIN students s ON s.id = l.student_id WHERE l.student_id = ? ORDER BY l.date DESC, l.id DESC LIMIT 10", args: [link.student_id] })).rows;
+    } else if (link.class_id && link.role === "wali") {
+      rows = (await db.execute({ sql: "SELECT l.*, s.name FROM leave_letters l LEFT JOIN students s ON s.id = l.student_id WHERE s.class_id = ? ORDER BY l.date DESC, l.id DESC LIMIT 10", args: [link.class_id] })).rows;
+    } else {
+      rows = (await db.execute("SELECT l.*, s.name FROM leave_letters l LEFT JOIN students s ON s.id = l.student_id ORDER BY l.date DESC, l.id DESC LIMIT 10")).rows;
+    }
+    if (!rows.length) {
+      await tgSendMessage(chatId, "Belum ada surat izin / sakit tercatat.");
+      return { ok: true, reply: "cuti-empty" };
+    }
+    const icon = { menunggu: "⏳", disetujui: "✅", ditolak: "❌" };
+    const lines = rows.map((r) => `${icon[r.status] || "•"} <b>${escapeTg(r.name || "-")}</b> · ${escapeTg(r.type || "izin")} · ${escapeTg(r.start_date || r.date || "-")}${r.end_date && r.end_date !== r.start_date ? " s/d " + escapeTg(r.end_date) : ""} — ${escapeTg(r.status || "-")}`);
+    await tgSendMessage(chatId, `📄 <b>Surat izin terbaru</b>\n${lines.join("\n")}`);
+    return { ok: true, reply: "cuti" };
+  }
+  if (cmd === "info" || cmd === "info_sekolah") {
+    const rows = (await db.execute("SELECT title, category, date, body FROM info_posts ORDER BY date DESC, created_at DESC LIMIT 5")).rows;
+    if (!rows.length) {
+      await tgSendMessage(chatId, "Belum ada info sekolah.");
+      return { ok: true, reply: "info-empty" };
+    }
+    const lines = rows.map((r) => `• <b>${escapeTg(r.title || "-")}</b> (${escapeTg(r.category || "info")}, ${escapeTg(r.date || "-")})\n  ${escapeTg(String(r.body || "").slice(0, 140))}`);
+    await tgSendMessage(chatId, `ℹ️ <b>Info sekolah terbaru</b>\n${lines.join("\n")}`);
+    return { ok: true, reply: "info" };
+  }
+  if (cmd === "broadcast" || cmd === "umumkan") {
+    if (!["owner", "edura_admin", "admin"].includes(link.role)) {
+      await tgSendMessage(chatId, "❌ Perintah broadcast hanya untuk owner / admin sekolah.");
+      return { ok: true, reply: "broadcast-denied" };
+    }
+    if (rest.length < 4) {
+      await tgSendMessage(chatId, "Format: <code>/broadcast Pesan pengumuman</code>");
+      return { ok: true, reply: "broadcast-empty" };
+    }
+    const out = await queueTelegramEvent({ kind: "announcement", role: "broadcast", title: "Pengumuman Sekolah", message: rest.slice(0, 1000) });
+    await tgSendMessage(chatId, out.ok ? `📢 Broadcast diantrikan ke ${out.queued || 0} chat tertaut.` : `Gagal broadcast: ${escapeTg(out.error || "tidak diketahui")}`);
+    return { ok: true, reply: "broadcast" };
+  }
   if (cmd === "tanya" || cmd === "ai" || cmd === "ask") {
     if (!rest) {
       await tgSendMessage(chatId, "Tulis pertanyaan setelah perintah. Contoh: <code>/tanya ringkas absensi hari ini</code>");
@@ -2748,9 +2910,10 @@ async function tgHandleLinkedMessage(link, chatId, cmd, rest, chatTitle) {
     await tgSendMessage(chatId, profile, {
       reply_markup: {
         inline_keyboard: [
-          [{ text: "📋 Absensi", callback_data: "cmd:absen" }, { text: "📚 Tugas", callback_data: "cmd:tugas" }],
-          [{ text: "📊 Nilai", callback_data: "cmd:nilai" }, { text: "🎓 Anak", callback_data: "cmd:anak" }],
-          [{ text: "🤖 Tanya Edura", callback_data: "cmd:tanya" }, { text: "☎️ Customer Service", callback_data: "cmd:cs" }],
+          [{ text: "📋 Absensi", callback_data: "cmd:absen" }, { text: "📊 Rekap", callback_data: "cmd:rekap" }, { text: "📚 Tugas", callback_data: "cmd:tugas" }],
+          [{ text: "📊 Nilai", callback_data: "cmd:nilai" }, { text: "🎓 Anak", callback_data: "cmd:anak" }, { text: "📄 Surat Izin", callback_data: "cmd:cuti" }],
+          [{ text: "ℹ️ Info Sekolah", callback_data: "cmd:info" }, { text: "🤖 Tanya Edura", callback_data: "cmd:tanya" }],
+          [{ text: "☎️ Customer Service", callback_data: "cmd:cs" }, { text: "🔒 Privasi", callback_data: "cmd:privasi" }],
         ],
       },
     });
@@ -2944,8 +3107,11 @@ async function handleTelegramUpdate(update) {
       `<b>Perintah</b>\n` +
       `/kaitkan KODE — kaitkan akun web ke chat ini\n` +
       `/absen — absensi hari ini\n` +
+      `/rekap — rekap kehadiran\n` +
       `/tugas — tugas aktif\n` +
       `/nilai — nilai terbaru\n` +
+      `/cuti — surat izin terbaru\n` +
+      `/info — info sekolah terbaru\n` +
       `/menu atau /bantuan — daftar perintah lengkap\n` +
       `/tanya pertanyaan — tanya Edura AI\n` +
       `/cs — kontak customer service AWA\n` +
@@ -3109,9 +3275,13 @@ async function tgSetCommands(token) {
     { command: "bantuan", description: "Bantuan & kontak customer service" },
     { command: "kaitkan", description: "Kaitkan akun web (kode dari Pengaturan)" },
     { command: "absen", description: "Absensi hari ini" },
+    { command: "rekap", description: "Rekap kehadiran (bisa /rekap YYYY-MM-DD)" },
     { command: "tugas", description: "Tugas aktif" },
     { command: "nilai", description: "Nilai terbaru" },
+    { command: "cuti", description: "Surat izin / sakit terbaru" },
+    { command: "info", description: "Info sekolah terbaru" },
     { command: "anak", description: "Data anak (wali murid)" },
+    { command: "broadcast", description: "Kirim pengumuman ke semua chat tertaut (admin)" },
     { command: "tanya", description: "Tanya Edura AI" },
     { command: "cs", description: "Kontak customer service AWA" },
     { command: "privasi", description: "Ringkasan privasi data" },
