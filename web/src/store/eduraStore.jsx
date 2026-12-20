@@ -1158,6 +1158,11 @@ export function EduraProvider({ children }) {
       localStorage.removeItem(CACHE_KEY);
       localStorage.removeItem(QUEUE_KEY);
     } catch {}
+    try {
+      for (const k of Object.keys(localStorage)) {
+        if (k.startsWith("edura_etag_")) localStorage.removeItem(k);
+      }
+    } catch {}
     queueRef.current = [];
     setSyncPending(0);
     setLastSync(null);

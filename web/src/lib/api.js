@@ -66,13 +66,18 @@ function readCookie(name) {
 }
 
 /** HttpOnly session cookie + double-submit CSRF header; Bearer kept as fallback. */
-async function req(path, { timeout = 12000, auth = false, body, headers, ...rest } = {}) {
+async function req(path, { timeout = 12000, auth = false, body, headers, cacheTag = "", ...rest } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   const token = auth ? tokenStore.get() : "";
   const csrf = readCookie("edura_csrf") || csrfStore.get();
   const method = (rest.method || "GET").toUpperCase();
   try {
+    const etagKey = cacheTag ? `edura_etag_${cacheTag}` : "";
+    let ifNoneMatch = "";
+    if (etagKey) {
+      try { ifNoneMatch = localStorage.getItem(etagKey) || ""; } catch {}
+    }
     const res = await fetch(`${API_BASE}${path}`, {
       signal: controller.signal,
       credentials: "include",
@@ -81,11 +86,17 @@ async function req(path, { timeout = 12000, auth = false, body, headers, ...rest
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(csrf && !["GET", "HEAD"].includes(method) ? { "x-edura-csrf": csrf } : {}),
+        ...(ifNoneMatch ? { "If-None-Match": ifNoneMatch } : {}),
         ...headers,
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       ...rest,
     });
+    if (res.status === 304 && etagKey) {
+      let cached = null;
+      try { cached = JSON.parse(localStorage.getItem(`edura_etag_body_${cacheTag}`) || "null"); } catch {}
+      if (cached) return cached;
+    }
     const text = await res.text();
     let payload = null;
     try {
@@ -99,6 +110,15 @@ async function req(path, { timeout = 12000, auth = false, body, headers, ...rest
         payload,
         url: path,
       });
+    }
+    if (etagKey && payload !== null) {
+      const etag = res.headers.get("etag");
+      if (etag) {
+        try {
+          localStorage.setItem(etagKey, etag);
+          localStorage.setItem(`edura_etag_body_${cacheTag}`, JSON.stringify(payload));
+        } catch {}
+      }
     }
     return payload;
   } catch (err) {
@@ -127,7 +147,7 @@ export const api = {
   session: (role) => req("/api/auth/session", { method: "POST", body: { role }, timeout: 10000 }),
   me: () => req("/api/auth/me", { auth: true }),
   logout: () => req("/api/auth/logout", { method: "POST", auth: true }),
-  bundle: () => req("/api/state/bundle", { auth: true, timeout: 12000 }),
+  bundle: () => req("/api/state/bundle", { auth: true, timeout: 12000, cacheTag: "bundle" }),
   studentExport: (id) => req(`/api/students/${encodeURIComponent(id)}/export`, { auth: true, timeout: 15000 }),
   pushPublicKey: () => req("/api/push/public-key", { timeout: 8000 }),
   pushStatus: () => req("/api/push/status", { auth: true, timeout: 8000 }),

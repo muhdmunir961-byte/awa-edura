@@ -1741,12 +1741,31 @@ app.get("/api/state/bundle", async (req, res) => {
         .map((r) => [r.key, r.value])
     );
     const scoped = scopeRows(rows, who);
-    res.json({
+    // Bound heavy tables so the state bundle does not grow without limit as
+    // years of attendance/notifications accumulate. Older attendance can still
+    // be fetched per range via /api/state/:table?from=&to=&limit=&offset=.
+    const days = Math.min(3650, Math.max(1, Number(req.query.days) || Number(process.env.BUNDLE_DAYS || 400)));
+    const cutoff = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+    if (Array.isArray(scoped.attendance)) scoped.attendance = scoped.attendance.filter((a) => String(a.date || "") >= cutoff);
+    if (Array.isArray(scoped.notifications)) {
+      scoped.notifications = scoped.notifications.slice().sort((a, b) => String(a.time || "").localeCompare(String(b.time || ""))).slice(-800);
+    }
+    if (Array.isArray(scoped.audit_log) && ADMIN_ROLES.includes(who.role)) scoped.audit_log = scoped.audit_log.slice(-500);
+    const payload = {
       ok: true,
       rows: scoped,
       at: new Date().toISOString(),
+      windowDays: days,
       scope: who ? { role: who.role, classId: who.classId || null, studentId: who.studentId || null } : null,
-    });
+    };
+    const body = JSON.stringify(payload);
+    const etag = `"${crypto.createHash("sha1").update(body).digest("hex")}"`;
+    res.setHeader("ETag", etag);
+    if (String(req.headers["if-none-match"] || "").trim() === etag) {
+      res.status(304).end();
+      return;
+    }
+    res.json(payload);
   } catch (err) {
     res.status(500).json({ ok: false, error: String(err) });
   }
@@ -1761,7 +1780,19 @@ app.get("/api/state/:table", async (req, res) => {
     // Unscoped roles (admin/owner/edura_admin) get the requested table only —
     // loading every table for a single one cost 19 queries per request.
     if (ADMIN_ROLES.includes(who.role)) {
-      const rs = await db.execute(`SELECT * FROM ${t}`);
+      const limit = Math.min(5000, Math.max(1, Number(req.query.limit) || 5000));
+      const offset = Math.max(0, Number(req.query.offset) || 0);
+      if (t === "attendance" && (req.query.from || req.query.to || req.query.limit || req.query.offset)) {
+        const clauses = [];
+        const args = [];
+        if (req.query.from) { clauses.push("date >= ?"); args.push(String(req.query.from)); }
+        if (req.query.to) { clauses.push("date <= ?"); args.push(String(req.query.to)); }
+        const where = clauses.length ? ` WHERE ${clauses.join(" AND ")}` : "";
+        const total = (await db.execute({ sql: `SELECT COUNT(*) AS n FROM attendance${where}`, args })).rows[0]?.n || 0;
+        const rs = await db.execute({ sql: `SELECT * FROM attendance${where} ORDER BY date DESC, time_in DESC LIMIT ? OFFSET ?`, args: [...args, limit, offset] });
+        return res.json({ rows: rs.rows || [], total: Number(total), limit, offset });
+      }
+      const rs = await db.execute(`SELECT * FROM ${t} LIMIT ? OFFSET ?`, [limit, offset]);
       return res.json({ rows: rs.rows || [] });
     }
     // Scoped roles need the parent tables (classes/students) to filter safely.
@@ -3609,24 +3640,30 @@ async function sendWebPushRows(rows, payload) {
   };
   let sent = 0;
   let failed = 0;
-  for (const row of rows) {
-    try {
-      await wp.sendNotification(
-        { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
-        JSON.stringify(payload),
-        { vapidDetails, TTL: 3600, urgency: "normal" }
-      );
-      sent += 1;
-    } catch (err) {
-      failed += 1;
-      const code = Number(err?.statusCode || 0);
-      if (code === 404 || code === 410) {
-        try {
-          await db.execute({ sql: "DELETE FROM push_subscriptions WHERE id = ?", args: [row.id] });
-        } catch { /* ignore */ }
+  const data = JSON.stringify(payload);
+  const queue = rows.slice();
+  const worker = async () => {
+    while (queue.length) {
+      const row = queue.shift();
+      try {
+        await wp.sendNotification(
+          { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
+          data,
+          { vapidDetails, TTL: 3600, urgency: "normal" }
+        );
+        sent += 1;
+      } catch (err) {
+        failed += 1;
+        const code = Number(err?.statusCode || 0);
+        if (code === 404 || code === 410) {
+          try {
+            await db.execute({ sql: "DELETE FROM push_subscriptions WHERE id = ?", args: [row.id] });
+          } catch { /* ignore */ }
+        }
       }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(8, rows.length) }, () => worker()));
   return { sent, failed };
 }
 
@@ -4061,6 +4098,16 @@ async function runScheduler() {
     await pruneAudit();
   }
   if (!SCHEDULER_ON || schedulerBusy) return;
+  // DB-backed lease so running more than one backend replica does not
+  // duplicate reminders/backups/polls.
+  try {
+    const raw = await metaGet("scheduler_lease");
+    const leaseMs = Number(process.env.SCHEDULER_LOCK_MS || 90000);
+    let lease = null;
+    try { lease = raw ? JSON.parse(raw) : null; } catch {}
+    if (lease && lease.until > Date.now()) return;
+    await metaSet("scheduler_lease", JSON.stringify({ until: Date.now() + leaseMs, pid: process.pid, at: new Date().toISOString() }));
+  } catch { /* if lease check fails, continue single-instance */ }
   schedulerBusy = true;
   try {
     await processTelegramOutbox(20);
