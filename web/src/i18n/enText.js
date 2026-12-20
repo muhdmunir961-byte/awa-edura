@@ -1,4 +1,14 @@
 export const EN_TEXT = {
+  "Customer Service AWA Teknologi": "AWA Teknologi Customer Service",
+  "Email customer service": "Customer service email",
+  "WhatsApp / telepon": "WhatsApp / phone",
+  "Jam layanan": "Support hours",
+  "Lihat halaman Bantuan": "Open Help page",
+  "Bantuan & Customer Service": "Help & Customer Service",
+  "Kebijakan Privasi": "Privacy Policy",
+  "Customer Service & Privasi": "Customer Service & Privacy",
+  "Diatur di Pengaturan": "Set in Settings",
+
   ". Akunmu langsung terkait.": ". Your account is linked instantly.",
   ". Scan QR murid untuk mencatat kehadiran, cek baki kuota, dan bila program selesai wali murid otomatis mendapat notifikasi.": ". Scan student QR cards to record attendance, check quota balance, and when the program ends guardians are notified automatically.",
   "06.42 · terkirim ke wali murid": "06.42 · sent to guardian",

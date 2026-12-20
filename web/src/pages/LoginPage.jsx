@@ -354,11 +354,28 @@ export default function LoginPage({ navigate }) {
             </button>
           )}
 
-          <div className="pt-3 border-t border-[var(--border-soft)] flex items-center justify-center gap-2">
-            <img src="/assets/awa-mark.svg" alt="" aria-hidden="true" className="w-4 h-4 shrink-0 opacity-70" />
-            <span className="t-100 text-[var(--text-faint)]">
-              Powered by <strong className="text-[var(--text-muted)]">EDURA</strong> · PT AWA Teknologi Indonesia
-            </span>
+          <div className="pt-3 border-t border-[var(--border-soft)] space-y-1.5">
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 t-100">
+              <button type="button" onClick={() => navigate("/bantuan")} className="font-bold text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer">
+                Bantuan &amp; Customer Service
+              </button>
+              <span className="text-[var(--text-faint)]" aria-hidden="true">·</span>
+              <button type="button" onClick={() => navigate("/privasi")} className="font-bold text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer">
+                Kebijakan Privasi
+              </button>
+              {school.supportEmail && (
+                <>
+                  <span className="text-[var(--text-faint)]" aria-hidden="true">·</span>
+                  <a href={`mailto:${school.supportEmail}`} className="font-bold text-[var(--text-muted)] hover:text-[var(--accent)]">{school.supportEmail}</a>
+                </>
+              )}
+            </div>
+            <div className="flex items-center justify-center gap-2">
+              <img src="/assets/awa-mark.svg" alt="" aria-hidden="true" className="w-4 h-4 shrink-0 opacity-70" />
+              <span className="t-100 text-[var(--text-faint)]">
+                Powered by <strong className="text-[var(--text-muted)]">EDURA</strong> · PT AWA Teknologi Indonesia
+              </span>
+            </div>
           </div>
         </section>
       </main>

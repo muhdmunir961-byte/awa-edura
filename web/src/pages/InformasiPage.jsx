@@ -64,6 +64,11 @@ export default function InformasiPage({ navigate }) {
             <span className="text-[var(--text-muted)] block t-200">Alamat</span>
             <strong>{school.address || "Belum diisi"}</strong>
           </div>
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            <button type="button" onClick={() => navigate("/bantuan")} className="btn btn-ghost btn-sm">
+              <Icon name="info" size={13} /> Customer Service &amp; Privasi
+            </button>
+          </div>
         </section>
 
         <section className="glass-card p-5 space-y-2.5">

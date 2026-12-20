@@ -134,6 +134,9 @@ export default function PengaturanPage({ navigate }) {
   const [cutoff, setCutoff] = useState(school.entryCutoff);
   const [pulangStart, setPulangStart] = useState(school.pulangStart || "12.30");
   const [pulangEnd, setPulangEnd] = useState(school.pulangEnd || "14.00");
+  const [supportEmail, setSupportEmail] = useState(school.supportEmail || "");
+  const [supportPhone, setSupportPhone] = useState(school.supportPhone || "");
+  const [supportHours, setSupportHours] = useState(school.supportHours || "");
   const [sysSeverity, setSysSeverity] = useState("warning");
   const [sysAudience, setSysAudience] = useState("app");
   const [busyNotice, setBusyNotice] = useState(false);
@@ -343,7 +346,16 @@ export default function PengaturanPage({ navigate }) {
     e.preventDefault();
     if (name.trim().length < 3) return toast("Nama sekolah terlalu pendek.", "warn");
     if (!/^\d{2}[.:]\d{2}$/.test(cutoff.trim())) return toast("Format jam masuk harus HH.MM (contoh 06.30).", "warn");
-    saveSchool({ name: name.trim(), entryCutoff: cutoff.trim(), pulangStart: pulangStart.trim(), pulangEnd: pulangEnd.trim() });
+    if (isOwner && supportEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(supportEmail.trim())) {
+      return toast("Format email customer service tidak sah.", "warn");
+    }
+    const patch = { name: name.trim(), entryCutoff: cutoff.trim(), pulangStart: pulangStart.trim(), pulangEnd: pulangEnd.trim() };
+    if (isOwner) {
+      patch.supportEmail = supportEmail.trim();
+      patch.supportPhone = supportPhone.trim();
+      patch.supportHours = supportHours.trim();
+    }
+    saveSchool(patch);
     toast("Pengaturan sekolah disimpan.", "ok");
   };
 
@@ -573,6 +585,33 @@ export default function PengaturanPage({ navigate }) {
             Simpan sekolah
           </button>
         </div>
+        {isOwner && (
+          <div className="pt-3 border-t border-[var(--border-soft)] space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="t-300 font-extrabold">Customer Service AWA Teknologi</h3>
+                <p className="t-200 text-[var(--text-muted)]">Tampil di halaman Bantuan, Info, layar login, dan perintah <code>/cs</code> bot Telegram.</p>
+              </div>
+              <button type="button" onClick={() => navigate("/bantuan")} className="btn btn-ghost btn-sm">
+                <Icon name="info" size={13} /> Lihat halaman Bantuan
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label htmlFor="support-email" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Email customer service</label>
+                <input id="support-email" type="email" value={supportEmail} onChange={(e) => setSupportEmail(e.target.value)} placeholder="cs@awateknologi.com" className="w-full glass-input rounded-2xl px-4 py-2.5 t-300" />
+              </div>
+              <div>
+                <label htmlFor="support-phone" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">WhatsApp / telepon</label>
+                <input id="support-phone" type="text" value={supportPhone} onChange={(e) => setSupportPhone(e.target.value)} placeholder="+62 812-3456-7890" className="w-full glass-input rounded-2xl px-4 py-2.5 t-300" />
+              </div>
+              <div>
+                <label htmlFor="support-hours" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Jam layanan</label>
+                <input id="support-hours" type="text" value={supportHours} onChange={(e) => setSupportHours(e.target.value)} placeholder="Senin–Jumat, 08.00–17.00 WIB" className="w-full glass-input rounded-2xl px-4 py-2.5 t-300" />
+              </div>
+            </div>
+          </div>
+        )}
         <p className="t-200 text-[var(--text-muted)] max-w-[62ch]">
           Setelah jam <strong>auto pulang</strong>, semua scan QR langsung dicatat sebagai pulang — tidak perlu menekan "Mulai Pulang". Tombol manual tetap bisa memaksa lebih awal. Aktiviti sekolah (kegiatan/event) yang sedang berjalan didahulukan sebagai kehadiran aktiviti.
         </p>

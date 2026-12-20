@@ -151,6 +151,10 @@ const INITIAL_SCHOOL = {
   academicYear: "",
   botUsername: "",
   holidays: [],
+  supportEmail: "",
+  supportPhone: "",
+  supportHours: "",
+  privacyUpdatedAt: "",
 };
 
 const INITIAL_CLASSES = [];
@@ -798,6 +802,10 @@ export function EduraProvider({ children }) {
       if (rows.meta.school_name) setSchool((s) => ({ ...s, name: rows.meta.school_name, shortName: rows.meta.school_name }));
       if (rows.meta.pulang_start) setSchool((s) => ({ ...s, pulangStart: rows.meta.pulang_start }));
       if (rows.meta.pulang_end) setSchool((s) => ({ ...s, pulangEnd: rows.meta.pulang_end }));
+      if (rows.meta.support_email !== undefined) setSchool((s) => ({ ...s, supportEmail: rows.meta.support_email || "" }));
+      if (rows.meta.support_phone !== undefined) setSchool((s) => ({ ...s, supportPhone: rows.meta.support_phone || "" }));
+      if (rows.meta.support_hours !== undefined) setSchool((s) => ({ ...s, supportHours: rows.meta.support_hours || "" }));
+      if (rows.meta.privacy_updated_at !== undefined) setSchool((s) => ({ ...s, privacyUpdatedAt: rows.meta.privacy_updated_at || "" }));
     }
   }, []);
 
@@ -827,6 +835,10 @@ export function EduraProvider({ children }) {
     if (res.data.schoolName) setSchool((s) => ({ ...s, name: res.data.schoolName, shortName: res.data.schoolName }));
     if (res.data.pulangStart) setSchool((s) => ({ ...s, pulangStart: res.data.pulangStart }));
     if (res.data.pulangEnd) setSchool((s) => ({ ...s, pulangEnd: res.data.pulangEnd }));
+    if (res.data.supportEmail !== undefined) setSchool((s) => ({ ...s, supportEmail: res.data.supportEmail || "" }));
+    if (res.data.supportPhone !== undefined) setSchool((s) => ({ ...s, supportPhone: res.data.supportPhone || "" }));
+    if (res.data.supportHours !== undefined) setSchool((s) => ({ ...s, supportHours: res.data.supportHours || "" }));
+    if (res.data.privacyUpdatedAt !== undefined) setSchool((s) => ({ ...s, privacyUpdatedAt: res.data.privacyUpdatedAt || "" }));
     if (res.data.notice !== undefined) {
       const notice = res.data.notice || null;
       rememberNotice(notice);
@@ -934,6 +946,10 @@ export function EduraProvider({ children }) {
         if (statusRes.data.schoolName) setSchool((s) => ({ ...s, name: statusRes.data.schoolName, shortName: statusRes.data.schoolName }));
         if (statusRes.data.pulangStart) setSchool((s) => ({ ...s, pulangStart: statusRes.data.pulangStart }));
         if (statusRes.data.pulangEnd) setSchool((s) => ({ ...s, pulangEnd: statusRes.data.pulangEnd }));
+        if (statusRes.data.supportEmail !== undefined) setSchool((s) => ({ ...s, supportEmail: statusRes.data.supportEmail || "" }));
+        if (statusRes.data.supportPhone !== undefined) setSchool((s) => ({ ...s, supportPhone: statusRes.data.supportPhone || "" }));
+        if (statusRes.data.supportHours !== undefined) setSchool((s) => ({ ...s, supportHours: statusRes.data.supportHours || "" }));
+        if (statusRes.data.privacyUpdatedAt !== undefined) setSchool((s) => ({ ...s, privacyUpdatedAt: statusRes.data.privacyUpdatedAt || "" }));
         if (statusRes.data.notice !== undefined) {
           const notice = statusRes.data.notice || null;
           rememberNotice(notice);
@@ -1131,13 +1147,16 @@ export function EduraProvider({ children }) {
         ...patch,
         ...(patch.name && !patch.shortName ? { shortName: patch.name } : {}),
       }));
-      if (patch.entryCutoff || patch.name || patch.pulangStart || patch.pulangEnd) {
+      if (patch.entryCutoff || patch.name || patch.pulangStart || patch.pulangEnd || patch.supportEmail !== undefined || patch.supportPhone !== undefined || patch.supportHours !== undefined) {
         await settle(
           api.saveSettings({
             entryCutoff: patch.entryCutoff,
             ...(patch.name ? { schoolName: patch.name } : {}),
             ...(patch.pulangStart ? { pulangStart: patch.pulangStart } : {}),
             ...(patch.pulangEnd ? { pulangEnd: patch.pulangEnd } : {}),
+            ...(patch.supportEmail !== undefined ? { supportEmail: patch.supportEmail } : {}),
+            ...(patch.supportPhone !== undefined ? { supportPhone: patch.supportPhone } : {}),
+            ...(patch.supportHours !== undefined ? { supportHours: patch.supportHours } : {}),
           })
         );
       }

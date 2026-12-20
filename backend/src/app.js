@@ -1169,6 +1169,10 @@ app.get("/api/system/status", async (_req, res) => {
       schoolName,
       pulangStart: (await metaGet("pulang_start")) || "12.30",
       pulangEnd: (await metaGet("pulang_end")) || "14.00",
+      supportEmail: (await metaGet("support_email")) || "",
+      supportPhone: (await metaGet("support_phone")) || "",
+      supportHours: (await metaGet("support_hours")) || "",
+      privacyUpdatedAt: (await metaGet("privacy_updated_at")) || "",
     });
   } catch (err) {
     res.status(500).json({ error: String(err) });
@@ -1221,8 +1225,21 @@ app.post("/api/system/settings", async (req, res) => {
   if (!token || !["owner", "edura_admin", "admin"].includes(token.role)) {
     return res.status(403).json({ error: "Butuh peran admin" });
   }
-  const { entryCutoff, telegramChatId, schoolName, pulangStart, pulangEnd } = req.body || {};
+  const { entryCutoff, telegramChatId, schoolName, pulangStart, pulangEnd, supportEmail, supportPhone, supportHours } = req.body || {};
   const hhmmOk = (v) => /^([01]?\d|2[0-3])[.:][0-5]\d$/.test(String(v || "").trim());
+  if (token.role !== "owner" && token.role !== "edura_admin" && (supportEmail !== undefined || supportPhone !== undefined || supportHours !== undefined)) {
+    return res.status(403).json({ error: "Kontak customer service hanya bisa diubah owner / EDURA admin" });
+  }
+  if (supportEmail !== undefined) {
+    const clean = String(supportEmail).trim().toLowerCase().slice(0, 120);
+    if (clean && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) return res.status(400).json({ error: "Format email customer service tidak sah" });
+    await metaSet("support_email", clean);
+  }
+  if (supportPhone !== undefined) await metaSet("support_phone", String(supportPhone).trim().slice(0, 40));
+  if (supportHours !== undefined) await metaSet("support_hours", String(supportHours).trim().slice(0, 80));
+  if (supportEmail !== undefined || supportPhone !== undefined || supportHours !== undefined || schoolName !== undefined) {
+    await metaSet("privacy_updated_at", new Date().toISOString().slice(0, 10));
+  }
   if (entryCutoff) await metaSet("entry_cutoff", String(entryCutoff).slice(0, 5));
   if (schoolName !== undefined) await metaSet("school_name", String(schoolName).trim().slice(0, 80));
   if (pulangStart !== undefined) {
@@ -1256,6 +1273,9 @@ app.post("/api/system/settings", async (req, res) => {
     pulangStart: (await metaGet("pulang_start")) || "12.30",
     pulangEnd: (await metaGet("pulang_end")) || "14.00",
     telegramChatId: (await metaGet("telegram_chat_id")) || "",
+    supportEmail: (await metaGet("support_email")) || "",
+    supportPhone: (await metaGet("support_phone")) || "",
+    supportHours: (await metaGet("support_hours")) || "",
   });
 });
 
@@ -1623,7 +1643,7 @@ app.get("/api/state/bundle", async (req, res) => {
       })
     );
     const meta = await db.execute("SELECT key, value FROM meta");
-    const PUBLIC_META = new Set(["maintenance", "entry_cutoff", "school_name", "pulang_start", "pulang_end", "system_notice", "telegram_channel", "telegram_bot", "backup_last_at"]);
+    const PUBLIC_META = new Set(["maintenance", "entry_cutoff", "school_name", "pulang_start", "pulang_end", "system_notice", "telegram_channel", "telegram_bot", "backup_last_at", "support_email", "support_phone", "support_hours", "privacy_updated_at"]);
     const privMeta = ADMIN_ROLES.includes(who.role);
     rows.meta = Object.fromEntries(
       meta.rows
@@ -2598,6 +2618,9 @@ async function tgBotProfileText(link) {
   lines.push("/tugas — tugas aktif");
   if (["wali_murid", "wali", "admin", "owner", "edura_admin"].includes(link.role)) lines.push("/nilai — nilai terbaru");
   lines.push("/tanya … — tanya Edura AI");
+  lines.push("/menu — buka menu perintah");
+  lines.push("/cs — kontak customer service AWA");
+  lines.push("/privasi — ringkasan privasi data");
   lines.push("/lepas — lepas tautan akun");
   lines.push("/id — lihat chat ID");
   return lines.join("\n");
@@ -2712,21 +2735,51 @@ async function tgHandleLinkedMessage(link, chatId, cmd, rest, chatTitle) {
       await tgSendMessage(chatId, "Tulis pertanyaan setelah perintah. Contoh: <code>/tanya ringkas absensi hari ini</code>");
       return { ok: true, reply: "tanya-empty" };
     }
+    if (!tgRateAllow(chatId, "ai", 8, 5 * 60 * 1000)) {
+      await tgSendMessage(chatId, "⏳ Terlalu banyak pertanyaan AI. Tunggu beberapa menit lalu coba lagi.");
+      return { ok: true, reply: "tanya-throttled" };
+    }
     const reply = await tgAskEdura(rest, link);
     await tgSendMessage(chatId, reply);
     return { ok: true, reply: "tanya" };
   }
-  if (cmd === "start" || cmd === "menu" || cmd === "help" || cmd === "bantuan") {
+  if (cmd === "start" || cmd === "menu" || cmd === "help" || cmd === "bantuan" || cmd === "perintah") {
     const profile = await tgBotProfileText(link);
     await tgSendMessage(chatId, profile, {
       reply_markup: {
         inline_keyboard: [
           [{ text: "📋 Absensi", callback_data: "cmd:absen" }, { text: "📚 Tugas", callback_data: "cmd:tugas" }],
-          [{ text: "📊 Nilai", callback_data: "cmd:nilai" }, { text: "🤖 Tanya Edura", callback_data: "cmd:tanya" }],
+          [{ text: "📊 Nilai", callback_data: "cmd:nilai" }, { text: "🎓 Anak", callback_data: "cmd:anak" }],
+          [{ text: "🤖 Tanya Edura", callback_data: "cmd:tanya" }, { text: "☎️ Customer Service", callback_data: "cmd:cs" }],
         ],
       },
     });
     return { ok: true, reply: "menu" };
+  }
+  if (cmd === "cs" || cmd === "kontak" || cmd === "support" || cmd === "bantuanawa") {
+    const email = await metaGet("support_email");
+    const phone = await metaGet("support_phone");
+    const hours = await metaGet("support_hours");
+    const lines = ["☎️ <b>Customer Service AWA Teknologi</b>"];
+    if (email) lines.push(`📧 Email: <code>${escapeTg(email)}</code>`);
+    if (phone) lines.push(`📱 WhatsApp/Telepon: ${escapeTg(phone)}`);
+    if (hours) lines.push(`🕘 Jam layanan: ${escapeTg(hours)}`);
+    if (!email && !phone) lines.push("Kontak customer service belum diatur. Minta admin sekolah menghubungi PT AWA Teknologi Indonesia.");
+    lines.push("", "Untuk kendala akun atau data sekolah, sertakan nama sekolah dan peran akunmu.");
+    await tgSendMessage(chatId, lines.join("\n"));
+    return { ok: true, reply: "cs" };
+  }
+  if (cmd === "privasi" || cmd === "privacy") {
+    const email = await metaGet("support_email");
+    await tgSendMessage(
+      chatId,
+      "🔒 <b>Privasi data</b>\n" +
+        "EDURA hanya menyimpan data yang diperlukan untuk absensi, tugas, nilai, dan komunikasi sekolah. " +
+        "Data anak tidak dibagikan ke pihak ketiga; akses dibatasi per peran.\n\n" +
+        "Kebijakan lengkap ada di halaman <b>Privasi</b> pada aplikasi web." +
+        (email ? `\nPertanyaan data: <code>${escapeTg(email)}</code>` : "")
+    );
+    return { ok: true, reply: "privasi" };
   }
   if (cmd === "id") {
     await tgSendMessage(chatId, `🆔 <b>Chat ID:</b> <code>${escapeTg(chatId)}</code>\n👤 <b>Akun:</b> ${escapeTg(link.name || link.email)} (${escapeTg(link.role)})`);
@@ -2740,7 +2793,57 @@ async function tgHandleLinkedMessage(link, chatId, cmd, rest, chatTitle) {
   return { ok: false, ignored: true };
 }
 
+/* --- Telegram anti-abuse & update dedupe (in-memory, per process) --- */
+const tgSeenUpdates = new Set();
+const tgSeenOrder = [];
+function tgMarkUpdate(updateId) {
+  if (updateId === undefined || updateId === null) return false;
+  const id = String(updateId);
+  if (tgSeenUpdates.has(id)) return true;
+  tgSeenUpdates.add(id);
+  tgSeenOrder.push(id);
+  while (tgSeenOrder.length > 800) {
+    const old = tgSeenOrder.shift();
+    tgSeenUpdates.delete(old);
+  }
+  return false;
+}
+const tgChatBuckets = new Map();
+function tgRateAllow(chatId, bucket, max, windowMs) {
+  const key = `${bucket}:${chatId}`;
+  const now = Date.now();
+  let rec = tgChatBuckets.get(key);
+  if (!rec || now > rec.reset) rec = { count: 0, reset: now + windowMs };
+  rec.count += 1;
+  tgChatBuckets.set(key, rec);
+  if (tgChatBuckets.size > 5000) {
+    for (const [k, v] of tgChatBuckets) if (now > v.reset) tgChatBuckets.delete(k);
+  }
+  return rec.count <= max;
+}
+const tgLinkFails = new Map();
+function tgLinkBlocked(chatId) {
+  const rec = tgLinkFails.get(String(chatId));
+  return Boolean(rec && Date.now() < rec.until && rec.count >= 8);
+}
+function tgNoteLinkFail(chatId) {
+  const key = String(chatId);
+  const now = Date.now();
+  const rec = tgLinkFails.get(key);
+  const next = rec && now < rec.until ? { count: rec.count + 1, until: rec.until } : { count: 1, until: now + 10 * 60 * 1000 };
+  tgLinkFails.set(key, next);
+  if (tgLinkFails.size > 2000) {
+    for (const [k, v] of tgLinkFails) if (now > v.until) tgLinkFails.delete(k);
+  }
+}
+function tgClearLinkFail(chatId) {
+  tgLinkFails.delete(String(chatId));
+}
+
 async function handleTelegramUpdate(update) {
+  if (update?.update_id !== undefined && tgMarkUpdate(update.update_id)) {
+    return { ok: true, ignored: true, duplicate: true };
+  }
   const cb = update?.callback_query;
   if (cb) {
     const chatId = String(cb.message?.chat?.id ?? cb.from?.id ?? "");
@@ -2755,6 +2858,7 @@ async function handleTelegramUpdate(update) {
         }).catch(() => {});
       }
     } catch { /* ignore */ }
+    if (!tgRateAllow(chatId, "cb", 30, 60 * 1000)) return { ok: true, ignored: true, throttled: true };
     if (data.startsWith("cmd:")) {
       const link = await tgLinkByChat(chatId);
       if (!link) {
@@ -2780,16 +2884,26 @@ async function handleTelegramUpdate(update) {
   const rest = text.replace(/^\/(\w+)(?:@\w+)?\s*/i, "").trim();
   const fromUsername = msg.from?.username || "";
 
+  if (!tgRateAllow(chatId, "msg", 40, 60 * 1000)) {
+    return { ok: true, ignored: true, throttled: true };
+  }
+
   // Linking deep link: /start <CODE> or /kaitkan <CODE>
   if ((cmd === "start" || cmd === "kaitkan") && rest && /^[A-Za-z0-9]{4,10}$/.test(rest)) {
+    if (tgLinkBlocked(chatId)) {
+      await tgSendMessage(chatId, "⏳ Terlalu banyak percobaan kode tautan. Coba lagi 10 menit lagi.");
+      return { ok: true, reply: "link-blocked" };
+    }
     const linked = await linkTelegramAccount(chatId, rest, fromUsername);
     if (linked) {
+      tgClearLinkFail(chatId);
       const row = (await db.execute({ sql: "SELECT * FROM telegram_links WHERE chat_id = ?", args: [String(chatId)] })).rows[0] || {
         role: linked.role, email: linked.email, name: linked.name, student_id: linked.studentId, class_id: linked.classId,
       };
       await tgSendMessage(chatId, await tgBotProfileText(row));
       return { ok: true, reply: "linked" };
     }
+    tgNoteLinkFail(chatId);
     await tgSendMessage(chatId, "❌ Kode tautan tidak valid atau sudah kedaluwarsa. Ambil kode baru di <b>Pengaturan → Integrasi → Kaitkan akun Telegram</b>.");
     return { ok: true, reply: "link-invalid" };
   }
@@ -2803,7 +2917,22 @@ async function handleTelegramUpdate(update) {
 
   if (!cmd) return { ok: true, ignored: true };
 
-  if (cmd === "start" || cmd === "id" || cmd === "help" || cmd === "bantuan") {
+  if (cmd === "cs" || cmd === "kontak" || cmd === "privasi" || cmd === "privacy") {
+    const email = await metaGet("support_email");
+    const phone = await metaGet("support_phone");
+    if (cmd === "cs" || cmd === "kontak") {
+      const lines = ["☎️ <b>Customer Service AWA Teknologi</b>"];
+      if (email) lines.push(`📧 Email: <code>${escapeTg(email)}</code>`);
+      if (phone) lines.push(`📱 WhatsApp/Telepon: ${escapeTg(phone)}`);
+      if (!email && !phone) lines.push("Kontak customer service belum diatur di Pengaturan sekolah.");
+      await tgSendMessage(chatId, lines.join("\n"));
+    } else {
+      await tgSendMessage(chatId, "🔒 Data sekolah & anak hanya dipakai untuk operasional sekolah. Kaitkan akun web lewat <b>Pengaturan → Integrasi</b> untuk fitur pribadi.");
+    }
+    return { ok: true, reply: cmd };
+  }
+
+  if (cmd === "start" || cmd === "id" || cmd === "help" || cmd === "bantuan" || cmd === "menu") {
     const isOwner = await isTgOwnerChat(chatId);
     const bot = (await metaGet("telegram_bot")) || "bot";
     const reply =
@@ -2817,7 +2946,10 @@ async function handleTelegramUpdate(update) {
       `/absen — absensi hari ini\n` +
       `/tugas — tugas aktif\n` +
       `/nilai — nilai terbaru\n` +
+      `/menu atau /bantuan — daftar perintah lengkap\n` +
       `/tanya pertanyaan — tanya Edura AI\n` +
+      `/cs — kontak customer service AWA\n` +
+      `/privasi — ringkasan privasi data\n` +
       `/lepas — lepas tautan akun\n` +
       `/id — tampilkan chat ID\n` +
       `/murid — tambah murid + akun wali (khusus grup owner)\n` +
@@ -2887,12 +3019,21 @@ async function handleTelegramUpdate(update) {
     return { ok: true, reply: `murid-created:${created.length}` };
   }
 
+  if (cmd) {
+    await tgSendMessage(chatId, `❓ Perintah <code>/${escapeTg(cmd)}</code> tidak dikenali. Ketik /menu atau /bantuan untuk daftar perintah.`);
+    return { ok: true, reply: "unknown" };
+  }
   return { ok: true, ignored: true };
 }
 
 app.post("/api/telegram/webhook/:secret", async (req, res) => {
   const expected = await metaGet("telegram_webhook_secret");
   if (!expected || String(req.params.secret) !== expected) return res.status(404).json({ ok: false });
+  const requireHeader = (await metaGet("telegram_webhook_require_header")) === "1";
+  if (requireHeader) {
+    const header = req.get("x-telegram-bot-api-secret-token") || "";
+    if (!secretMatches(header, expected)) return res.status(401).json({ ok: false });
+  }
   try {
     await handleTelegramUpdate(req.body || {});
   } catch (err) {
@@ -2911,11 +3052,18 @@ app.post("/api/telegram/webhook", requireRole(ACCOUNT_ADMIN), async (req, res) =
     const r = await fetch(`${TG_API}/bot${token}/setWebhook`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ url, allowed_updates: ["message", "edited_message", "channel_post"], drop_pending_updates: true }),
+      body: JSON.stringify({
+        url,
+        secret_token: secret,
+        allowed_updates: ["message", "edited_message", "channel_post", "callback_query"],
+        drop_pending_updates: true,
+      }),
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok || !data.ok) return res.status(400).json({ ok: false, error: data.description || "Telegram menolak webhook" });
     await metaSet("telegram_webhook_url", url);
+    await metaSet("telegram_webhook_require_header", "1");
+    await tgSetCommands(token).catch(() => {});
     if (req.body?.dataChatId !== undefined) await metaSet("telegram_data_chat_id", String(req.body.dataChatId || "").trim());
     const ownerCode = await ensureOwnerCode();
     res.json({ ok: true, url, ownerCode });
@@ -2957,21 +3105,36 @@ app.post("/api/telegram/poll", requireRole(ACCOUNT_ADMIN), async (_req, res) => 
 async function tgSetCommands(token) {
   const commands = [
     { command: "start", description: "Mulai & lihat menu" },
+    { command: "menu", description: "Menu perintah bot" },
+    { command: "bantuan", description: "Bantuan & kontak customer service" },
     { command: "kaitkan", description: "Kaitkan akun web (kode dari Pengaturan)" },
     { command: "absen", description: "Absensi hari ini" },
     { command: "tugas", description: "Tugas aktif" },
     { command: "nilai", description: "Nilai terbaru" },
     { command: "anak", description: "Data anak (wali murid)" },
     { command: "tanya", description: "Tanya Edura AI" },
+    { command: "cs", description: "Kontak customer service AWA" },
+    { command: "privasi", description: "Ringkasan privasi data" },
     { command: "lepas", description: "Lepas tautan akun" },
     { command: "id", description: "Lihat chat ID" },
   ];
-  const r = await fetch(`${TG_API}/bot${token}/setMyCommands`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ commands }),
-  });
-  return r.ok;
+  const call = (method, body) =>
+    fetch(`${TG_API}/bot${token}/${method}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }).catch(() => null);
+  const results = await Promise.all([
+    call("setMyCommands", { commands }),
+    call("setMyCommands", { commands, scope: { type: "all_private_chats" } }),
+    call("setMyCommands", { commands, scope: { type: "all_group_chats" } }),
+    call("setChatMenuButton", { menu_button: { type: "commands" } }),
+    call("setMyShortDescription", { short_description: "AWA EDURA — absensi QR, tugas, nilai & AI sekolah." }),
+    call("setMyDescription", {
+      description: "Bot resmi EDURA (PT AWA Teknologi Indonesia). Kaitkan akun web lewat Pengaturan → Integrasi, lalu gunakan /menu untuk daftar perintah.",
+    }),
+  ]);
+  return results.some((r) => r && r.ok);
 }
 
 app.post("/api/telegram/connect", requireRole(ADMIN_ROLES), async (req, res) => {
@@ -3515,6 +3678,14 @@ ensureSchema()
       runScheduler();
       setInterval(runScheduler, 60_000);
     }
+    (async () => {
+      try {
+        const token = await tgToken();
+        if (token) await tgSetCommands(token);
+      } catch {
+        /* best effort */
+      }
+    })();
     const shutdown = (sig) => {
       console.log(`awa-edura-api ${sig} — closing`);
       server.close(() => process.exit(0));
