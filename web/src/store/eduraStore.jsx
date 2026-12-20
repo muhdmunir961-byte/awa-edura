@@ -154,6 +154,10 @@ const INITIAL_SCHOOL = {
   supportEmail: "",
   supportPhone: "",
   supportHours: "",
+  schoolCsEmail: "",
+  schoolCsPhone: "",
+  schoolCsHours: "",
+  schoolCsName: "",
   privacyUpdatedAt: "",
   resendFrom: "",
   ticketEmail: "",
@@ -842,6 +846,10 @@ export function EduraProvider({ children }) {
     if (res.data.supportEmail !== undefined) setSchool((s) => ({ ...s, supportEmail: res.data.supportEmail || "" }));
     if (res.data.supportPhone !== undefined) setSchool((s) => ({ ...s, supportPhone: res.data.supportPhone || "" }));
     if (res.data.supportHours !== undefined) setSchool((s) => ({ ...s, supportHours: res.data.supportHours || "" }));
+    if (res.data.schoolCsEmail !== undefined) setSchool((s) => ({ ...s, schoolCsEmail: res.data.schoolCsEmail || "" }));
+    if (res.data.schoolCsPhone !== undefined) setSchool((s) => ({ ...s, schoolCsPhone: res.data.schoolCsPhone || "" }));
+    if (res.data.schoolCsHours !== undefined) setSchool((s) => ({ ...s, schoolCsHours: res.data.schoolCsHours || "" }));
+    if (res.data.schoolCsName !== undefined) setSchool((s) => ({ ...s, schoolCsName: res.data.schoolCsName || "" }));
     if (res.data.privacyUpdatedAt !== undefined) setSchool((s) => ({ ...s, privacyUpdatedAt: res.data.privacyUpdatedAt || "" }));
     if (res.data.resendFrom !== undefined) setSchool((s) => ({ ...s, resendFrom: res.data.resendFrom || "" }));
     if (res.data.ticketEmail !== undefined) setSchool((s) => ({ ...s, ticketEmail: res.data.ticketEmail || "" }));
@@ -957,6 +965,10 @@ export function EduraProvider({ children }) {
         if (statusRes.data.supportEmail !== undefined) setSchool((s) => ({ ...s, supportEmail: statusRes.data.supportEmail || "" }));
         if (statusRes.data.supportPhone !== undefined) setSchool((s) => ({ ...s, supportPhone: statusRes.data.supportPhone || "" }));
         if (statusRes.data.supportHours !== undefined) setSchool((s) => ({ ...s, supportHours: statusRes.data.supportHours || "" }));
+        if (statusRes.data.schoolCsEmail !== undefined) setSchool((s) => ({ ...s, schoolCsEmail: statusRes.data.schoolCsEmail || "" }));
+        if (statusRes.data.schoolCsPhone !== undefined) setSchool((s) => ({ ...s, schoolCsPhone: statusRes.data.schoolCsPhone || "" }));
+        if (statusRes.data.schoolCsHours !== undefined) setSchool((s) => ({ ...s, schoolCsHours: statusRes.data.schoolCsHours || "" }));
+        if (statusRes.data.schoolCsName !== undefined) setSchool((s) => ({ ...s, schoolCsName: statusRes.data.schoolCsName || "" }));
         if (statusRes.data.privacyUpdatedAt !== undefined) setSchool((s) => ({ ...s, privacyUpdatedAt: statusRes.data.privacyUpdatedAt || "" }));
         if (statusRes.data.resendFrom !== undefined) setSchool((s) => ({ ...s, resendFrom: statusRes.data.resendFrom || "" }));
         if (statusRes.data.ticketEmail !== undefined) setSchool((s) => ({ ...s, ticketEmail: statusRes.data.ticketEmail || "" }));
@@ -1162,6 +1174,7 @@ export function EduraProvider({ children }) {
       if (
         patch.entryCutoff || patch.name || patch.pulangStart || patch.pulangEnd ||
         patch.supportEmail !== undefined || patch.supportPhone !== undefined || patch.supportHours !== undefined ||
+        patch.schoolCsEmail !== undefined || patch.schoolCsPhone !== undefined || patch.schoolCsHours !== undefined || patch.schoolCsName !== undefined ||
         patch.resendApiKey !== undefined || patch.resendFrom !== undefined || patch.ticketEmail !== undefined || patch.ticketTelegramChat !== undefined
       ) {
         await settle(
@@ -1173,6 +1186,10 @@ export function EduraProvider({ children }) {
             ...(patch.supportEmail !== undefined ? { supportEmail: patch.supportEmail } : {}),
             ...(patch.supportPhone !== undefined ? { supportPhone: patch.supportPhone } : {}),
             ...(patch.supportHours !== undefined ? { supportHours: patch.supportHours } : {}),
+            ...(patch.schoolCsEmail !== undefined ? { schoolCsEmail: patch.schoolCsEmail } : {}),
+            ...(patch.schoolCsPhone !== undefined ? { schoolCsPhone: patch.schoolCsPhone } : {}),
+            ...(patch.schoolCsHours !== undefined ? { schoolCsHours: patch.schoolCsHours } : {}),
+            ...(patch.schoolCsName !== undefined ? { schoolCsName: patch.schoolCsName } : {}),
             ...(patch.resendApiKey !== undefined ? { resendApiKey: patch.resendApiKey } : {}),
             ...(patch.resendFrom !== undefined ? { resendFrom: patch.resendFrom } : {}),
             ...(patch.ticketEmail !== undefined ? { ticketEmail: patch.ticketEmail } : {}),

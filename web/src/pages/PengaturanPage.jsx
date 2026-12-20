@@ -137,6 +137,10 @@ export default function PengaturanPage({ navigate }) {
   const [supportEmail, setSupportEmail] = useState(school.supportEmail || "");
   const [supportPhone, setSupportPhone] = useState(school.supportPhone || "");
   const [supportHours, setSupportHours] = useState(school.supportHours || "");
+  const [schoolCsName, setSchoolCsName] = useState(school.schoolCsName || "");
+  const [schoolCsEmail, setSchoolCsEmail] = useState(school.schoolCsEmail || "");
+  const [schoolCsPhone, setSchoolCsPhone] = useState(school.schoolCsPhone || "");
+  const [schoolCsHours, setSchoolCsHours] = useState(school.schoolCsHours || "");
   const [resendApiKey, setResendApiKey] = useState("");
   const [resendFrom, setResendFrom] = useState(school.resendFrom || "");
   const [ticketEmail, setTicketEmail] = useState(school.ticketEmail || "");
@@ -353,7 +357,16 @@ export default function PengaturanPage({ navigate }) {
     if (isOwner && supportEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(supportEmail.trim())) {
       return toast("Format email customer service tidak sah.", "warn");
     }
+    if ((isOwner || isAdmin) && schoolCsEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(schoolCsEmail.trim())) {
+      return toast("Format email CS sekolah tidak sah.", "warn");
+    }
     const patch = { name: name.trim(), entryCutoff: cutoff.trim(), pulangStart: pulangStart.trim(), pulangEnd: pulangEnd.trim() };
+    if (isOwner || isAdmin) {
+      patch.schoolCsName = schoolCsName.trim();
+      patch.schoolCsEmail = schoolCsEmail.trim();
+      patch.schoolCsPhone = schoolCsPhone.trim();
+      patch.schoolCsHours = schoolCsHours.trim();
+    }
     if (isOwner) {
       patch.supportEmail = supportEmail.trim();
       patch.supportPhone = supportPhone.trim();
@@ -593,12 +606,38 @@ export default function PengaturanPage({ navigate }) {
             Simpan sekolah
           </button>
         </div>
+        {(isOwner || isAdmin) && (
+          <div className="pt-3 border-t border-[var(--border-soft)] space-y-2.5">
+            <div>
+              <h3 className="t-300 font-extrabold">Customer Service Sekolah</h3>
+              <p className="t-200 text-[var(--text-muted)]">Untuk kendala sekolah (wali kelas, data siswa, absensi, surat izin). Diisi oleh admin sekolah.</p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label htmlFor="school-cs-name" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Nama unit / petugas</label>
+                <input id="school-cs-name" type="text" value={schoolCsName} onChange={(e) => setSchoolCsName(e.target.value)} placeholder="Tata Usaha / Wali Kelas" className="w-full glass-input rounded-2xl px-4 py-2.5 t-300" />
+              </div>
+              <div>
+                <label htmlFor="school-cs-email" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Email CS sekolah</label>
+                <input id="school-cs-email" type="email" value={schoolCsEmail} onChange={(e) => setSchoolCsEmail(e.target.value)} placeholder="tu@sekolah.sch.id" className="w-full glass-input rounded-2xl px-4 py-2.5 t-300" />
+              </div>
+              <div>
+                <label htmlFor="school-cs-phone" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">WhatsApp / telepon sekolah</label>
+                <input id="school-cs-phone" type="text" value={schoolCsPhone} onChange={(e) => setSchoolCsPhone(e.target.value)} placeholder="+62 812-0000-0000" className="w-full glass-input rounded-2xl px-4 py-2.5 t-300" />
+              </div>
+              <div>
+                <label htmlFor="school-cs-hours" className="t-200 font-bold text-[var(--text-muted)] block mb-1.5">Jam layanan sekolah</label>
+                <input id="school-cs-hours" type="text" value={schoolCsHours} onChange={(e) => setSchoolCsHours(e.target.value)} placeholder="Senin–Jumat, 07.00–14.00 WIB" className="w-full glass-input rounded-2xl px-4 py-2.5 t-300" />
+              </div>
+            </div>
+          </div>
+        )}
         {isOwner && (
           <div className="pt-3 border-t border-[var(--border-soft)] space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="t-300 font-extrabold">Customer Service AWA Teknologi</h3>
-                <p className="t-200 text-[var(--text-muted)]">Tampil di halaman Bantuan, Info, layar login, dan perintah <code>/cs</code> bot Telegram.</p>
+                <h3 className="t-300 font-extrabold">Customer Service Website / Kritis (AWA Teknologi)</h3>
+                <p className="t-200 text-[var(--text-muted)]">Khusus owner/EDURA admin. Untuk masalah website/aplikasi & kendala kritis. Tampil di halaman Bantuan, Info, layar login, dan perintah <code>/cs</code> bot Telegram.</p>
               </div>
               <button type="button" onClick={() => navigate("/bantuan")} className="btn btn-ghost btn-sm">
                 <Icon name="info" size={13} /> Lihat halaman Bantuan

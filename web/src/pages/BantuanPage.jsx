@@ -40,6 +40,11 @@ export default function BantuanPage({ navigate }) {
   const phone = school.supportPhone || "";
   const hours = school.supportHours || "";
   const waDigits = phone.replace(/[^\d+]/g, "").replace(/^\+/, "");
+  const sEmail = school.schoolCsEmail || "";
+  const sPhone = school.schoolCsPhone || "";
+  const sHours = school.schoolCsHours || "";
+  const sName = school.schoolCsName || "";
+  const sWa = sPhone.replace(/[^\d+]/g, "").replace(/^\+/, "");
   const updated = school.privacyUpdatedAt || "";
 
   const sections = [
@@ -108,20 +113,59 @@ export default function BantuanPage({ navigate }) {
         </button>
       }
     >
+      <section className="glass-card p-5 space-y-3" aria-label="Customer service sekolah">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <span className="t-200 font-extrabold uppercase tracking-wide fg-accent">Customer Service Sekolah</span>
+            <h2 className="t-500 font-extrabold">{sName || L(lang, "Bantuan Sekolah", "School Support")}</h2>
+            <p className="t-300 text-[var(--text-muted)] max-w-[60ch]">
+              {L(
+                lang,
+                "Kendala absensi, wali kelas, data siswa, surat izin, atau operasional sekolah? Hubungi tim sekolah.",
+                "Attendance, homeroom, student data, leave letters, or school operations? Contact the school team."
+              )}
+            </p>
+          </div>
+          <span className="badge badge-muted">{L(lang, "Diurus sekolah", "Handled by school")}</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 stagger">
+          <div className="glass-tile p-3.5 space-y-1">
+            <span className="t-200 text-[var(--text-muted)] block">{L(lang, "Email sekolah", "School email")}</span>
+            {sEmail ? (
+              <a href={`mailto:${sEmail}`} className="t-300 font-extrabold fg-accent break-all">{sEmail}</a>
+            ) : (
+              <strong className="t-300 text-[var(--text-muted)]">{L(lang, "Belum diatur admin sekolah", "Not set by school admin")}</strong>
+            )}
+          </div>
+          <div className="glass-tile p-3.5 space-y-1">
+            <span className="t-200 text-[var(--text-muted)] block">{L(lang, "WhatsApp / Telepon", "WhatsApp / Phone")}</span>
+            {sPhone ? (
+              <a href={`https://wa.me/${sWa}`} target="_blank" rel="noreferrer" className="t-300 font-extrabold fg-accent break-all">{sPhone}</a>
+            ) : (
+              <strong className="t-300 text-[var(--text-muted)]">{L(lang, "Belum diatur", "Not set")}</strong>
+            )}
+          </div>
+          <div className="glass-tile p-3.5 space-y-1">
+            <span className="t-200 text-[var(--text-muted)] block">{L(lang, "Jam layanan sekolah", "School hours")}</span>
+            <strong className="t-300">{sHours || L(lang, "Sesuai jam sekolah", "School hours")}</strong>
+          </div>
+        </div>
+      </section>
+
       <section className="glass-card p-5 space-y-3" aria-label="Customer service AWA">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <span className="t-200 font-extrabold uppercase tracking-wide fg-ok">Customer Service</span>
+            <span className="t-200 font-extrabold uppercase tracking-wide fg-ok">Customer Service Website / Kritis (AWA)</span>
             <h2 className="t-500 font-extrabold">PT AWA Teknologi Indonesia</h2>
             <p className="t-300 text-[var(--text-muted)] max-w-[60ch]">
               {L(
                 lang,
-                "Butuh bantuan teknis, kendala akun, atau pertanyaan implementasi? Hubungi tim customer service AWA.",
-                "Need technical help, account issues, or implementation questions? Contact the AWA customer service team."
+                "Masalah website/aplikasi EDURA, bug kritis, atau kendala teknis platform? Hubungi tim AWA (diisi owner).",
+                "EDURA website/app problems, critical bugs, or platform technical issues? Contact the AWA team (set by owner)."
               )}
             </p>
           </div>
-          <span className="badge badge-ok">{L(lang, "Bantuan resmi", "Official support")}</span>
+          <span className="badge badge-ok">{L(lang, "Bantuan resmi platform", "Official platform support")}</span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 stagger">
           <div className="glass-tile p-3.5 space-y-1">
@@ -129,7 +173,7 @@ export default function BantuanPage({ navigate }) {
             {email ? (
               <a href={`mailto:${email}`} className="t-300 font-extrabold fg-accent break-all">{email}</a>
             ) : (
-              <strong className="t-300 text-[var(--text-muted)]">{L(lang, "Belum diatur di Pengaturan", "Not set in Settings yet")}</strong>
+              <strong className="t-300 text-[var(--text-muted)]">{L(lang, "Belum diatur owner", "Not set by owner")}</strong>
             )}
           </div>
           <div className="glass-tile p-3.5 space-y-1">
@@ -141,7 +185,7 @@ export default function BantuanPage({ navigate }) {
             )}
           </div>
           <div className="glass-tile p-3.5 space-y-1">
-            <span className="t-200 text-[var(--text-muted)] block">{L(lang, "Jam layanan", "Support hours")}</span>
+            <span className="t-200 text-[var(--text-muted)] block">{L(lang, "Jam layanan platform", "Platform hours")}</span>
             <strong className="t-300">{hours || L(lang, "Senin–Jumat, 08.00–17.00 WIB", "Monday–Friday, 08.00–17.00 WIB")}</strong>
           </div>
         </div>
@@ -157,7 +201,7 @@ export default function BantuanPage({ navigate }) {
         </div>
 
         <form onSubmit={submitTicket} className="pt-3 border-t border-[var(--border-soft)] space-y-2.5">
-          <h3 className="t-300 font-extrabold">{L(lang, "Buat Tiket Bantuan", "Create a Support Ticket")}</h3>
+          <h3 className="t-300 font-extrabold">{L(lang, "Buat Tiket Website / Aplikasi (AWA)", "Create a Website / App Support Ticket (AWA)")}</h3>
           <p className="t-200 text-[var(--text-muted)]">
             {L(lang, "Tiket dikirim ke tim customer service AWA lewat email dan Telegram owner.", "Tickets are sent to the AWA customer service team by email and owner Telegram.")}
             {user?.email ? ` · ${L(lang, "Pengirim", "From")}: ${user.email}` : ""}

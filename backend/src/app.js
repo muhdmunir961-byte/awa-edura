@@ -1174,6 +1174,10 @@ app.get("/api/system/status", async (_req, res) => {
       supportEmail: (await metaGet("support_email")) || "",
       supportPhone: (await metaGet("support_phone")) || "",
       supportHours: (await metaGet("support_hours")) || "",
+      schoolCsEmail: (await metaGet("school_cs_email")) || "",
+      schoolCsPhone: (await metaGet("school_cs_phone")) || "",
+      schoolCsHours: (await metaGet("school_cs_hours")) || "",
+      schoolCsName: (await metaGet("school_cs_name")) || "",
       privacyUpdatedAt: (await metaGet("privacy_updated_at")) || "",
       ticketEmail: (await metaGet("ticket_email")) || "",
       ticketTelegramChat: (await metaGet("ticket_telegram_chat")) || "",
@@ -1232,7 +1236,7 @@ app.post("/api/system/settings", async (req, res) => {
   if (!token || !["owner", "edura_admin", "admin"].includes(token.role)) {
     return res.status(403).json({ error: "Butuh peran admin" });
   }
-  const { entryCutoff, telegramChatId, schoolName, pulangStart, pulangEnd, supportEmail, supportPhone, supportHours, resendApiKey, resendFrom, ticketEmail, ticketTelegramChat } = req.body || {};
+  const { entryCutoff, telegramChatId, schoolName, pulangStart, pulangEnd, supportEmail, supportPhone, supportHours, resendApiKey, resendFrom, ticketEmail, ticketTelegramChat, schoolCsEmail, schoolCsPhone, schoolCsHours, schoolCsName } = req.body || {};
   const hhmmOk = (v) => /^([01]?\d|2[0-3])[.:][0-5]\d$/.test(String(v || "").trim());
   const wantsOwnerFields = [supportEmail, supportPhone, supportHours, resendApiKey, resendFrom, ticketEmail, ticketTelegramChat].some((v) => v !== undefined);
   if (token.role !== "owner" && token.role !== "edura_admin" && wantsOwnerFields) {
@@ -1266,6 +1270,15 @@ app.post("/api/system/settings", async (req, res) => {
   }
   if (supportPhone !== undefined) await metaSet("support_phone", String(supportPhone).trim().slice(0, 40));
   if (supportHours !== undefined) await metaSet("support_hours", String(supportHours).trim().slice(0, 80));
+  // School-level customer service (handled by the school admin, not AWA).
+  if (schoolCsEmail !== undefined) {
+    const clean = String(schoolCsEmail).trim().toLowerCase().slice(0, 120);
+    if (clean && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) return res.status(400).json({ error: "Format email CS sekolah tidak sah" });
+    await metaSet("school_cs_email", clean);
+  }
+  if (schoolCsPhone !== undefined) await metaSet("school_cs_phone", String(schoolCsPhone).trim().slice(0, 40));
+  if (schoolCsHours !== undefined) await metaSet("school_cs_hours", String(schoolCsHours).trim().slice(0, 80));
+  if (schoolCsName !== undefined) await metaSet("school_cs_name", String(schoolCsName).trim().slice(0, 80));
   if (supportEmail !== undefined || supportPhone !== undefined || supportHours !== undefined || schoolName !== undefined) {
     await metaSet("privacy_updated_at", new Date().toISOString().slice(0, 10));
   }
@@ -1305,6 +1318,10 @@ app.post("/api/system/settings", async (req, res) => {
     supportEmail: (await metaGet("support_email")) || "",
     supportPhone: (await metaGet("support_phone")) || "",
     supportHours: (await metaGet("support_hours")) || "",
+    schoolCsEmail: (await metaGet("school_cs_email")) || "",
+    schoolCsPhone: (await metaGet("school_cs_phone")) || "",
+    schoolCsHours: (await metaGet("school_cs_hours")) || "",
+    schoolCsName: (await metaGet("school_cs_name")) || "",
     resendFrom: (await metaGet("resend_from")) || "",
     ticketEmail: (await metaGet("ticket_email")) || "",
     ticketTelegramChat: (await metaGet("ticket_telegram_chat")) || "",
@@ -1716,7 +1733,7 @@ app.get("/api/state/bundle", async (req, res) => {
       })
     );
     const meta = await db.execute("SELECT key, value FROM meta");
-    const PUBLIC_META = new Set(["maintenance", "entry_cutoff", "school_name", "pulang_start", "pulang_end", "system_notice", "telegram_channel", "telegram_bot", "backup_last_at", "support_email", "support_phone", "support_hours", "privacy_updated_at"]);
+    const PUBLIC_META = new Set(["maintenance", "entry_cutoff", "school_name", "pulang_start", "pulang_end", "system_notice", "telegram_channel", "telegram_bot", "backup_last_at", "support_email", "support_phone", "support_hours", "school_cs_email", "school_cs_phone", "school_cs_hours", "school_cs_name", "privacy_updated_at"]);
     const privMeta = ADMIN_ROLES.includes(who.role);
     rows.meta = Object.fromEntries(
       meta.rows
@@ -2956,12 +2973,21 @@ async function tgHandleLinkedMessage(link, chatId, cmd, rest, chatTitle) {
     const email = await metaGet("support_email");
     const phone = await metaGet("support_phone");
     const hours = await metaGet("support_hours");
-    const lines = ["☎️ <b>Customer Service AWA Teknologi</b>"];
-    if (email) lines.push(`📧 Email: <code>${escapeTg(email)}</code>`);
-    if (phone) lines.push(`📱 WhatsApp/Telepon: ${escapeTg(phone)}`);
-    if (hours) lines.push(`🕘 Jam layanan: ${escapeTg(hours)}`);
-    if (!email && !phone) lines.push("Kontak customer service belum diatur. Minta admin sekolah menghubungi PT AWA Teknologi Indonesia.");
-    lines.push("", "Untuk kendala akun atau data sekolah, sertakan nama sekolah dan peran akunmu.");
+    const scEmail = await metaGet("school_cs_email");
+    const scPhone = await metaGet("school_cs_phone");
+    const scHours = await metaGet("school_cs_hours");
+    const scName = await metaGet("school_cs_name");
+    const lines = ["☎️ <b>Customer Service Sekolah</b>"];
+    if (scName) lines.push(`🏫 ${escapeTg(scName)}`);
+    if (scEmail) lines.push(`📧 Email sekolah: <code>${escapeTg(scEmail)}</code>`);
+    if (scPhone) lines.push(`📱 WhatsApp sekolah: ${escapeTg(scPhone)}`);
+    if (scHours) lines.push(`🕘 Jam layanan sekolah: ${escapeTg(scHours)}`);
+    if (!scEmail && !scPhone) lines.push("Kontak CS sekolah belum diatur. Hubungi tata usaha / admin sekolah.");
+    lines.push("", "🌐 <b>Website / kendala kritis aplikasi (AWA Teknologi)</b>");
+    if (email) lines.push(`📧 Email AWA: <code>${escapeTg(email)}</code>`);
+    if (phone) lines.push(`📱 WhatsApp AWA: ${escapeTg(phone)}`);
+    if (hours) lines.push(`🕘 Jam layanan AWA: ${escapeTg(hours)}`);
+    if (!email && !phone) lines.push("Kontak CS website belum diatur owner EDURA.");
     await tgSendMessage(chatId, lines.join("\n"));
     return { ok: true, reply: "cs" };
   }
