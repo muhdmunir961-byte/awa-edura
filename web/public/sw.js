@@ -1,6 +1,6 @@
 /* EDURA service worker — cache the app shell, serve static assets from cache,
    network-first for navigation so a new deploy is picked up on the next visit. */
-const VERSION = "edura-v8";
+const VERSION = "edura-v9";
 const SHELL = [
   "/",
   "/index.html",
@@ -41,6 +41,8 @@ self.addEventListener("fetch", (event) => {
 
   // API calls: always network, never cache (offline queue in the app handles writes)
   if (url.pathname.startsWith("/api/")) return;
+  // Cross-origin (API host, gallery photos): leave to the browser, never cache
+  if (url.origin !== self.location.origin) return;
   // version.json must stay fresh so idle tabs can detect a new deploy
   if (url.pathname === "/version.json") return;
 

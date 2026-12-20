@@ -30,6 +30,10 @@ app.use(
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   })
 );
+app.use("/api", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
 app.use(express.json({ limit: "6mb" }));
 // Gzip JSON/HTML responses larger than 1 KB (bundle state ~580 KB → ~90 KB).
 app.use((req, res, next) => {
@@ -71,6 +75,10 @@ app.use((req, res, next) => {
   }
   next();
 });
+
+if (process.env.NODE_ENV === "production" && !process.env.AUTH_SECRET && !process.env.TURSO_AUTH_TOKEN) {
+  console.warn("[edura] AUTH_SECRET is not set — set it in production so sessions are not signed with the default key");
+}
 
 const db = createClient({
   url: process.env.TURSO_DATABASE_URL || "file:local.db",
@@ -493,6 +501,23 @@ function noteLoginFail(req) {
 }
 function clearLoginFail(req) {
   if (req.loginKey) loginFails.delete(req.loginKey);
+}
+/** Best-effort audit trail for sign-in attempts (never blocks auth). */
+async function auditLogin(actor, ok, role) {
+  try {
+    await db.execute({
+      sql: "INSERT INTO audit_log (id, time, actor, action, detail) VALUES (?, ?, ?, ?, ?)",
+      args: [
+        `aud-login-${Date.now().toString(36)}-${crypto.randomBytes(2).toString("hex")}`,
+        wibParts().hhmm,
+        String(actor || "?").slice(0, 80),
+        ok ? "Masuk" : "Gagal Masuk",
+        `Peran ${role}`,
+      ],
+    });
+  } catch {
+    /* audit is best effort */
+  }
 }
 
 const RL_WINDOW_MS = 5 * 60 * 1000;
@@ -1011,8 +1036,21 @@ app.get("/", (_req, res) => res.json({ service: "awa-edura-api", ok: true, versi
 
 app.get("/health", async (_req, res) => {
   try {
+    const t0 = Date.now();
     await db.execute("SELECT 1");
-    res.json({ ok: true, database: "turso", version: "1.1.0", time: new Date().toISOString() });
+    const dbMs = Date.now() - t0;
+    const backupLastAt = (await metaGet("backup_last_at")) || "";
+    const pendingOutbox = (await db.execute("SELECT COUNT(*) AS n FROM telegram_outbox WHERE status = 'pending'")).rows[0]?.n || 0;
+    res.json({
+      ok: true,
+      database: "turso",
+      version: "1.1.0",
+      dbMs,
+      uptimeSec: Math.round(process.uptime()),
+      backupLastAt,
+      pendingOutbox: Number(pendingOutbox || 0),
+      time: new Date().toISOString(),
+    });
   } catch (err) {
     res.status(500).json({ ok: false, error: String(err) });
   }
@@ -1306,9 +1344,11 @@ app.post("/api/auth/login", rateLimit, loginGuard, async (req, res) => {
   if (acct) {
     if (!passwordMatches(password, acct.password_hash)) {
       noteLoginFail(req);
+      auditLogin(identifier, false, role);
       return res.status(401).json({ error: "Email atau password salah" });
     }
     clearLoginFail(req);
+    auditLogin(acct.email, true, role);
     let classId = acct.class_id || envClass(role);
     const studentId = acct.student_id || envStudent(role);
     if (role === "wali_murid" && studentId && !classId) {
@@ -1337,9 +1377,11 @@ app.post("/api/auth/login", rateLimit, loginGuard, async (req, res) => {
   );
   if (!hit) {
     noteLoginFail(req);
+    auditLogin(identifier, false, role);
     return res.status(401).json({ error: "Email atau password salah" });
   }
   clearLoginFail(req);
+  auditLogin(hit[0], true, role);
   const scope = { classId: envClass(role), studentId: envStudent(role) };
   const token = makeToken({ email: hit[0], role, ...scope });
   setSessionCookie(res, token);
@@ -1547,6 +1589,13 @@ app.get("/api/state/:table", async (req, res) => {
   const who = caller(req);
   if (!who) return res.status(401).json({ error: "Sesi tidak valid atau kedaluwarsa. Silakan masuk kembali." });
   try {
+    // Unscoped roles (admin/owner/edura_admin) get the requested table only —
+    // loading every table for a single one cost 19 queries per request.
+    if (ADMIN_ROLES.includes(who.role)) {
+      const rs = await db.execute(`SELECT * FROM ${t}`);
+      return res.json({ rows: rs.rows || [] });
+    }
+    // Scoped roles need the parent tables (classes/students) to filter safely.
     const rows = {};
     await Promise.all(
       STATE_TABLES.map(async (name) => {
@@ -3400,11 +3449,18 @@ async function runScheduler() {
 const PORT = process.env.PORT || 3000;
 ensureSchema()
   .then(() => {
-    app.listen(PORT, () => console.log(`awa-edura-api listening on ${PORT}`));
+    const server = app.listen(PORT, () => console.log(`awa-edura-api listening on ${PORT}`));
     if (SCHEDULER_ON) {
       runScheduler();
       setInterval(runScheduler, 60_000);
     }
+    const shutdown = (sig) => {
+      console.log(`awa-edura-api ${sig} — closing`);
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 8000).unref();
+    };
+    process.on("SIGTERM", () => shutdown("SIGTERM"));
+    process.on("SIGINT", () => shutdown("SIGINT"));
   })
   .catch((err) => {
     console.error("schema error", err);

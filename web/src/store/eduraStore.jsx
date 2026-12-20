@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, settle, tokenStore, csrfStore, directChat, directModels, chatStream } from "../lib/api";
 import { aiRoutesForRole, detectNavIntent, extractAiActions, readPageSnapshot, routeDesc, routeLabel } from "../lib/aiActions";
+import { applyDomLanguage, startDomTranslator } from "../i18n/domTranslate";
 
 const EduraContext = createContext(null);
 const CACHE_KEY = "awa_edura_cache_v3";
@@ -664,6 +665,8 @@ export function EduraProvider({ children }) {
     try {
       localStorage.setItem("edura_lang", lang);
     } catch {}
+    startDomTranslator(lang);
+    applyDomLanguage(lang);
   }, [lang]);
 
   useEffect(() => {
