@@ -3,6 +3,7 @@ import cors from "cors";
 import crypto from "node:crypto";
 import dns from "node:dns/promises";
 import net from "node:net";
+import zlib from "node:zlib";
 import { createClient } from "@libsql/client";
 import { ROLES, escapeTg, generatePassword, hashPassword, normalizeClassId, parentEmail, parseRoster, parseStudentLine, randomQr, verifyPassword } from "./accounts.js";
 import { buildEventText, nextAttempt, resolveRecipients } from "./notify.js";
@@ -30,6 +31,24 @@ app.use(
   })
 );
 app.use(express.json({ limit: "6mb" }));
+// Gzip JSON/HTML responses larger than 1 KB (bundle state ~580 KB → ~90 KB).
+app.use((req, res, next) => {
+  if (!String(req.headers["accept-encoding"] || "").includes("gzip")) return next();
+  const json = res.json.bind(res);
+  res.json = (body) => {
+    try {
+      const text = JSON.stringify(body);
+      if (text.length < 1024) return json(body);
+      res.setHeader("Content-Encoding", "gzip");
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Vary", "Accept-Encoding");
+      return res.end(zlib.gzipSync(text, { level: 5 }));
+    } catch {
+      return json(body);
+    }
+  };
+  next();
+});
 
 /* --- security headers + cookie parser (no extra dependency) --- */
 app.disable("x-powered-by");
@@ -189,6 +208,16 @@ async function ensureSchema() {
     }
   }
   await loadRevoked();
+  // Encrypt legacy plaintext secrets in `meta` (bot token, webhook, AI keys).
+  try {
+    const rows = await db.execute("SELECT key, value FROM meta WHERE key IN ('telegram_token','telegram_webhook_secret','telegram_link_codes','ai_config')");
+    for (const row of rows.rows || []) {
+      const v = String(row.value || "");
+      if (v && !v.startsWith("enc:v1:")) await metaSet(row.key, v);
+    }
+  } catch {
+    /* best effort */
+  }
 }
 
 /** Keeps audit_log bounded: keeps the newest `max` rows (default 1500). */
@@ -498,15 +527,59 @@ function isOwner(req) {
 
 /* ------------------------------------------------------------------ meta */
 
+/* Secrets stored in `meta` (bot token, webhook secret, AI keys) are encrypted
+   at rest with AES-256-GCM. The key comes from META_SECRET (or is derived from
+   the Turso auth token / owner password); values written before encryption
+   existed stay readable because plaintext rows are returned unchanged. */
+const SECRET_META = /^(telegram_token|telegram_webhook_secret|telegram_link_codes|ai_config)$/;
+const META_ENC_PREFIX = "enc:v1:";
+let metaKeyCache = null;
+function metaCryptoKey() {
+  if (metaKeyCache) return metaKeyCache;
+  const material =
+    process.env.META_SECRET ||
+    process.env.TURSO_AUTH_TOKEN ||
+    process.env.OWNER_PASSWORD ||
+    process.env.OWNER_CONTROL_KEY ||
+    "edura-local-development-key";
+  metaKeyCache = crypto.createHash("sha256").update(String(material)).digest();
+  return metaKeyCache;
+}
+function metaEncrypt(plain) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", metaCryptoKey(), iv);
+  const enc = Buffer.concat([cipher.update(String(plain), "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return META_ENC_PREFIX + Buffer.concat([iv, tag, enc]).toString("base64url");
+}
+function metaDecrypt(stored) {
+  if (typeof stored !== "string" || !stored.startsWith(META_ENC_PREFIX)) return stored;
+  try {
+    const raw = Buffer.from(stored.slice(META_ENC_PREFIX.length), "base64url");
+    const iv = raw.subarray(0, 12);
+    const tag = raw.subarray(12, 28);
+    const data = raw.subarray(28);
+    const decipher = crypto.createDecipheriv("aes-256-gcm", metaCryptoKey(), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
+}
+
 async function metaGet(key) {
   const rs = await db.execute({ sql: "SELECT value FROM meta WHERE key = ?", args: [key] });
-  return rs.rows[0]?.value ?? null;
+  const value = rs.rows[0]?.value ?? null;
+  if (value === null) return null;
+  if (SECRET_META.test(String(key))) return metaDecrypt(value);
+  return value;
 }
 
 async function metaSet(key, value) {
+  const store = SECRET_META.test(String(key)) && value !== null && value !== undefined ? metaEncrypt(value) : value;
   await db.execute({
     sql: "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-    args: [key, value],
+    args: [key, store],
   });
 }
 
@@ -1451,7 +1524,11 @@ app.get("/api/state/bundle", async (req, res) => {
     const meta = await db.execute("SELECT key, value FROM meta");
     const PUBLIC_META = new Set(["maintenance", "entry_cutoff", "school_name", "pulang_start", "pulang_end", "system_notice", "telegram_channel", "telegram_bot", "backup_last_at"]);
     const privMeta = ADMIN_ROLES.includes(who.role);
-    rows.meta = Object.fromEntries(meta.rows.filter((r) => privMeta || PUBLIC_META.has(r.key)).map((r) => [r.key, r.value]));
+    rows.meta = Object.fromEntries(
+      meta.rows
+        .filter((r) => PUBLIC_META.has(r.key) || (privMeta && !SECRET_META.test(String(r.key)) && !/token|secret|password|api_?key|owner_code|webhook/i.test(String(r.key))))
+        .map((r) => [r.key, r.value])
+    );
     const scoped = scopeRows(rows, who);
     res.json({
       ok: true,
