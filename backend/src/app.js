@@ -1735,8 +1735,10 @@ app.get("/api/state/bundle", async (req, res) => {
     const meta = await db.execute("SELECT key, value FROM meta");
     const PUBLIC_META = new Set(["maintenance", "entry_cutoff", "school_name", "pulang_start", "pulang_end", "system_notice", "telegram_channel", "telegram_bot", "backup_last_at", "support_email", "support_phone", "support_hours", "school_cs_email", "school_cs_phone", "school_cs_hours", "school_cs_name", "privacy_updated_at"]);
     const privMeta = ADMIN_ROLES.includes(who.role);
+    const INTERNAL_META = new Set(["scheduler_lease", "telegram_offset", "backup_last_date", "last_pulang_reset", "revoked_jti", "telegram_webhook_require_header", "backup_offsite_ok", "backup_offsite_error", "backup_last_offsite_at"]);
     rows.meta = Object.fromEntries(
       meta.rows
+        .filter((r) => !INTERNAL_META.has(String(r.key)))
         .filter((r) => PUBLIC_META.has(r.key) || (privMeta && !SECRET_META.test(String(r.key)) && !/token|secret|password|api_?key|owner_code|webhook/i.test(String(r.key))))
         .map((r) => [r.key, r.value])
     );
