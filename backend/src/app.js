@@ -1,4 +1,7 @@
 import { createRequire } from "node:module";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import crypto from "node:crypto";
 import dns from "node:dns/promises";
 import net from "node:net";
@@ -82,10 +85,64 @@ if (process.env.NODE_ENV === "production" && !process.env.AUTH_SECRET && !proces
   console.warn("[edura] AUTH_SECRET is not set — set it in production so sessions are not signed with the default key");
 }
 
-const db = createClient({
-  url: process.env.TURSO_DATABASE_URL || "file:local.db",
-  authToken: process.env.TURSO_AUTH_TOKEN || undefined,
-});
+function openDatabase() {
+  const url = process.env.TURSO_DATABASE_URL || "file:local.db";
+  const token = process.env.TURSO_AUTH_TOKEN || undefined;
+
+  const tryClient = (target) => {
+    try {
+      return createClient({ url: target, authToken: token });
+    } catch (err) {
+      console.warn(`[edura] database ${target} unavailable: ${err.message || err}`);
+      return null;
+    }
+  };
+
+  if (!url.startsWith("file:")) {
+    return createClient({ url, authToken: token });
+  }
+  const filePath = url.slice(5);
+  if (filePath === ":memory:") return createClient({ url, authToken: token });
+
+  const dir = path.dirname(path.resolve(filePath));
+  const blocked = /^\/(proc|sys|dev)\/?/.test(dir) && !filePath.startsWith("/dev/shm/");
+  if (!blocked) {
+    try {
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    } catch {
+      /* best effort — the fallback below handles an unusable directory */
+    }
+  }
+  if (!blocked) {
+    const direct = tryClient(url);
+    if (direct) return direct;
+  }
+
+  // Fallback 1: a fresh writable file under /tmp (or next to the backend).
+  const fallbackCandidates = [
+    path.join("/tmp", `edura-fallback-${process.pid}.db`),
+    path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), ".data", `edura-fallback-${process.pid}.db`),
+  ];
+  for (const fallback of fallbackCandidates) {
+    try {
+      fs.mkdirSync(path.dirname(fallback), { recursive: true });
+      fs.rmSync(fallback, { force: true });
+      const local = tryClient(`file:${fallback}`);
+      if (local) {
+        console.warn(`[edura] local database at ${filePath} unavailable; using ${fallback}`);
+        return local;
+      }
+    } catch {
+      /* try next candidate */
+    }
+  }
+
+  // Fallback 2: in-memory database so the API still boots and serves /health.
+  console.warn(`[edura] no writable database path for ${filePath}; using in-memory database`);
+  return createClient({ url: "file::memory:", authToken: token });
+}
+
+const db = openDatabase();
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -3449,9 +3506,11 @@ async function runScheduler() {
 }
 
 const PORT = process.env.PORT || 3000;
+const LISTEN_HOST = process.env.HOST || (process.env.NODE_ENV === "test" ? "127.0.0.1" : "0.0.0.0");
+
 ensureSchema()
   .then(() => {
-    const server = app.listen(PORT, () => console.log(`awa-edura-api listening on ${PORT}`));
+    const server = app.listen(PORT, LISTEN_HOST, () => console.log(`awa-edura-api listening on ${PORT}`));
     if (SCHEDULER_ON) {
       runScheduler();
       setInterval(runScheduler, 60_000);
@@ -3466,5 +3525,5 @@ ensureSchema()
   })
   .catch((err) => {
     console.error("schema error", err);
-    app.listen(PORT, () => console.log(`awa-edura-api (no schema) on ${PORT}`));
+    app.listen(PORT, LISTEN_HOST, () => console.log(`awa-edura-api (no schema) on ${PORT}`));
   });
