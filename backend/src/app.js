@@ -1,10 +1,12 @@
-import express from "express";
-import cors from "cors";
+import { createRequire } from "node:module";
 import crypto from "node:crypto";
 import dns from "node:dns/promises";
 import net from "node:net";
 import zlib from "node:zlib";
-import { createClient } from "@libsql/client";
+const requireDep = createRequire(import.meta.url);
+const express = requireDep("express");
+const cors = requireDep("cors");
+const { createClient } = requireDep("@libsql/client");
 import { ROLES, escapeTg, generatePassword, hashPassword, normalizeClassId, parentEmail, parseRoster, parseStudentLine, randomQr, verifyPassword } from "./accounts.js";
 import { buildEventText, nextAttempt, resolveRecipients } from "./notify.js";
 
